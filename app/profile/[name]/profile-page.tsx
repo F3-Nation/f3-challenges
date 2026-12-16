@@ -14,12 +14,6 @@ import {
 } from "@phosphor-icons/react";
 import type { SubmissionWithPoints, GWOTProgress } from "./page";
 
-const PODIUM_LEVELS = [
-  { name: "Bronze", points: 50, color: "text-orange-500", bg: "bg-orange-500" },
-  { name: "Silver", points: 75, color: "text-gray-400", bg: "bg-gray-400" },
-  { name: "Gold", points: 100, color: "text-yellow-400", bg: "bg-yellow-400" },
-];
-
 function getPodiumLevel(points: number) {
   if (points >= 100)
     return { level: "Gold", color: "text-yellow-400", bg: "bg-yellow-400" };
