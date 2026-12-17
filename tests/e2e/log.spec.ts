@@ -213,8 +213,9 @@ test("an undo on my page refused for a new day says so, and the next tap undoes"
   expect(await ledgerRows(MAIN)).toBe(rows);
 
   await row.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("Undone by you").first()).toBeVisible();
-  expect(await ledgerRows(MAIN)).toBe(rows + 1);
+  // Earlier tests left other undone rows, so wait for this one and the database.
+  await expect.poll(() => ledgerRows(MAIN)).toBe(rows + 1);
+  await expect(row).toHaveCount(0);
 });
 
 test("Log and Undo say Saving and are disabled from the tap until the answer", async ({ page }) => {
