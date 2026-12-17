@@ -14,9 +14,10 @@ import {
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
+import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { logActivity } from "./actions";
-import { useUpdating } from "./new-day-check";
+import { useViewDay } from "./new-day-check";
 import { NOT_SAVED, UndoButton } from "./undo-button";
 
 type Notice =
@@ -39,11 +40,13 @@ const BUTTON =
 /**
  * A native select drawn by hand. WebKit ignores min-height on a native select
  * and draws it 23 px tall, so this sets the height and the arrow itself.
+ * autocomplete off stops Back restoring an old choice that the button would not log.
  */
 function Select({ children, ...props }: ComponentProps<"select">) {
   return (
     <span className="relative mt-1 block">
       <select
+        autoComplete="off"
         {...props}
         className="h-11 w-full appearance-none rounded-xl border border-slate-500 bg-white py-2 pl-3 pr-9 text-base text-slate-900"
       >
@@ -59,21 +62,35 @@ function Select({ children, ...props }: ComponentProps<"select">) {
   );
 }
 
+/**
+ * Not remounted on a new day, so the last "Logged" notice and its Undo, the
+ * picked AO and the focus all survive the refresh. Only the day goes back to
+ * the new Today.
+ */
 export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
   // On a new day nothing may log until the new view lands.
-  const updating = useUpdating();
+  const view = useViewDay();
   const post = lines.find((l) => l.slug === "post");
   const postAos = post ? aosFor(post, aos) : [];
-  const [aoId, setAoId] = useState(postAos.some((a) => a.id === defaultAoId) ? (defaultAoId ?? "") : "");
-  const [day, setDay] = useState(days[0].day);
+  const [pickedAo, setAoId] = useState<string | null>(null);
+  const [pickedDay, setPickedDay] = useState({ day: days[0].day, viewDay: view.viewDay });
+  // A picked AO stays while it is still offered; otherwise the default, if offered.
+  const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
+  const aoId = offered(pickedAo) ? pickedAo : offered(defaultAoId) ? defaultAoId : "";
+  const day =
+    pickedDay.viewDay === view.viewDay && days.some((d) => d.day === pickedDay.day) ? pickedDay.day : days[0].day;
+  const setDay = (d: string) => setPickedDay({ day: d, viewDay: view.viewDay });
   const [saving, setSaving] = useState(false);
-  const busy = saving || updating;
+  const busy = saving || view.locked;
   const [notice, setNotice] = useState<Notice>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
 
   async function submit(form: FormData) {
+    // The clock may have passed midnight since the last check.
+    if (view.turned()) return;
+    form.set("viewDay", view.viewDay);
     const key = ["activityId", "aoId", "day", "note"].map((k) => {
       const v = form.get(k);
       return typeof v === "string" ? v : "";
@@ -88,6 +105,9 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
         attempt.current = null;
         setOpenId(null);
         setNotice({ kind: "logged", ...result });
+      } else if (result.reason === NEW_DAY) {
+        // Nothing was written. Today's view is on its way.
+        view.newDay();
       } else {
         setNotice({ kind: "error", reason: result.reason });
       }
@@ -123,7 +143,6 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
                 <UndoButton
                   key={notice.entryId}
                   entryId={notice.entryId}
-                  disabled={updating}
                   onDone={(total) => setNotice({ kind: "undone", total })}
                 />
               </div>
@@ -159,11 +178,12 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       </div>
 
       {post && (
-        <form action={submit} className="mt-4">
+        <form action={submit} autoComplete="off" className="mt-4">
           <input type="hidden" name="activityId" value={post.id} />
           <input type="hidden" name="aoId" value={aoId} />
           <input type="hidden" name="day" value={day} />
           <button
+            data-main-action
             disabled={busy || postDone || !aoId}
             className="min-h-20 w-full rounded-2xl bg-orange-700 px-4 py-4 text-2xl font-black text-white disabled:bg-slate-300 disabled:text-slate-800"
           >
@@ -188,6 +208,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
             logged={isLoggedOut(line, live, day, aos, aoId)}
             outside={day < line.from || day > line.to}
             busy={busy}
+            locked={view.locked}
             saving={saving}
             open={openId === line.id}
             onToggle={() => setOpenId(openId === line.id ? null : line.id)}
@@ -207,6 +228,7 @@ function LineRow({
   logged,
   outside,
   busy,
+  locked,
   saving,
   open,
   onToggle,
@@ -219,6 +241,7 @@ function LineRow({
   logged: boolean;
   outside: boolean;
   busy: boolean;
+  locked: boolean;
   saving: boolean;
   open: boolean;
   onToggle: () => void;
@@ -250,13 +273,14 @@ function LineRow({
           <button
             type="button"
             onClick={onToggle}
+            disabled={locked}
             aria-expanded={open}
-            className="min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900"
+            className="min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900 disabled:border-slate-300 disabled:text-slate-700"
           >
             {open ? "Close" : "Log"}
           </button>
         ) : (
-          <form action={submit} className="shrink-0">
+          <form action={submit} autoComplete="off" className="shrink-0">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
             <button disabled={busy} className={BUTTON}>
@@ -266,7 +290,7 @@ function LineRow({
         )}
       </div>
       {open && !award && !status && needsForm && (
-        <form action={submit} className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+        <form action={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
           <input type="hidden" name="activityId" value={line.id} />
           <input type="hidden" name="day" value={day} />
           {line.aoKind && (

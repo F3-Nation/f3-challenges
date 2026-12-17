@@ -15,7 +15,8 @@ vi.mock("next/headers", () => ({
       set: (name: string, value: string) => void jar.set(name, value),
     }),
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
+const { refresh } = await import("next/cache");
 
 const { logActivity, undoEntry } = await import("@/app/log/actions");
 const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
@@ -35,7 +36,9 @@ const form = (fields: Record<string, string>) => {
   return f;
 };
 const tap = (fields: Record<string, string>) =>
-  logActivity(null, form({ activityId: ACT, aoId: AO1, day: TODAY, requestId: randomUUID(), ...fields }));
+  logActivity(null, form({ activityId: ACT, aoId: AO1, day: TODAY, requestId: randomUUID(), viewDay: TODAY, ...fields }));
+const undo = (entryId: string, fields: Record<string, string> = {}) =>
+  undoEntry(null, form({ entryId, requestId: randomUUID(), viewDay: TODAY, ...fields }));
 
 async function signedIn(name: string) {
   const id = `act-${randomUUID().slice(0, 8)}`;
@@ -96,14 +99,39 @@ describe("logActivity and undoEntry", () => {
     if (!first.ok) throw new Error(first.reason);
     expect(await tap({})).toEqual({ ok: false, reason: "Already logged." });
 
-    const undone = await undoEntry(null, form({ entryId: first.entryId, requestId: randomUUID() }));
+    const undone = await undo(first.entryId);
     expect(undone).toEqual({ ok: true, total: 0 });
     expect(await tap({})).toMatchObject({ ok: true, total: 1 });
 
     await signedIn("Fake Stranger");
-    const refused = await undoEntry(null, form({ entryId: first.entryId, requestId: randomUUID() }));
+    const refused = await undo(first.entryId);
     expect(refused).toEqual({ ok: false, reason: "That entry is not here." });
     await signInPhone(db, me);
+  });
+
+  it("refuses a log from a page drawn yesterday and writes no row", async () => {
+    const me = await signedIn("Fake Stale");
+    vi.mocked(refresh).mockClear();
+    expect(await tap({ day: "2027-01-19", viewDay: "2027-01-19" })).toEqual({ ok: false, reason: "new-day" });
+    expect(await tap({ viewDay: "2027-01-19" })).toEqual({ ok: false, reason: "new-day" });
+    expect(await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me))).toEqual([]);
+    // The refusal sends today's view back with it.
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs yesterday from a page drawn today", async () => {
+    const me = await signedIn("Fake Yesterday");
+    expect(await tap({ day: "2027-01-19" })).toMatchObject({ ok: true, day: "2027-01-19", total: 1 });
+    const rows = await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    expect(rows.map((r) => r.activityDate)).toEqual(["2027-01-19"]);
+  });
+
+  it("refuses an undo from a page drawn yesterday and leaves the entry", async () => {
+    await signedIn("Fake Stale Undo");
+    const logged = await tap({});
+    if (!logged.ok) throw new Error(logged.reason);
+    expect(await undo(logged.entryId, { viewDay: "2027-01-19" })).toEqual({ ok: false, reason: "new-day" });
+    expect(await tap({})).toEqual({ ok: false, reason: "Already logged." });
   });
 
   it("refuses a day older than the log window", async () => {
@@ -118,7 +146,7 @@ describe("log view and history", () => {
     const a = await tap({ aoId: AO2, day: "2027-01-19" });
     if (!a.ok) throw new Error(a.reason);
     await tap({ aoId: AO1 });
-    await undoEntry(null, form({ entryId: a.entryId, requestId: randomUUID() }));
+    await undo(a.entryId);
 
     const view = await loadLogView(db, me, NOW);
     if (view.state !== "open") throw new Error("expected open");

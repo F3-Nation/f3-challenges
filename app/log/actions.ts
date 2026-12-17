@@ -1,8 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
+import { NEW_DAY } from "@/app/lib/dates";
 import { credit, totals, voidEntry } from "@/app/lib/ledger";
+import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { getDb } from "@/db/client";
 import { activity } from "@/db/schema";
@@ -10,16 +12,20 @@ import { eq } from "drizzle-orm";
 
 // Not exported: a "use server" file may export only async functions.
 const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message);
+// The date the page was drawn for. A page from a day that has passed is refused.
+const viewDay = z.iso.date("Reload the page and try again.");
 const LogInput = z.object({
   activityId: id("Pick a challenge."),
   aoId: id("Pick an AO.").optional(), // the form leaves it out when not asked
   day: z.iso.date("Pick a date."),
   note: z.string().max(500, "Keep the note under 500 characters.").optional(),
   requestId: id("Reload the page and try again."),
+  viewDay,
 });
 const UndoInput = z.object({
   entryId: id("That entry is not here."),
   requestId: id("Reload the page and try again."),
+  viewDay,
 });
 
 export type LogResult =
@@ -28,6 +34,17 @@ export type LogResult =
 export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
 
 const SIGN_IN = "Open your personal link first.";
+
+/**
+ * The guard against crediting a day that has passed. A page restored by Back, a
+ * tap in flight at midnight, or a missed event all arrive here with the old
+ * view's date. The refusal also sends today's view back with the answer.
+ */
+async function isNewDay(day: string) {
+  if (day === (await seasonToday(getDb()))) return false;
+  refresh();
+  return true;
+}
 
 async function totalFor(paxId: string, seasonId: string) {
   return (await totals(getDb(), seasonId, [paxId])).at(0)?.points ?? 0;
@@ -40,9 +57,11 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
 
   const pax = await currentPax();
   if (!pax) return { ok: false, reason: SIGN_IN };
+  const { viewDay, ...entry } = input.data;
+  if (await isNewDay(viewDay)) return { ok: false, reason: NEW_DAY };
   const db = getDb();
   const result = await credit(db, {
-    ...input.data,
+    ...entry,
     paxId: pax.id,
     source: "pax",
     actor: `pax:${pax.id}`,
@@ -74,6 +93,7 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
 
   const pax = await currentPax();
   if (!pax) return { ok: false, reason: SIGN_IN };
+  if (await isNewDay(input.data.viewDay)) return { ok: false, reason: NEW_DAY };
   const result = await voidEntry(getDb(), {
     entryId: input.data.entryId,
     requestId: input.data.requestId,
@@ -87,4 +107,10 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
   revalidatePath("/log");
   revalidatePath("/me");
   return { ok: true, total: await totalFor(pax.id, result.entry.seasonId) };
+}
+
+/** Sends the page back drawn for today, and says which day that is. */
+export async function showToday(): Promise<string> {
+  refresh();
+  return seasonToday(getDb());
 }

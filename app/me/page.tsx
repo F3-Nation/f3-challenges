@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { NewDayCheck } from "@/app/log/new-day-check";
 import { UndoButton } from "@/app/log/undo-button";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
@@ -28,7 +29,7 @@ export default async function Me() {
       {!history ? (
         <p className="mt-2">No challenge is open right now.</p>
       ) : (
-        <>
+        <NewDayCheck today={history.today} timezone={history.timezone}>
           <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-slate-100 p-4">
             <TierProgress total={history.total} tiers={history.tiers} />
           </section>
@@ -60,7 +61,7 @@ export default async function Me() {
               </ul>
             </section>
           ))}
-        </>
+        </NewDayCheck>
       )}
     </main>
   );

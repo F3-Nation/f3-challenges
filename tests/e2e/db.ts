@@ -15,13 +15,44 @@ export const DAY = 24 * 60 * 60 * 1000;
 export const BEHIND = "Etc/GMT+12";
 export const AHEAD = "Etc/GMT-12";
 
-/** Moves every season in the database to another time zone. */
-export async function setZone(name: string, zone: string) {
+async function query<T>(name: string, sql: string, params: unknown[] = []): Promise<T[]> {
   const client = new Client({ connectionString: dbUrl(name) });
   await client.connect();
   try {
-    await client.query("update season set timezone = $1", [zone]);
+    return (await client.query(sql, params)).rows as T[];
   } finally {
     await client.end();
   }
+}
+
+/** Moves every season in the database to another time zone. */
+export async function setZone(name: string, zone: string) {
+  await query(name, "update season set timezone = $1", [zone]);
+}
+
+/** Rows in the ledger for the fake PAX the tests sign in as. */
+export async function ledgerRows(name: string): Promise<number> {
+  const [row] = await query<{ n: string }>(name, "select count(*) as n from ledger_entry where pax_id = 'fake-pax-1'");
+  return Number(row.n);
+}
+
+/**
+ * Moves the season's first day to tomorrow behind UTC, which is today ahead of
+ * it, as of now. Only later than the seeded day, so the seeded rules still apply.
+ */
+export async function opensTomorrowBehind(name: string, day: string) {
+  await query(name, "update season set starts_on = $1 where starts_on <= $1", [day]);
+}
+
+/**
+ * BEHIND and AHEAD both turn at 12:00 UTC. A test that starts within a minute
+ * of it waits until it has passed, so no run crosses it.
+ */
+export async function clearOfTurn() {
+  const now = Date.now();
+  const noon = new Date(now);
+  noon.setUTCHours(12, 0, 0, 0);
+  if (noon.getTime() <= now) noon.setUTCDate(noon.getUTCDate() + 1);
+  const wait = noon.getTime() - now;
+  if (wait < 60_000) await new Promise((r) => setTimeout(r, wait + 1_000));
 }

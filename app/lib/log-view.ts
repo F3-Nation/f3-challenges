@@ -18,6 +18,15 @@ import { currentSeason } from "./season";
 /** With no season to say otherwise, a new day starts in Central time. */
 const CENTRAL = "America/Chicago";
 
+/**
+ * Today in the current season's time zone: the date a log or undo page is drawn
+ * for, and the date the server holds it to when it comes back.
+ */
+export async function seasonToday(db: Db, now = new Date()): Promise<string> {
+  const s = await currentSeason(db, now);
+  return localToday(s?.timezone ?? CENTRAL, now);
+}
+
 export type LogView = {
   /** The date this view was built for, in the season's time zone. */
   today: string;
@@ -156,6 +165,9 @@ export type HistoryRow = {
 };
 
 export type History = {
+  /** The date this history was built for, in the season's time zone. */
+  today: string;
+  timezone: string;
   seasonName: string;
   total: number;
   tiers: Tier[];
@@ -166,7 +178,8 @@ export type History = {
 export async function loadHistory(db: Db, paxId: string, now = new Date()): Promise<History | null> {
   const s = await currentSeason(db, now);
   if (!s) return null;
-  const window = editableWindow(s, localToday(s.timezone, now));
+  const today = localToday(s.timezone, now);
+  const window = editableWindow(s, today);
   const v = alias(ledgerEntry, "v");
 
   const [rows, mine] = await Promise.all([
@@ -193,6 +206,8 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
   ]);
 
   return {
+    today,
+    timezone: s.timezone,
     seasonName: s.name,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,

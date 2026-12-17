@@ -34,9 +34,7 @@ export default async function Log() {
             <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-slate-100 p-4">
               <TierProgress total={view.total} tiers={view.tiers} />
             </section>
-            {/* A new day remounts the form, so the chosen day resets to the new today. */}
             <LogForm
-              key={view.today}
               lines={view.lines}
               aos={view.aos}
               defaultAoId={view.defaultAoId}
