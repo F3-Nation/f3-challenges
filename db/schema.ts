@@ -1,0 +1,281 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const at = () => timestamp({ withTimezone: true });
+
+export type Tier = { name: string; points: number };
+
+export const season = pgTable("season", {
+  id: text().primaryKey(), // "2027", or "pilot"
+  name: text().notNull(),
+  startsOn: date().notNull(),
+  endsOn: date().notNull(),
+  timezone: text().notNull().default("America/Chicago"),
+  backfillDays: integer().notNull().default(7),
+  tiers: jsonb().$type<Tier[]>().notNull(),
+  isPublic: boolean().notNull().default(true), // the pilot season is false
+});
+
+export const pax = pgTable(
+  "pax",
+  {
+    id: text().primaryKey(),
+    name: text().notNull(), // F3 name only, never a legal name
+    status: text({ enum: ["pending", "active", "hidden"] })
+      .notNull()
+      .default("active"),
+    f3UserId: integer().unique(),
+    createdAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pax_name_unq").on(sql`lower(${t.name})`),
+    check("pax_status_ck", sql`${t.status} in ('pending','active','hidden')`),
+  ],
+);
+
+// Links, installed-app codes and signed-in phones are all hashed secrets that
+// belong to one PAX, so they share a table. Revoking a PAX revokes all three.
+export const paxToken = pgTable(
+  "pax_token",
+  {
+    id: text().primaryKey(),
+    paxId: text()
+      .notNull()
+      .references(() => pax.id),
+    kind: text({ enum: ["link", "code", "session"] }).notNull(),
+    tokenHash: text().notNull().unique(), // sha256 hex, the raw value is never stored
+    createdBy: text().notNull(),
+    createdAt: at().notNull().defaultNow(),
+    expiresAt: at(),
+    usedAt: at(),
+    revokedAt: at(),
+  },
+  (t) => [
+    index("pax_token_pax_idx").on(t.paxId),
+    check("pax_token_kind_ck", sql`${t.kind} in ('link','code','session')`),
+  ],
+);
+
+export const ao = pgTable(
+  "ao",
+  {
+    id: text().primaryKey(),
+    name: text().notNull().unique(),
+    kind: text({ enum: ["regular", "black_ops", "outpost"] })
+      .notNull()
+      .default("regular"),
+    f3OrgId: integer().unique(),
+    inGauntlet: boolean().notNull().default(false),
+    active: boolean().notNull().default(true),
+  },
+  (t) => [
+    check("ao_kind_ck", sql`${t.kind} in ('regular','black_ops','outpost')`),
+  ],
+);
+
+export const activity = pgTable(
+  "activity",
+  {
+    id: text().primaryKey(), // "<season>-<slug>", for example "2027-post"
+    seasonId: text()
+      .notNull()
+      .references(() => season.id),
+    slug: text().notNull(),
+    name: text().notNull(),
+    hint: text().notNull().default(""), // the written rule, shown beside the button
+    section: text({ enum: ["core", "special"] }).notNull(),
+    // claim: one tap, PAX logs it. counter: adds up to a target.
+    // award: organizers or the evaluator grant it, PAX cannot tap it.
+    kind: text({ enum: ["claim", "counter", "award"] }).notNull(),
+    status: text({ enum: ["draft", "published", "retired"] })
+      .notNull()
+      .default("draft"),
+    aoKind: text({ enum: ["any_post", "outpost"] }), // null means no AO is asked for
+    isPost: boolean().notNull().default(false), // counts toward 6 Pack days
+    noteRequired: boolean().notNull().default(false),
+    unit: text(), // "miles", "merkins": set for a counter, null for the rest
+    startsOn: date(), // null means the season's own dates
+    endsOn: date(),
+    sort: integer().notNull().default(0),
+    updatedBy: text().notNull(),
+    updatedAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("activity_slug_unq").on(t.seasonId, t.slug),
+    check("activity_kind_ck", sql`${t.kind} in ('claim','counter','award')`),
+    check(
+      "activity_status_ck",
+      sql`${t.status} in ('draft','published','retired')`,
+    ),
+    check(
+      "activity_unit_ck",
+      sql`(${t.kind} = 'counter') = (${t.unit} is not null)`,
+    ),
+  ],
+);
+
+// Insert-only. A price or cap change is a new version. An activity with no
+// version is unpriced and cannot be published.
+export const activityRule = pgTable(
+  "activity_rule",
+  {
+    id: text().primaryKey(),
+    activityId: text()
+      .notNull()
+      .references(() => activity.id),
+    version: integer().notNull(),
+    points: integer().notNull(),
+    capCount: integer().notNull().default(1),
+    capPeriod: text({ enum: ["day", "week", "month", "season"] }).notNull(),
+    perAo: boolean().notNull().default(false),
+    seasonCap: integer(),
+    target: numeric({ mode: "number" }), // counters only, see activity_rule_target
+    effectiveFrom: date().notNull(),
+    createdBy: text().notNull(),
+    createdAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("activity_rule_version_unq").on(t.activityId, t.version),
+    check("rule_points_ck", sql`${t.points} between 0 and 100`),
+    check("rule_target_ck", sql`${t.target} > 0`), // passes when there is no target
+    check("rule_cap_ck", sql`${t.capCount} between 1 and 20`),
+    check(
+      "rule_period_ck",
+      sql`${t.capPeriod} in ('day','week','month','season')`,
+    ),
+  ],
+);
+
+// Append-only, enforced by triggers in the ledger_guards migration.
+// credit: points for an activity. progress: counter amount, always 0 points.
+// adjust: organizer correction with a reason. void: cancels one earlier row.
+export const ledgerEntry = pgTable(
+  "ledger_entry",
+  {
+    id: text().primaryKey(),
+    seasonId: text()
+      .notNull()
+      .references(() => season.id),
+    paxId: text()
+      .notNull()
+      .references(() => pax.id),
+    activityId: text().references(() => activity.id), // null only for adjust
+    ruleId: text().references(() => activityRule.id),
+    aoId: text().references(() => ao.id),
+    kind: text({ enum: ["credit", "progress", "adjust", "void"] }).notNull(),
+    source: text({
+      enum: ["pax", "organizer", "f3nation", "form", "evaluator"],
+    }).notNull(),
+    activityDate: date().notNull(), // the day it happened, America/Chicago
+    quantity: numeric({ mode: "number" }).notNull().default(1),
+    points: integer().notNull(), // copied from the rule when the row is written
+    claimKey: text(), // what this credit uses up, see app/lib/claim-key.ts
+    attempt: integer().notNull().default(0), // set by trigger: voids so far on this key
+    voidsId: text().references((): AnyPgColumn => ledgerEntry.id),
+    eventInstanceId: integer(), // F3 Nation workout, sync rows only
+    note: text(),
+    actor: text().notNull(), // "pax:<id>", "org:<user id>" or "system:<job>"
+    requestId: text().notNull().unique(), // one per tap, makes a double tap harmless
+    createdAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ledger_claim_unq")
+      .on(t.claimKey, t.attempt)
+      .where(sql`${t.kind} = 'credit'`),
+    uniqueIndex("ledger_void_unq").on(t.voidsId),
+    index("ledger_pax_idx").on(t.seasonId, t.paxId, t.activityDate),
+    check(
+      "ledger_kind_ck",
+      sql`${t.kind} in ('credit','progress','adjust','void')`,
+    ),
+    check(
+      "ledger_credit_ck",
+      sql`${t.kind} <> 'credit' or (${t.claimKey} is not null and ${t.ruleId} is not null and ${t.activityId} is not null)`,
+    ),
+    check(
+      "ledger_progress_ck",
+      sql`${t.kind} <> 'progress' or (${t.points} = 0 and ${t.activityId} is not null)`,
+    ),
+    check(
+      "ledger_adjust_ck",
+      sql`${t.kind} <> 'adjust' or length(coalesce(${t.note}, '')) > 0`,
+    ),
+    check(
+      "ledger_void_ck",
+      sql`(${t.kind} = 'void') = (${t.voidsId} is not null)`,
+    ),
+  ],
+);
+
+// Better Auth, organizers only. A row in "user" is the allowlist: sign-up is
+// off, so an email that is not here never gets a code.
+export const user = pgTable("user", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull().unique(),
+  emailVerified: boolean().notNull().default(false),
+  image: text(),
+  createdAt: at().notNull().defaultNow(),
+  updatedAt: at().notNull().defaultNow(),
+});
+
+export const session = pgTable("session", {
+  id: text().primaryKey(),
+  expiresAt: at().notNull(),
+  token: text().notNull().unique(),
+  createdAt: at().notNull().defaultNow(),
+  updatedAt: at().notNull().defaultNow(),
+  ipAddress: text(),
+  userAgent: text(),
+  userId: text()
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+});
+
+export const account = pgTable("account", {
+  id: text().primaryKey(),
+  accountId: text().notNull(),
+  providerId: text().notNull(),
+  userId: text()
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text(),
+  refreshToken: text(),
+  idToken: text(),
+  accessTokenExpiresAt: at(),
+  refreshTokenExpiresAt: at(),
+  scope: text(),
+  password: text(),
+  createdAt: at().notNull().defaultNow(),
+  updatedAt: at().notNull().defaultNow(),
+});
+
+export const verification = pgTable("verification", {
+  id: text().primaryKey(),
+  identifier: text().notNull(),
+  value: text().notNull(),
+  expiresAt: at().notNull(),
+  createdAt: at().notNull().defaultNow(),
+  updatedAt: at().notNull().defaultNow(),
+});
+
+export const rateLimit = pgTable("rate_limit", {
+  id: text().primaryKey(),
+  key: text().notNull().unique(),
+  count: integer().notNull(),
+  lastRequest: bigint({ mode: "number" }).notNull(),
+});

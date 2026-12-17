@@ -42,3 +42,9 @@ yarn-error.log*
 next-env.d.ts
 
 pr.md
+# PAX data never goes in this repo
+/data/
+/exports/
+*.csv
+*.tsv
+*.dump
