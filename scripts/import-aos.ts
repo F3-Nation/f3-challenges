@@ -3,6 +3,7 @@ import { getDb } from "../db/client";
 import { confirmTarget } from "../db/non-prod-guard";
 import { ao } from "../db/schema";
 import { addDays } from "../app/lib/dates";
+import { readFlags } from "./flags";
 
 // The workout list is public: no key, GET only. Region 35838 is Muletown.
 const REGION = 35838;
@@ -35,6 +36,7 @@ async function fetchPage(from: string, to: string, index: number) {
 }
 
 async function main() {
+  readFlags([], "npm run import:aos (it takes no flags)");
   await confirmTarget();
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",

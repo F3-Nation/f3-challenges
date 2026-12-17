@@ -19,6 +19,18 @@ npm run dev
 
 Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values go in Vercel settings, never in this repo.
 
+## Fake data
+
+`f3_challenges` holds the 2027 season, and seasons may not overlap, so fake data lives in its own database, `f3_challenges_fake`, in the same container. `seed:fake` refuses any database that holds a season it did not make, and writes nothing.
+
+```bash
+npm run db:fake:setup    # create f3_challenges_fake in f3-challenges-db and migrate it (safe to rerun)
+FAKE=postgresql://postgres:postgres@localhost:5432/f3_challenges_fake
+DATABASE_URL=$FAKE npm run seed:fake                          # a season around today
+DATABASE_URL=$FAKE npm run seed:fake -- --starts 2026-12-28   # or one that opens that day
+DATABASE_URL=$FAKE npm run dev
+```
+
 ## Scripts
 
 | Script | What it does |
@@ -26,13 +38,14 @@ Local work needs no settings file: `db/url.ts` falls back to the Docker database
 | `npm run check` | Type check, lint, tests, PAX data guard and build. Needs `npm run db:local:up` first. This is what CI runs. |
 | `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
-| `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
 | `npm run import:aos` | Add AOs from the public workout list (no key needed). |
-| `npm run seed:fake` | Local and preview only: 12 invented PAX with recent logs. `-- --starts 2026-12-28` makes a fake season that opens that day. |
+| `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
+| `npm run db:fake:setup` | Create and migrate the local `f3_challenges_fake` database. |
 | `npm run db:local:up` / `db:local:down` | Start or stop the local database. |
 
-A script that writes to a database other than localhost prints the host and asks for it to be typed back. Only a person runs those, in their own terminal.
+The seed and import scripts stop on an unknown flag or a bad date with one line. A seed or import that writes to a database other than localhost prints the host and asks for it to be typed back. Only a person runs those, in their own terminal.
 
 ## The ledger
 
@@ -43,4 +56,4 @@ A script that writes to a database other than localhost prints the host and asks
 
 ## PAX data
 
-This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email.
+This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data.

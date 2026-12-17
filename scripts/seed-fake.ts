@@ -1,5 +1,4 @@
-import { eq, like } from "drizzle-orm";
-import { z } from "zod";
+import { eq, like, notLike } from "drizzle-orm";
 import { addDays, editableWindow, localToday } from "../app/lib/dates";
 import { credit } from "../app/lib/ledger";
 import { getDb } from "../db/client";
@@ -7,11 +6,13 @@ import { fakeDataTarget } from "../db/non-prod-guard";
 import { loadScorecard, type LoadPlan } from "../db/scorecard-load";
 import { SEASON_2027 } from "../db/scorecard-2027";
 import { ao, pax, season } from "../db/schema";
+import { dateFlag, readFlags } from "./flags";
 
-// Invented PAX and AOs, for local work and the preview database only.
+// Invented PAX and AOs, for a database that holds fake seasons only: locally
+// f3_challenges_fake (see the README), or the preview database.
 //   npm run seed:fake                      a season around today
 //   npm run seed:fake -- --starts 2026-12-28   a public fake season that opens that day
-const Args = z.object({ starts: z.iso.date("--starts must be YYYY-MM-DD").optional() });
+const USAGE = "npm run seed:fake [-- --starts 2026-12-28]";
 
 const NAMES = [
   "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",
@@ -20,11 +21,17 @@ const NAMES = [
 const AOS = ["North", "South", "East"];
 
 async function main() {
-  const { starts: given } = Args.parse(
-    process.argv[2] === "--starts" ? { starts: process.argv[3] } : {},
-  );
+  const given = dateFlag("starts", readFlags(["starts"], USAGE).starts);
   await fakeDataTarget();
   const db = getDb();
+  // Seasons never overlap, so fake ones cannot share a database with 2027 or
+  // the pilot. Checked before the trim below, which is the first write.
+  const [real] = await db.select({ id: season.id }).from(season).where(notLike(season.id, "fake-%")).orderBy(season.id).limit(1);
+  if (real)
+    throw new Error(
+      `This database holds season ${real.id}, so seed:fake wrote nothing. ` +
+        "Fake data needs its own database: f3_challenges_fake locally (npm run db:fake:setup), or the preview database.",
+    );
   const now = new Date();
   const today = localToday(SEASON_2027.timezone, now);
   const starts = given ?? addDays(today, -14);

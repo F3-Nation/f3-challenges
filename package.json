@@ -9,6 +9,7 @@
     "lint": "eslint",
     "db:local:up": "docker compose up -d postgres",
     "db:local:down": "docker compose down",
+    "db:fake:setup": "docker exec f3-challenges-db sh -c 'createdb -U postgres f3_challenges_fake 2>/dev/null || echo f3_challenges_fake is already there' && DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/f3_challenges_fake drizzle-kit migrate",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && npm run build",
