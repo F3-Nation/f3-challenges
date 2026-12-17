@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# F3 Challenges: Iron Clad
 
-## Getting Started
+Points tracker for the Iron Clad challenge. PAX log a workout or a special, and every point is a row in an append-only Postgres ledger. Undo and corrections add rows. Nothing is rewritten or deleted.
 
-First, run the development server:
+The public site still shows the opening page. This repo holds the database, the ledger code and CI that the logging screens will sit on.
+
+## Setup
+
+Needs Node 22 with npm 10 or later, and Docker.
 
 ```bash
+npm ci
+npm run db:local:up      # Postgres 16 on localhost:5432, from docker-compose.yml
+npm run db:migrate       # apply db/migrations
+npm run seed:scorecard   # the 2027 season, scorecard lines and rules
+npm run import:aos       # AO names from F3 Nation's public workout list
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values go in Vercel settings, never in this repo.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Fake data
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`f3_challenges` holds the 2027 season, and seasons may not overlap, so fake data lives in its own database, `f3_challenges_fake`, in the same container. `seed:fake` refuses any database that holds a season it did not make, and writes nothing.
 
-## Learn More
+```bash
+npm run db:fake:setup    # create f3_challenges_fake in f3-challenges-db and migrate it (safe to rerun)
+FAKE=postgresql://postgres:postgres@localhost:5432/f3_challenges_fake
+DATABASE_URL=$FAKE npm run seed:fake                          # a season around today
+DATABASE_URL=$FAKE npm run seed:fake -- --starts 2026-12-28   # or one that opens that day
+DATABASE_URL=$FAKE npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Script | What it does |
+|---|---|
+| `npm run check` | Type check, lint, tests, PAX data guard and build. Needs `npm run db:local:up` first. This is what CI runs. |
+| `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
+| `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |
+| `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
+| `npm run import:aos` | Add AOs from the public workout list (no key needed). |
+| `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
+| `npm run db:fake:setup` | Create and migrate the local `f3_challenges_fake` database. |
+| `npm run db:local:up` / `db:local:down` | Start or stop the local database. |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The seed and import scripts stop on an unknown flag or a bad date with one line. A seed or import that writes to a database other than localhost prints the host and asks for it to be typed back. Only a person runs those, in their own terminal.
 
-## Deploy on Vercel
+## The ledger
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `ledger_entry` and `activity_rule` refuse UPDATE, DELETE and TRUNCATE in the database itself.
+- Points are copied onto each row when it is written, so a later rule change cannot move them.
+- Undo is a `void` row that the database builds from the original, so it cancels exactly one row, once.
+- A PAX's total is `sum(points)`. No total is stored.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## PAX data
+
+This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data.

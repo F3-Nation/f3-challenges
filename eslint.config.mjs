@@ -2,6 +2,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import tseslint from "typescript-eslint";
+import vitest from "eslint-plugin-vitest";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -15,6 +16,11 @@ const eslintConfig = defineConfig([
         tsconfigRootDir: import.meta.dirname,
       },
     },
+  },
+  {
+    files: ["tests/**/*.ts"],
+    plugins: { vitest },
+    rules: vitest.configs.recommended.rules,
   },
   {
     rules: {

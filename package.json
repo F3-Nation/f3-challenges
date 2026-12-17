@@ -8,23 +8,43 @@
     "start": "next start",
     "lint": "eslint",
     "db:local:up": "docker compose up -d postgres",
-    "db:local:down": "docker compose down"
+    "db:local:down": "docker compose down",
+    "db:fake:setup": "docker exec f3-challenges-db sh -c 'createdb -U postgres f3_challenges_fake 2>/dev/null || echo f3_challenges_fake is already there' && DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/f3_challenges_fake drizzle-kit migrate",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && npm run build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "seed:scorecard": "tsx scripts/seed-scorecard.ts",
+    "seed:fake": "tsx scripts/seed-fake.ts",
+    "import:aos": "tsx scripts/import-aos.ts",
+    "vercel-build": "if [ -n \"$DATABASE_URL\" ]; then drizzle-kit migrate; else echo 'DATABASE_URL is not set, skipping migrations'; fi && next build"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
-    "next": "16.1.1",
+    "better-auth": "^1.7.30",
+    "drizzle-orm": "^0.45.4",
+    "next": "16.5.3",
+    "pg": "^8.23.1",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
-    "eslint-config-next": "16.1.1",
+    "eslint-config-next": "16.5.3",
+    "eslint-plugin-vitest": "^0.5.4",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3",
-    "typescript-eslint": "^8.50.1"
+    "typescript-eslint": "^8.50.1",
+    "vitest": "^4.1.12"
   }
 }
