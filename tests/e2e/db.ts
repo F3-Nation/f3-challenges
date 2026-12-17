@@ -36,6 +36,16 @@ export async function ledgerRows(name: string): Promise<number> {
   return Number(row.n);
 }
 
+/** The day and AO of the fake PAX's newest row in the ledger. */
+export async function lastRow(name: string): Promise<{ day: string; aoId: string | null; kind: string }> {
+  const [row] = await query<{ day: string; aoId: string | null; kind: string }>(
+    name,
+    `select activity_date::text as day, ao_id as "aoId", kind from ledger_entry
+     where pax_id = 'fake-pax-1' order by created_at desc limit 1`,
+  );
+  return row;
+}
+
 /**
  * Moves the season's first day to tomorrow behind UTC, which is today ahead of
  * it, as of now. Only later than the seeded day, so the seeded rules still apply.

@@ -34,6 +34,9 @@ export function useViewDay(): ViewDay {
   return day;
 }
 
+/** Shown near the button when a log or undo was refused because the day turned. */
+export const NEW_DAY_MESSAGE = "It's a new day. Check the date and tap again.";
+
 /** How long a refresh may take before the page offers to try again. */
 const SLOW_MS = 10_000;
 

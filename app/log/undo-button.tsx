@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { undoEntry } from "./actions";
-import { useViewDay } from "./new-day-check";
+import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
 
 export const NOT_SAVED =
   "That did not save. Check your signal and tap again. A second tap will not count twice.";
@@ -26,17 +26,23 @@ export function UndoButton({
   const view = useViewDay();
   const requestId = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // An error belongs to the day it happened on, and goes when the day turns.
+  const [message, setMessage] = useState<{ text: string; error: boolean; viewDay: string } | null>(null);
+  const shown = message && (!message.error || message.viewDay === view.viewDay) ? message : null;
+  const say = (text: string, error: boolean) => setMessage({ text, error, viewDay: view.viewDay });
 
   async function undo() {
-    if (view.turned()) return;
+    if (view.turned()) {
+      say(NEW_DAY_MESSAGE, false);
+      return;
+    }
     requestId.current ??= newRequestId();
     const form = new FormData();
     form.set("entryId", entryId);
     form.set("requestId", requestId.current);
     form.set("viewDay", view.viewDay);
     setBusy(true);
-    setError(null);
+    setMessage(null);
     try {
       const result = await undoEntry(null, form);
       if (result.ok) {
@@ -44,11 +50,12 @@ export function UndoButton({
         onDone?.(result.total);
       } else if (result.reason === NEW_DAY) {
         view.newDay();
+        say(NEW_DAY_MESSAGE, false);
       } else {
-        setError(result.reason);
+        say(result.reason, true);
       }
     } catch {
-      setError(NOT_SAVED);
+      say(NOT_SAVED, true);
     } finally {
       setBusy(false);
     }
@@ -62,11 +69,14 @@ export function UndoButton({
         disabled={busy || view.locked}
         className="min-h-11 rounded-xl border-2 border-slate-700 px-4 font-semibold text-slate-900 disabled:opacity-60"
       >
-        {busy ? "Undoing" : label}
+        {busy ? "Saving" : label}
       </button>
-      {error && (
-        <span role="alert" className="mt-1 text-sm font-semibold text-red-800">
-          {error}
+      {shown && (
+        <span
+          role={shown.error ? "alert" : "status"}
+          className={`mt-1 text-sm font-semibold ${shown.error ? "text-red-800" : "text-slate-900"}`}
+        >
+          {shown.text}
         </span>
       )}
     </span>

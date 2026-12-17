@@ -1,5 +1,7 @@
+import type { Page } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
-import { AHEAD, BEHIND, clearOfTurn, DAY, ledgerRows, MAIN, setZone } from "./db";
+import { shortDay } from "@/app/lib/log-lines";
+import { AHEAD, BEHIND, clearOfTurn, DAY, lastRow, ledgerRows, MAIN, setZone } from "./db";
 import { comeBackToFront, expect, signIn, test } from "./fixtures";
 
 // Each test's dates are read after this, so none of them crosses 12:00 UTC.
@@ -9,7 +11,18 @@ test.beforeEach(async ({ page }) => {
   await signIn(page, process.env.E2E_TOKEN_MAIN);
 });
 
-const updating = (page: import("@playwright/test").Page) => page.getByText("Updating to today");
+const updating = (page: Page) => page.getByText("Updating to today");
+const mainButton = (page: Page) => page.locator("[data-main-action]");
+const loggedNotice = (page: Page) => page.getByRole("status").filter({ hasText: /^Logged:/ });
+const notSaved = (page: Page) => page.getByText(/^That did not save/);
+const newDayMessage = (page: Page) =>
+  page.getByRole("status").filter({ hasText: "It's a new day. Check the date and tap again." });
+
+/** Undoes the newest Logged notice, which leaves the database as it was. */
+async function undoLogged(page: Page) {
+  await loggedNotice(page).getByRole("button").click();
+  await expect(page.getByText(/^Undone\./)).toBeVisible();
+}
 
 test("a new day locks every log button until the new Today arrives", async ({ page }) => {
   const before = localToday(BEHIND);
@@ -125,9 +138,13 @@ test("a new day found offline waits for the signal, then shows today", async ({ 
   const after = localToday(AHEAD);
   await page.clock.install();
   await page.goto("/log");
+  await page.getByLabel(/^AO/).selectOption({ label: "Fake AO East" });
 
   await setZone(MAIN, AHEAD);
   await context.setOffline(true);
+  // A tap with no signal leaves a notice that belongs to the old day.
+  await mainButton(page).click();
+  await expect(notSaved(page)).toBeVisible();
   await page.clock.setSystemTime(Date.now() + DAY);
   await comeBackToFront(page);
   await expect(updating(page)).toBeVisible();
@@ -141,6 +158,125 @@ test("a new day found offline waits for the signal, then shows today", async ({ 
   await expect(page.getByLabel("Day")).toHaveValue(after);
   await expect(updating(page)).toBeHidden();
   await expect(page.getByRole("button", { name: /I was there/ })).toBeVisible();
+  await expect(notSaved(page)).toBeHidden();
+});
+
+test("a tap refused for a new day says so, and the tap after it logs the new day and names it", async ({
+  page,
+  context,
+}) => {
+  const after = localToday(AHEAD);
+  await page.goto("/log");
+  await page.getByLabel(/^AO/).selectOption({ label: "Fake AO South" });
+  const south = await page.getByLabel(/^AO/).inputValue();
+  await context.setOffline(true);
+  await mainButton(page).click();
+  await expect(notSaved(page)).toBeVisible();
+
+  // Back online after midnight. The phone's clock is a moment behind, so only the server knows.
+  await setZone(MAIN, AHEAD);
+  await context.setOffline(false);
+  const rows = await ledgerRows(MAIN);
+  await mainButton(page).click();
+  await expect(page.getByLabel("Day")).toHaveValue(after);
+  await expect(updating(page)).toBeHidden();
+  await expect(newDayMessage(page)).toBeVisible();
+  await expect(notSaved(page)).toBeHidden();
+  expect(await ledgerRows(MAIN)).toBe(rows);
+
+  // Tapped again as the message says, it logs the new day and the notice names it.
+  await mainButton(page).click();
+  await expect(loggedNotice(page)).toContainText(`for ${shortDay(after)}.`);
+  await expect(newDayMessage(page)).toBeHidden();
+  expect(await lastRow(MAIN)).toEqual({ day: after, aoId: south, kind: "credit" });
+  await undoLogged(page);
+});
+
+test("an undo on my page refused for a new day says so, and the next tap undoes", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByLabel(/^AO/).selectOption({ label: "Fake AO East" });
+  await mainButton(page).click();
+  await expect(loggedNotice(page)).toBeVisible();
+  await page.getByRole("link", { name: "My page" }).click();
+  await page.waitForURL("**/me");
+
+  await setZone(MAIN, AHEAD);
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: "Fake AO East" })
+    .filter({ has: page.getByRole("button", { name: "Undo" }) });
+  await expect(row).toHaveCount(1);
+  const rows = await ledgerRows(MAIN);
+  await row.getByRole("button", { name: "Undo" }).click();
+  await expect(row.getByRole("status")).toHaveText("It's a new day. Check the date and tap again.");
+  await expect(updating(page)).toBeHidden();
+  expect(await ledgerRows(MAIN)).toBe(rows);
+
+  await row.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Undone by you").first()).toBeVisible();
+  expect(await ledgerRows(MAIN)).toBe(rows + 1);
+});
+
+test("Log and Undo say Saving and are disabled from the tap until the answer", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByLabel(/^AO/).selectOption({ label: "Fake AO East" });
+  // Weak signal: every log and undo takes two seconds to answer.
+  let posts = 0;
+  await page.route(
+    (url) => url.pathname === "/log",
+    async (route) => {
+      if (route.request().headers()["next-action"]) {
+        posts++;
+        await new Promise((r) => setTimeout(r, 2_000));
+      }
+      await route.continue();
+    },
+  );
+
+  const main = mainButton(page);
+  await main.click();
+  await expect(main).toBeDisabled({ timeout: 100 });
+  await expect(main).toContainText("Saving", { timeout: 100 });
+  await main.click({ force: true });
+  await expect(loggedNotice(page)).toBeVisible();
+  expect(posts).toBe(1);
+
+  const undo = loggedNotice(page).getByRole("button");
+  await undo.click();
+  await expect(undo).toBeDisabled({ timeout: 100 });
+  await expect(undo).toHaveText("Saving", { timeout: 100 });
+  await undo.click({ force: true });
+  await expect(page.getByText(/^Undone\./)).toBeVisible();
+  expect(posts).toBe(2);
+});
+
+test("after Back in Safari, the pickers show what the next tap logs", async ({ page, browserName }) => {
+  test.skip(browserName !== "webkit", "WebKit restores old picker values on Back; Chromium does not");
+  await page.goto("/log");
+  const dayPicker = page.getByLabel("Day");
+  const aoPicker = page.getByLabel(/^AO/);
+  await dayPicker.selectOption({ index: 1 });
+  await aoPicker.selectOption({ label: "Fake AO South" });
+  await expect(mainButton(page)).toContainText("Fake AO South");
+
+  // A full-page visit by address, then Back.
+  await page.goto("/scorecard");
+  await page.goBack();
+  await page.waitForURL("**/log");
+
+  // Once the page has loaded, the button says what the pickers show.
+  const shown = { day: "", aoId: "" };
+  await expect(async () => {
+    shown.day = await dayPicker.inputValue();
+    shown.aoId = await aoPicker.inputValue();
+    const aoName = await aoPicker.locator("option:checked").textContent();
+    expect(await mainButton(page).textContent()).toContain(`${aoName}, ${shortDay(shown.day)}`);
+  }).toPass({ timeout: 5_000 });
+
+  await mainButton(page).click();
+  await expect(loggedNotice(page)).toContainText(`for ${shortDay(shown.day)}.`);
+  expect(await lastRow(MAIN)).toEqual({ ...shown, kind: "credit" });
+  await undoLogged(page);
 });
 
 test("the Day, AO and Outpost pickers are at least 44 px tall", async ({ page }) => {

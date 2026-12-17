@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ComponentProps } from "react";
+import { useActionState, useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
@@ -17,13 +17,15 @@ import {
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { logActivity } from "./actions";
-import { useViewDay } from "./new-day-check";
+import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
 import { NOT_SAVED, UndoButton } from "./undo-button";
 
 type Notice =
   | { kind: "logged"; entryId: string; name: string; day: string; points: number; total: number }
   | { kind: "undone"; total: number }
-  | { kind: "error"; reason: string }
+  | { kind: "newDay" }
+  // An error belongs to the day it happened on, and goes when the day turns.
+  | { kind: "error"; reason: string; viewDay: string }
   | null;
 
 type Props = {
@@ -40,7 +42,8 @@ const BUTTON =
 /**
  * A native select drawn by hand. WebKit ignores min-height on a native select
  * and draws it 23 px tall, so this sets the height and the arrow itself.
- * autocomplete off stops Back restoring an old choice that the button would not log.
+ * autocomplete off stops Chromium restoring an old choice on Back; WebKit
+ * ignores it, so LogForm also checks what the pickers show.
  */
 function Select({ children, ...props }: ComponentProps<"select">) {
   return (
@@ -74,22 +77,48 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
   const postAos = post ? aosFor(post, aos) : [];
   const [pickedAo, setAoId] = useState<string | null>(null);
   const [pickedDay, setPickedDay] = useState({ day: days[0].day, viewDay: view.viewDay });
+  const dayRef = useRef<HTMLSelectElement>(null);
+  const aoRef = useRef<HTMLSelectElement>(null);
   // A picked AO stays while it is still offered; otherwise the default, if offered.
   const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
   const aoId = offered(pickedAo) ? pickedAo : offered(defaultAoId) ? defaultAoId : "";
   const day =
     pickedDay.viewDay === view.viewDay && days.some((d) => d.day === pickedDay.day) ? pickedDay.day : days[0].day;
   const setDay = (d: string) => setPickedDay({ day: d, viewDay: view.viewDay });
-  const [saving, setSaving] = useState(false);
-  const busy = saving || view.locked;
-  const [notice, setNotice] = useState<Notice>(null);
+  const [stored, setNotice] = useState<Notice>(null);
+  const notice = stored?.kind === "error" && stored.viewDay !== view.viewDay ? null : stored;
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
 
+  // Safari ignores autocomplete="off": after Back it shows the choices made
+  // before leaving, while the button still logs the defaults. Take what the
+  // pickers show when it is still offered, and put the pickers back otherwise.
+  const adoptRestored = useEffectEvent(() => {
+    const dayPicker = dayRef.current;
+    if (dayPicker && dayPicker.value !== day) {
+      if (days.some((d) => d.day === dayPicker.value)) setDay(dayPicker.value);
+      else dayPicker.value = day;
+    }
+    const aoPicker = aoRef.current;
+    if (aoPicker && aoPicker.value !== aoId) {
+      if (offered(aoPicker.value)) setAoId(aoPicker.value);
+      else aoPicker.value = aoId;
+    }
+  });
+  useEffect(() => {
+    adoptRestored();
+    const onShow = () => adoptRestored();
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   async function submit(form: FormData) {
     // The clock may have passed midnight since the last check.
-    if (view.turned()) return;
+    if (view.turned()) {
+      setNotice({ kind: "newDay" });
+      return;
+    }
     form.set("viewDay", view.viewDay);
     const key = ["activityId", "aoId", "day", "note"].map((k) => {
       const v = form.get(k);
@@ -98,7 +127,6 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
     attempt.current = { key, id };
     form.set("requestId", id);
-    setSaving(true);
     try {
       const result = await logActivity(null, form);
       if (result.ok) {
@@ -108,15 +136,22 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
         view.newDay();
+        setNotice({ kind: "newDay" });
       } else {
-        setNotice({ kind: "error", reason: result.reason });
+        setNotice({ kind: "error", reason: result.reason, viewDay: view.viewDay });
       }
     } catch {
-      setNotice({ kind: "error", reason: NOT_SAVED });
-    } finally {
-      setSaving(false);
+      setNotice({ kind: "error", reason: NOT_SAVED, viewDay: view.viewDay });
     }
   }
+  // Every form shares this action, so isPending marks all the buttons busy from
+  // the tap until the answer. A flag set inside the action would not show until
+  // the action ends.
+  const [, act, saving] = useActionState(async (_: null, form: FormData) => {
+    await submit(form);
+    return null;
+  }, null);
+  const busy = saving || view.locked;
 
   const aoName = aos.find((a) => a.id === aoId)?.name;
   const postDone = post ? isUsedUp(post, live, day, aoId || null) : false;
@@ -130,7 +165,9 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
           className={`sticky top-2 z-10 mb-4 rounded-xl border-2 p-3 ${
             notice.kind === "error"
               ? "border-red-800 bg-red-50 text-red-900"
-              : "border-green-800 bg-green-50 text-green-950"
+              : notice.kind === "newDay"
+                ? "border-slate-700 bg-slate-100 text-slate-900"
+                : "border-green-800 bg-green-50 text-green-950"
           }`}
         >
           {notice.kind === "logged" && (
@@ -149,6 +186,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
             </>
           )}
           {notice.kind === "undone" && <p className="font-semibold">Undone. Total {notice.total}.</p>}
+          {notice.kind === "newDay" && <p className="font-semibold">{NEW_DAY_MESSAGE}</p>}
           {notice.kind === "error" && <p className="font-semibold">{notice.reason}</p>}
         </div>
       )}
@@ -156,7 +194,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       <div className="grid grid-cols-2 gap-3">
         <label className="block text-sm font-semibold">
           Day
-          <Select value={day} onChange={(e) => setDay(e.target.value)}>
+          <Select ref={dayRef} value={day} onChange={(e) => setDay(e.target.value)}>
             {days.map((d) => (
               <option key={d.day} value={d.day}>
                 {d.label}
@@ -166,7 +204,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
         </label>
         <label className="block text-sm font-semibold">
           AO
-          <Select value={aoId} onChange={(e) => setAoId(e.target.value)}>
+          <Select ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
             <option value="">Pick an AO</option>
             {postAos.map((a) => (
               <option key={a.id} value={a.id}>
@@ -178,7 +216,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       </div>
 
       {post && (
-        <form action={submit} autoComplete="off" className="mt-4">
+        <form action={act} autoComplete="off" className="mt-4">
           <input type="hidden" name="activityId" value={post.id} />
           <input type="hidden" name="aoId" value={aoId} />
           <input type="hidden" name="day" value={day} />
@@ -212,7 +250,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
             saving={saving}
             open={openId === line.id}
             onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-            submit={submit}
+            submit={act}
           />
         ))}
       </ul>
@@ -245,7 +283,7 @@ function LineRow({
   saving: boolean;
   open: boolean;
   onToggle: () => void;
-  submit: (form: FormData) => Promise<void>;
+  submit: (form: FormData) => void;
 }) {
   const choices = aosFor(line, aos);
   const needsForm = !!line.aoKind || line.noteRequired;
