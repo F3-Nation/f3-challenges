@@ -1,11 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useRouter } from "next/navigation";
+import { CaretDown } from "@phosphor-icons/react";
+import { dayHasTurned } from "@/app/lib/dates";
 import {
   aosFor,
   capText,
   isLoggedOut,
   isUsedUp,
+  lineHint,
   shortDay,
   type AoChoice,
   type DayChoice,
@@ -23,6 +27,9 @@ type Notice =
   | null;
 
 type Props = {
+  /** The date the page was rendered for, in the season's time zone. */
+  today: string;
+  timezone: string;
   lines: LogLine[];
   aos: AoChoice[];
   defaultAoId: string | null;
@@ -30,11 +37,59 @@ type Props = {
   live: LiveCredit[];
 };
 
-const FIELD = "min-h-11 w-full rounded-xl border border-slate-500 bg-white px-3 text-base";
 const BUTTON =
   "min-h-11 rounded-xl bg-orange-700 px-4 py-2 font-semibold text-white disabled:bg-slate-300 disabled:text-slate-700";
 
-export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
+/**
+ * A native select drawn by hand. WebKit ignores min-height on a native select
+ * and draws it 23 px tall, so this sets the height and the arrow itself.
+ */
+function Select({ children, ...props }: ComponentProps<"select">) {
+  return (
+    <span className="relative mt-1 block">
+      <select
+        {...props}
+        className="h-11 w-full appearance-none rounded-xl border border-slate-500 bg-white py-2 pl-3 pr-9 text-base text-slate-900"
+      >
+        {children}
+      </select>
+      <CaretDown
+        size={18}
+        weight="bold"
+        aria-hidden
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700"
+      />
+    </span>
+  );
+}
+
+/**
+ * An installed app left open overnight would still offer yesterday as Today.
+ * When the page comes back to the front on a new day, ask the server again.
+ */
+function useRefreshOnNewDay(today: string, timezone: string) {
+  const router = useRouter();
+  useEffect(() => {
+    const check = () => {
+      if (dayHasTurned(today, timezone)) router.refresh();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [today, timezone, router]);
+}
+
+export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }: Props) {
+  useRefreshOnNewDay(today, timezone);
   const post = lines.find((l) => l.slug === "post");
   const postAos = post ? aosFor(post, aos) : [];
   const [aoId, setAoId] = useState(postAos.some((a) => a.id === defaultAoId) ? (defaultAoId ?? "") : "");
@@ -108,24 +163,24 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       <div className="grid grid-cols-2 gap-3">
         <label className="block text-sm font-semibold">
           Day
-          <select value={day} onChange={(e) => setDay(e.target.value)} className={`${FIELD} mt-1`}>
+          <Select value={day} onChange={(e) => setDay(e.target.value)}>
             {days.map((d) => (
               <option key={d.day} value={d.day}>
                 {d.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="block text-sm font-semibold">
           AO
-          <select value={aoId} onChange={(e) => setAoId(e.target.value)} className={`${FIELD} mt-1`}>
+          <Select value={aoId} onChange={(e) => setAoId(e.target.value)}>
             <option value="">Pick an AO</option>
             {postAos.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -195,7 +250,9 @@ function LineRow({
   const choices = aosFor(line, aos);
   const needsForm = !!line.aoKind || line.noteRequired;
   const award = line.kind === "award";
-  const status = award ? "Organizers award this" : logged ? "Logged" : outside ? "Not open that day" : null;
+  // Award lines have no control: their hint says organizers award them.
+  const status = logged ? "Logged" : outside ? "Not open that day" : null;
+  const hint = lineHint(line);
   const pts = `${line.points} point${line.points === 1 ? "" : "s"}`;
 
   return (
@@ -206,9 +263,9 @@ function LineRow({
           <p className="text-sm text-slate-700">
             {pts} · {capText(line)}
           </p>
-          {line.hint && <p className="text-sm text-slate-700">{line.hint}</p>}
+          {hint && <p className="text-sm text-slate-700">{hint}</p>}
         </div>
-        {status ? (
+        {award ? null : status ? (
           <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-900">
             {status}
           </span>
@@ -231,18 +288,17 @@ function LineRow({
           </form>
         )}
       </div>
-      {open && !status && needsForm && (
+      {open && !award && !status && needsForm && (
         <form action={submit} className="mt-3 space-y-3 border-t border-slate-200 pt-3">
           <input type="hidden" name="activityId" value={line.id} />
           <input type="hidden" name="day" value={day} />
           {line.aoKind && (
             <label className="block text-sm font-semibold">
               {line.aoKind === "outpost" ? "Outpost AO" : "AO"}
-              <select
+              <Select
                 name="aoId"
                 required
                 defaultValue={choices.some((a) => a.id === defaultAo) ? defaultAo : ""}
-                className={`${FIELD} mt-1`}
               >
                 <option value="">Pick an AO</option>
                 {choices.map((a) => (
@@ -250,7 +306,7 @@ function LineRow({
                     {a.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           {line.noteRequired && (

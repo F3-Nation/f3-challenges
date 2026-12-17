@@ -38,3 +38,8 @@ export function editableWindow(
     to: today < s.endsOn ? today : s.endsOn,
   };
 }
+
+/** Whether the season's date has moved past the day a page was rendered for. */
+export function dayHasTurned(renderedFor: string, timezone: string, now = new Date()): boolean {
+  return localToday(timezone, now) !== renderedFor;
+}

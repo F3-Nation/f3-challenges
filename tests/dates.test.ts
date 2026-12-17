@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { claimKey, periodKey } from "@/app/lib/claim-key";
 import {
   addDays,
+  dayHasTurned,
   editableWindow,
   isRealDate,
   localToday,
@@ -104,5 +105,19 @@ describe("claim keys", () => {
     expect(claimKey({ paxId: "p", activityId: "a", aoId: null, period: "day", day: "2027-01-05", slot: 0 })).toBe(
       "p|a|-|2027-01-05|0",
     );
+  });
+});
+
+describe("dayHasTurned", () => {
+  const rendered = "2027-01-05";
+  it("stays false until Central midnight, even after UTC midnight", () => {
+    // 11:59 pm Central on 1.5 is 5:59 am on 1.6 in UTC.
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-06T05:59:00Z"))).toBe(false);
+  });
+  it("turns true at Central midnight", () => {
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-06T06:00:00Z"))).toBe(true);
+  });
+  it("is true days later too", () => {
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-09T18:00:00Z"))).toBe(true);
   });
 });

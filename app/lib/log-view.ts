@@ -7,6 +7,7 @@ import { notVoided, totals } from "./ledger";
 import {
   dayChoices,
   longDay,
+  rulesOn,
   type AoChoice,
   type DayChoice,
   type LiveCredit,
@@ -19,6 +20,9 @@ export type LogView =
   | {
       state: "open";
       seasonName: string;
+      /** The date this view was built for, in the season's time zone. */
+      today: string;
+      timezone: string;
       total: number;
       tiers: Tier[];
       lines: LogLine[];
@@ -77,16 +81,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   ]);
 
   // The rule in force today for each line.
-  const inForce = new Map<string, (typeof rules)[number]["r"]>();
-  for (const { r } of rules) {
-    if (r.effectiveFrom > window.to) continue;
-    const best = inForce.get(r.activityId);
-    const newer =
-      !best ||
-      r.effectiveFrom > best.effectiveFrom ||
-      (r.effectiveFrom === best.effectiveFrom && r.version > best.version);
-    if (newer) inForce.set(r.activityId, r);
-  }
+  const inForce = rulesOn(rules.map((x) => x.r), window.to);
 
   const lines: LogLine[] = [];
   for (const a of activities) {
@@ -123,6 +118,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   return {
     state: "open",
     seasonName: s.name,
+    today,
+    timezone: s.timezone,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
     lines,

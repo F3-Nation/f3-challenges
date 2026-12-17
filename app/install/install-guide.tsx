@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { AndroidLogo, AppleLogo, CheckCircle } from "@phosphor-icons/react";
 import { getCode } from "./actions";
 
 type Platform = "ios" | "android";
+
+const PLATFORMS: Platform[] = ["ios", "android"];
+const LABEL: Record<Platform, string> = { ios: "iPhone", android: "Android" };
 
 const subscribe = () => () => {};
 
@@ -38,6 +41,21 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
   const detected = useClient(phone, "ios");
   const [chosen, setChosen] = useState<Platform | null>(null);
   const platform = chosen ?? detected;
+  const tabs = useRef<Partial<Record<Platform, HTMLButtonElement | null>>>({});
+
+  // WAI-ARIA tabs: arrows, Home and End move between tabs and select them.
+  function onTabKey(e: KeyboardEvent) {
+    const at = PLATFORMS.indexOf(platform);
+    const last = PLATFORMS.length - 1;
+    const to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[
+      e.key
+    ];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = PLATFORMS[to];
+    setChosen(next);
+    tabs.current[next]?.focus();
+  }
 
   if (installed) {
     return (
@@ -58,61 +76,88 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 
   return (
     <div className="mt-4">
-      <div role="tablist" aria-label="Phone type" className="flex rounded-xl bg-slate-200 p-1">
-        {(["ios", "android"] as const).map((p) => (
+      <div role="tablist" aria-label="Phone type" onKeyDown={onTabKey} className="flex rounded-xl bg-slate-200 p-1">
+        {PLATFORMS.map((p) => (
           <button
             key={p}
+            ref={(el) => {
+              tabs.current[p] = el;
+            }}
+            type="button"
             role="tab"
+            id={`tab-${p}`}
             aria-selected={platform === p}
+            aria-controls={`panel-${p}`}
+            tabIndex={platform === p ? 0 : -1}
             onClick={() => setChosen(p)}
             className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg font-semibold ${
               platform === p ? "bg-white text-slate-900 shadow-sm" : "text-slate-700"
             }`}
           >
             {p === "ios" ? <AppleLogo size={18} weight="fill" aria-hidden /> : <AndroidLogo size={18} weight="fill" aria-hidden />}
-            {p === "ios" ? "iPhone" : "Android"}
+            {LABEL[p]}
           </button>
         ))}
       </div>
 
-      {platform === "ios" ? (
-        <section className="mt-4" aria-label="iPhone steps">
-          <p className="rounded-xl bg-orange-50 p-3">
-            Open your personal link in Safari and tap Continue before you add the app to your home screen. The home
-            screen app copies Safari&apos;s sign-in once, when you add it, so most PAX never need a code.
-          </p>
-          <Steps
-            steps={[
-              "Open your personal link in Safari and tap Continue.",
-              "Tap the Share button at the bottom of Safari.",
-              "Scroll down and tap Add to Home Screen.",
-              "Tap Add in the top right corner.",
-            ]}
-          />
-          <video key="ios" className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
-            <source src="/ios.mp4" type="video/mp4" />
-          </video>
-          <CodeBox signedIn={signedIn} />
+      {PLATFORMS.map((p) => (
+        <section
+          key={p}
+          role="tabpanel"
+          id={`panel-${p}`}
+          aria-labelledby={`tab-${p}`}
+          tabIndex={0}
+          hidden={platform !== p}
+          className="mt-4"
+        >
+          {platform === p && (p === "ios" ? <IosSteps signedIn={signedIn} /> : <AndroidSteps />)}
         </section>
-      ) : (
-        <section className="mt-4" aria-label="Android steps">
-          <p className="rounded-xl bg-orange-50 p-3">
-            The installed app shares Chrome&apos;s sign-in, so there is nothing else to do after you install it.
-          </p>
-          <Steps
-            steps={[
-              "Open your personal link in Chrome and tap Continue.",
-              "Tap the menu button with three dots in the top right.",
-              "Tap Add to Home screen or Install app.",
-              "Tap Add or Install to confirm.",
-            ]}
-          />
-          <video key="android" className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
-            <source src="/android.mp4" type="video/mp4" />
-          </video>
-        </section>
-      )}
+      ))}
     </div>
+  );
+}
+
+function IosSteps({ signedIn }: { signedIn: boolean }) {
+  return (
+    <>
+      <p className="rounded-xl bg-orange-50 p-3">
+        Open your personal link in Safari and tap Continue before you add the app to your home screen. The home
+        screen app copies Safari&apos;s sign-in once, when you add it, so most PAX never need a code.
+      </p>
+      <Steps
+        steps={[
+          "Open your personal link in Safari and tap Continue.",
+          "Tap the Share button at the bottom of Safari.",
+          "Scroll down and tap Add to Home Screen.",
+          "Tap Add in the top right corner.",
+        ]}
+      />
+      <video className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
+        <source src="/ios.mp4" type="video/mp4" />
+      </video>
+      <CodeBox signedIn={signedIn} />
+    </>
+  );
+}
+
+function AndroidSteps() {
+  return (
+    <>
+      <p className="rounded-xl bg-orange-50 p-3">
+        The installed app shares Chrome&apos;s sign-in, so there is nothing else to do after you install it.
+      </p>
+      <Steps
+        steps={[
+          "Open your personal link in Chrome and tap Continue.",
+          "Tap the menu button with three dots in the top right.",
+          "Tap Add to Home screen or Install app.",
+          "Tap Add or Install to confirm.",
+        ]}
+      />
+      <video className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
+        <source src="/android.mp4" type="video/mp4" />
+      </video>
+    </>
   );
 }
 

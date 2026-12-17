@@ -1,6 +1,6 @@
 // Pure helpers for the log screen. No database here, so the browser can import it.
 import { periodKey, type CapPeriod } from "./claim-key";
-import { addDays } from "./dates";
+import { addDays, editableWindow } from "./dates";
 
 export type LogLine = {
   id: string;
@@ -100,4 +100,39 @@ export function dayChoices(from: string, to: string, today: string): DayChoice[]
     days.push({ day, label: name ? `${name}, ${weekday}` : shortDay(day) });
   }
   return days;
+}
+
+/** The newest rule for each line that is in force on `day`. */
+export function rulesOn<R extends { activityId: string; effectiveFrom: string; version: number }>(
+  rules: R[],
+  day: string,
+): Map<string, R> {
+  const inForce = new Map<string, R>();
+  for (const r of rules) {
+    if (r.effectiveFrom > day) continue;
+    const best = inForce.get(r.activityId);
+    const newer =
+      !best ||
+      r.effectiveFrom > best.effectiveFrom ||
+      (r.effectiveFrom === best.effectiveFrom && r.version > best.version);
+    if (newer) inForce.set(r.activityId, r);
+  }
+  return inForce;
+}
+
+/**
+ * The day whose rules the scorecard shows: the last day a PAX may log, or the
+ * season's first day before it opens, when no rule is in force yet.
+ */
+export function scorecardDay(
+  s: { startsOn: string; endsOn: string; backfillDays: number },
+  today: string,
+): string {
+  return today < s.startsOn ? s.startsOn : editableWindow(s, today).to;
+}
+
+/** The hint under a line. Award lines say once that organizers award them. */
+export function lineHint(line: { kind: string; hint: string }): string {
+  if (line.kind !== "award" || /organizers award/i.test(line.hint)) return line.hint;
+  return `${line.hint} Organizers award this one.`.trim();
 }

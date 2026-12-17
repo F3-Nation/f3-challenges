@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Medal } from "@phosphor-icons/react/dist/ssr";
 import { and, asc, eq, ne } from "drizzle-orm";
-import { capText } from "@/app/lib/log-lines";
-import { editableWindow, localToday } from "@/app/lib/dates";
+import { capText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
+import { localToday } from "@/app/lib/dates";
 import { currentSeason } from "@/app/lib/season";
 import { Nav } from "@/app/nav";
 import { getDb } from "@/db/client";
@@ -30,8 +30,8 @@ export default async function Scorecard() {
       </main>
     );
 
-  const today = localToday(s.timezone);
-  const day = editableWindow(s, today).to;
+  // Before the season opens, the rules of its first day, so early links see the full card.
+  const day = scorecardDay(s, localToday(s.timezone));
   const [activities, rules] = await Promise.all([
     db
       .select()
@@ -45,12 +45,9 @@ export default async function Scorecard() {
       .where(eq(activity.seasonId, s.id)),
   ]);
 
+  const inForce = rulesOn(rules.map((x) => x.r), day);
   const lines = activities.flatMap((a) => {
-    const rule = rules
-      .map((x) => x.r)
-      .filter((r) => r.activityId === a.id)
-      .sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom) || y.version - x.version)
-      .find((r) => r.effectiveFrom <= day);
+    const rule = inForce.get(a.id);
     return rule ? [{ a, rule }] : [];
   });
   const section = (name: "core" | "special") => lines.filter((l) => l.a.section === name);
@@ -71,11 +68,8 @@ export default async function Scorecard() {
               <li key={a.id} className="flex items-start gap-3 rounded-xl border border-slate-300 bg-white p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.name}</p>
-                  <p className="text-sm text-slate-700">
-                    {capText(rule)}
-                    {a.kind === "award" ? " · organizers award this" : ""}
-                  </p>
-                  {a.hint && <p className="text-sm text-slate-700">{a.hint}</p>}
+                  <p className="text-sm text-slate-700">{capText(rule)}</p>
+                  {lineHint(a) && <p className="text-sm text-slate-700">{lineHint(a)}</p>}
                 </div>
                 <p className="shrink-0 text-lg font-black">{rule.points}</p>
               </li>
