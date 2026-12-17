@@ -1,0 +1,210 @@
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Db } from "@/db/client";
+import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
+import { editableWindow, localToday } from "./dates";
+import { notVoided, totals } from "./ledger";
+import {
+  dayChoices,
+  longDay,
+  type AoChoice,
+  type DayChoice,
+  type LiveCredit,
+  type LogLine,
+} from "./log-lines";
+import { currentSeason } from "./season";
+
+export type LogView =
+  | { state: "closed"; message: string }
+  | {
+      state: "open";
+      seasonName: string;
+      total: number;
+      tiers: Tier[];
+      lines: LogLine[];
+      aos: AoChoice[];
+      /** The AO on the PAX's latest live post, if it was not an Outpost. */
+      defaultAoId: string | null;
+      days: DayChoice[];
+      live: LiveCredit[];
+    };
+
+/** What the log screen needs for one PAX, read in a few queries. */
+export async function loadLogView(db: Db, paxId: string, now = new Date()): Promise<LogView> {
+  const s = await currentSeason(db, now);
+  if (!s) return { state: "closed", message: "No challenge is open right now." };
+  const today = localToday(s.timezone, now);
+  const window = editableWindow(s, today);
+  if (window.from > window.to) {
+    return {
+      state: "closed",
+      message: today < s.startsOn ? `Opens ${longDay(s.startsOn)}` : "This challenge has ended.",
+    };
+  }
+
+  const [activities, rules, aoRows, credits, mine] = await Promise.all([
+    db
+      .select()
+      .from(activity)
+      .where(and(eq(activity.seasonId, s.id), eq(activity.status, "published"), ne(activity.kind, "counter")))
+      .orderBy(asc(activity.sort), asc(activity.name)),
+    db
+      .select({ r: activityRule })
+      .from(activityRule)
+      .innerJoin(activity, eq(activity.id, activityRule.activityId))
+      .where(eq(activity.seasonId, s.id)),
+    db.select().from(ao).where(eq(ao.active, true)).orderBy(asc(ao.name)),
+    db
+      .select({
+        activityId: ledgerEntry.activityId,
+        aoId: ledgerEntry.aoId,
+        day: ledgerEntry.activityDate,
+        aoKind: ao.kind,
+        createdAt: ledgerEntry.createdAt,
+      })
+      .from(ledgerEntry)
+      .leftJoin(ao, eq(ao.id, ledgerEntry.aoId))
+      .where(
+        and(
+          eq(ledgerEntry.paxId, paxId),
+          eq(ledgerEntry.seasonId, s.id),
+          eq(ledgerEntry.kind, "credit"),
+          notVoided,
+        ),
+      )
+      .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt)),
+    totals(db, s.id, [paxId]),
+  ]);
+
+  // The rule in force today for each line.
+  const inForce = new Map<string, (typeof rules)[number]["r"]>();
+  for (const { r } of rules) {
+    if (r.effectiveFrom > window.to) continue;
+    const best = inForce.get(r.activityId);
+    const newer =
+      !best ||
+      r.effectiveFrom > best.effectiveFrom ||
+      (r.effectiveFrom === best.effectiveFrom && r.version > best.version);
+    if (newer) inForce.set(r.activityId, r);
+  }
+
+  const lines: LogLine[] = [];
+  for (const a of activities) {
+    const rule = inForce.get(a.id);
+    const from = a.startsOn ?? s.startsOn;
+    const to = a.endsOn ?? s.endsOn;
+    if (!rule || a.kind === "counter" || from > window.to || to < window.from) continue;
+    lines.push({
+      id: a.id,
+      slug: a.slug,
+      name: a.name,
+      hint: a.hint,
+      section: a.section,
+      kind: a.kind,
+      aoKind: a.aoKind,
+      noteRequired: a.noteRequired,
+      points: rule.points,
+      capCount: rule.capCount,
+      capPeriod: rule.capPeriod,
+      perAo: rule.perAo,
+      seasonCap: rule.seasonCap,
+      from,
+      to,
+    });
+  }
+  // Core lines first, each group in the order the organizers set.
+  lines.sort((x, y) => Number(y.section === "core") - Number(x.section === "core"));
+
+  const live = credits.flatMap((c) =>
+    c.activityId ? [{ activityId: c.activityId, aoId: c.aoId, day: c.day }] : [],
+  );
+  const latest = credits.find((c) => c.aoId && c.aoKind && c.aoKind !== "outpost");
+
+  return {
+    state: "open",
+    seasonName: s.name,
+    total: mine.at(0)?.points ?? 0,
+    tiers: s.tiers,
+    lines,
+    aos: aoRows.map((a) => ({ id: a.id, name: a.name, kind: a.kind })),
+    defaultAoId: latest?.aoId ?? null,
+    days: dayChoices(window.from, window.to, today),
+    live,
+  };
+}
+
+export type HistoryRow = {
+  id: string;
+  day: string;
+  name: string;
+  aoName: string | null;
+  points: number;
+  note: string | null;
+  /** Who undid it, when it has been undone. */
+  voidedBy: "you" | "an organizer" | "the system" | null;
+  canUndo: boolean;
+};
+
+export type History = {
+  seasonName: string;
+  total: number;
+  tiers: Tier[];
+  rows: HistoryRow[];
+};
+
+/** One PAX's own rows for the current season, newest day first. */
+export async function loadHistory(db: Db, paxId: string, now = new Date()): Promise<History | null> {
+  const s = await currentSeason(db, now);
+  if (!s) return null;
+  const window = editableWindow(s, localToday(s.timezone, now));
+  const v = alias(ledgerEntry, "v");
+
+  const [rows, mine] = await Promise.all([
+    db
+      .select({
+        e: ledgerEntry,
+        activityName: activity.name,
+        aoName: ao.name,
+        voidSource: v.source,
+      })
+      .from(ledgerEntry)
+      .leftJoin(activity, eq(activity.id, ledgerEntry.activityId))
+      .leftJoin(ao, eq(ao.id, ledgerEntry.aoId))
+      .leftJoin(v, eq(v.voidsId, ledgerEntry.id))
+      .where(
+        and(
+          eq(ledgerEntry.paxId, paxId),
+          eq(ledgerEntry.seasonId, s.id),
+          inArray(ledgerEntry.kind, ["credit", "adjust", "progress"]),
+        ),
+      )
+      .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt)),
+    totals(db, s.id, [paxId]),
+  ]);
+
+  return {
+    seasonName: s.name,
+    total: mine.at(0)?.points ?? 0,
+    tiers: s.tiers,
+    rows: rows.map(({ e, activityName, aoName, voidSource }) => {
+      const voidedBy = !voidSource
+        ? null
+        : voidSource === "pax"
+          ? "you"
+          : voidSource === "organizer"
+            ? "an organizer"
+            : "the system";
+      return {
+        id: e.id,
+        day: e.activityDate,
+        name: e.kind === "adjust" ? "Correction by an organizer" : (activityName ?? "Entry"),
+        aoName,
+        points: e.points,
+        note: e.note,
+        voidedBy,
+        canUndo:
+          e.kind === "credit" && e.source === "pax" && !voidedBy && e.activityDate >= window.from,
+      };
+    }),
+  };
+}

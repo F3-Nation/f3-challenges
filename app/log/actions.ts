@@ -1,0 +1,90 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { credit, totals, voidEntry } from "@/app/lib/ledger";
+import { currentPax } from "@/app/lib/pax-session";
+import { getDb } from "@/db/client";
+import { activity } from "@/db/schema";
+import { eq } from "drizzle-orm";
+
+// Not exported: a "use server" file may export only async functions.
+const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message);
+const LogInput = z.object({
+  activityId: id("Pick a challenge."),
+  aoId: id("Pick an AO.").optional(), // the form leaves it out when not asked
+  day: z.iso.date("Pick a date."),
+  note: z.string().max(500, "Keep the note under 500 characters.").optional(),
+  requestId: id("Reload the page and try again."),
+});
+const UndoInput = z.object({
+  entryId: id("That entry is not here."),
+  requestId: id("Reload the page and try again."),
+});
+
+export type LogResult =
+  | { ok: true; entryId: string; name: string; day: string; points: number; total: number; repeated: boolean }
+  | { ok: false; reason: string };
+export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
+
+const SIGN_IN = "Open your personal link first.";
+
+async function totalFor(paxId: string, seasonId: string) {
+  return (await totals(getDb(), seasonId, [paxId])).at(0)?.points ?? 0;
+}
+
+/** The PAX comes from the cookie. A paxId in the form is ignored. */
+export async function logActivity(_: unknown, form: FormData): Promise<LogResult> {
+  const input = LogInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { ok: false, reason: input.error.issues[0].message };
+
+  const pax = await currentPax();
+  if (!pax) return { ok: false, reason: SIGN_IN };
+  const db = getDb();
+  const result = await credit(db, {
+    ...input.data,
+    paxId: pax.id,
+    source: "pax",
+    actor: `pax:${pax.id}`,
+  });
+  if (!result.ok) return result;
+
+  const [named] = await db
+    .select({ name: activity.name })
+    .from(activity)
+    .where(eq(activity.id, result.entry.activityId ?? input.data.activityId));
+  revalidatePath("/");
+  revalidatePath("/log");
+  revalidatePath("/me");
+  return {
+    ok: true,
+    entryId: result.entry.id,
+    name: named?.name ?? "Entry",
+    day: result.entry.activityDate,
+    points: result.entry.points,
+    total: await totalFor(pax.id, result.entry.seasonId),
+    repeated: result.repeated,
+  };
+}
+
+/** Undo is the PAX's own taps only, inside the log window. */
+export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult> {
+  const input = UndoInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { ok: false, reason: input.error.issues[0].message };
+
+  const pax = await currentPax();
+  if (!pax) return { ok: false, reason: SIGN_IN };
+  const result = await voidEntry(getDb(), {
+    entryId: input.data.entryId,
+    requestId: input.data.requestId,
+    source: "pax",
+    actor: `pax:${pax.id}`,
+    onlyOwn: { paxId: pax.id },
+  });
+  if (!result.ok) return result;
+
+  revalidatePath("/");
+  revalidatePath("/log");
+  revalidatePath("/me");
+  return { ok: true, total: await totalFor(pax.id, result.entry.seasonId) };
+}

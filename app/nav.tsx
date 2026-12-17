@@ -1,0 +1,27 @@
+import Link from "next/link";
+
+const LINKS = [
+  { href: "/log", label: "Log" },
+  { href: "/me", label: "My page" },
+  { href: "/scorecard", label: "Scorecard" },
+  { href: "/install", label: "Install" },
+];
+
+export function Nav({ current }: { current: string }) {
+  return (
+    <nav aria-label="Main" className="mb-4 flex gap-1 border-b border-slate-300 pb-2">
+      {LINKS.map((l) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          aria-current={l.href === current ? "page" : undefined}
+          className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-sm font-semibold ${
+            l.href === current ? "bg-slate-900 text-white" : "text-slate-800"
+          }`}
+        >
+          {l.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
