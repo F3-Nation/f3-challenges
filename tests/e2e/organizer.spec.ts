@@ -1,0 +1,50 @@
+import { addOrganizer, MAIN } from "./db";
+import { expect, signInOrganizer, test } from "./fixtures";
+
+// One test, so each browser asks for one sign-in code: the server allows 3 a minute.
+test("organizer forms keep what was typed when a save is refused, and a correction can take points away", async ({ page }) => {
+  await addOrganizer(MAIN, "organizer@example.com");
+  await signInOrganizer(page, "organizer@example.com");
+  const alert = (text: string) => page.getByRole("alert").filter({ hasText: text });
+
+  // A refused paste keeps every name, and says which line is too long.
+  const names = page.getByLabel("Names, one per line");
+  const pasted = `Fake Kept Name\n${"y".repeat(61)}`;
+  await names.fill(pasted);
+  await page.getByRole("button", { name: "Add to roster" }).click();
+  await expect(alert("The name on line 2 is too long.")).toBeVisible();
+  await expect(names).toHaveValue(pasted);
+
+  // A refused correction keeps the choice and the points. A saved one clears them.
+  await page.goto("/organizer/pax/fake-pax-2");
+  const summary = page.getByText(/^-?\d+ points in /);
+  const before = Number((await summary.textContent())!.split(" ")[0]);
+  const takeAway = page.getByLabel("Take points away");
+  const points = page.getByLabel("Points, from 1 to 50");
+  await takeAway.check();
+  await points.fill("5");
+  await page.getByRole("button", { name: "Save correction" }).click();
+  await expect(alert("Add a reason.")).toBeVisible();
+  await expect(points).toHaveValue("5");
+  await expect(takeAway).toBeChecked();
+
+  await page.locator("#adjust-note").fill("Fake recount");
+  await page.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(summary).toHaveText(new RegExp(`^${before - 5} points in `));
+  await expect(points).toHaveValue("");
+  await expect(takeAway).not.toBeChecked();
+
+  // An AO name that differs only in letter case is refused, and stays typed.
+  await page.goto("/organizer/aos");
+  const aoName = page.locator("#name-new");
+  await aoName.fill("fake ao NORTH");
+  await page.getByRole("button", { name: "Add AO" }).click();
+  await expect(alert("An AO with that name is already here.")).toBeVisible();
+  await expect(aoName).toHaveValue("fake ao NORTH");
+
+  // Times show in Central, not UTC.
+  await page.goto("/organizer/activity");
+  await expect(page.getByText(/By Fake Organizer, .+ C[DS]T\./).first()).toBeVisible();
+  await expect(page.getByText("UTC")).toHaveCount(0);
+});

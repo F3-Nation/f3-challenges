@@ -10,6 +10,7 @@ export function RosterImport() {
     <OrgForm
       action={importRosterAction}
       label="Add to roster"
+      clearOnSave
       done={(r) => (
         <div role="status">
           <p className="font-semibold">

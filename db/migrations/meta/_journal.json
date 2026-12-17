@@ -15,6 +15,13 @@
       "when": 1797527098106,
       "tag": "0001_ledger_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797549596082,
+      "tag": "0002_ao_name_any_case",
+      "breakpoints": true
     }
   ]
 }

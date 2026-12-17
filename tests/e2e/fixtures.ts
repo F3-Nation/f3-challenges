@@ -5,6 +5,10 @@ import { dbUrl, MAIN } from "./db";
 
 const PORT = Number(process.env.E2E_PORT ?? 3217);
 
+// What the server prints, kept in memory and never shown: organizer sign-in
+// codes are printed there outside production.
+let output = "";
+
 async function waitUntilUp(url: string, server: ChildProcess) {
   for (let i = 0; i < 120; i++) {
     if (server.exitCode !== null) throw new Error(`next start exited with ${server.exitCode}`);
@@ -28,9 +32,17 @@ export const test = base.extend<object, { database: string; server: string }>({
     async ({ database }, provide) => {
       const url = `http://localhost:${PORT}`;
       const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], {
-        env: { ...process.env, DATABASE_URL: dbUrl(database) },
-        stdio: ["ignore", "ignore", "inherit"],
+        env: {
+          ...process.env,
+          DATABASE_URL: dbUrl(database),
+          // Organizer sign-in checks the page's origin, and a production build
+          // refuses Better Auth's built-in secret. Both are for tests only.
+          BETTER_AUTH_URL: url,
+          BETTER_AUTH_SECRET: "e2e-only-better-auth-secret-not-used-anywhere-else",
+        },
+        stdio: ["ignore", "pipe", "inherit"],
       });
+      server.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
       try {
         await waitUntilUp(url, server);
         await provide(url);
@@ -67,3 +79,19 @@ export async function signIn(page: Page, token: string | undefined) {
 /** What the page sees when the installed app comes back to the front. */
 export const comeBackToFront = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+/** Signs in as an organizer through the sign-in page, with the code the server printed. */
+export async function signInOrganizer(page: Page, email: string) {
+  await page.goto("/organizer/sign-in");
+  const before = output.length;
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send me a code" }).click();
+  await expect(page.getByLabel("Code")).toBeVisible();
+  let code: string | undefined;
+  await expect
+    .poll(() => (code = /Organizer sign-in code: (\d+)/.exec(output.slice(before))?.[1]), { timeout: 10_000 })
+    .toBeTruthy();
+  await page.getByLabel("Code").fill(code!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("**/organizer");
+}

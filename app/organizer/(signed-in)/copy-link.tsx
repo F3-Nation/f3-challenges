@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 /** The message an organizer sends. It says to open the link in the PAX's own browser. */
 export const linkMessage = (url: string) =>
@@ -8,27 +8,38 @@ export const linkMessage = (url: string) =>
 
 /** A link shown once, with a button that copies the whole message. Nothing stores it. */
 export function CopyLink({ name, token }: { name: string; token: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+  const link = useRef<HTMLParagraphElement>(null);
   const url = `${window.location.origin}/p/${token}`;
   async function copy() {
     try {
+      // Missing on a page that is not https or localhost, which throws here too.
       await navigator.clipboard.writeText(linkMessage(url));
-      setCopied(true);
+      setCopied("yes");
     } catch {
-      setCopied(false);
+      setCopied("failed");
+      // Select the link, so copying it by hand is one step.
+      if (link.current) window.getSelection()?.selectAllChildren(link.current);
     }
   }
   return (
     <li className="rounded-xl border border-slate-300 bg-white p-3">
       <p className="font-semibold">{name}</p>
-      <p className="break-all text-sm text-slate-700">{url}</p>
+      <p ref={link} className="break-all text-sm text-slate-700 select-all">
+        {url}
+      </p>
       <button
         type="button"
         onClick={() => void copy()}
         className="mt-2 min-h-11 rounded-xl border-2 border-slate-700 px-4 font-semibold"
       >
-        {copied ? "Copied" : "Copy message"}
+        {copied === "yes" ? "Copied" : "Copy message"}
       </button>
+      {copied === "failed" && (
+        <p role="alert" className="mt-2 text-sm font-semibold text-red-800">
+          This browser did not let the page copy. Select the link above and copy it by hand.
+        </p>
+      )}
     </li>
   );
 }

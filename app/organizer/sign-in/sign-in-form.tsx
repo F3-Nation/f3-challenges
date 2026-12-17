@@ -6,6 +6,13 @@ import { authClient } from "@/app/lib/auth-client";
 
 const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-slate-500 bg-white px-3 text-base";
 const button = "mt-4 min-h-11 w-full rounded-xl bg-orange-700 px-5 font-semibold text-white disabled:opacity-60";
+const plainButton = "mt-2 min-h-11 w-full rounded-xl border-2 border-slate-700 px-5 font-semibold";
+
+// A code takes 3 wrong tries, then never works again. Sign-in also takes only 3
+// tries a minute, so the fourth gets 429 while the code is already dead.
+const TRIES = 3;
+const DEAD_CODE = "That code has had 3 wrong tries and no longer works. Press Send a new code.";
+const WAIT = "Too many tries. Wait a minute, then enter the code again.";
 
 export function SignInForm() {
   const router = useRouter();
@@ -14,6 +21,8 @@ export function SignInForm() {
   const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Wrong tries on the code sent last.
+  const [wrong, setWrong] = useState(0);
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
@@ -24,7 +33,11 @@ export function SignInForm() {
       // An address that is not on the list gets the same answer, so this page
       // never says who is an organizer.
       if (failed?.status === 429) setError("Too many tries. Wait a minute and try again.");
-      else setStep("code");
+      else {
+        setStep("code");
+        setCode("");
+        setWrong(0);
+      }
     } catch {
       setError("That did not send. Check your signal and try again.");
     } finally {
@@ -39,7 +52,13 @@ export function SignInForm() {
     try {
       const { error: failed } = await authClient.signIn.emailOtp({ email: email.trim(), otp: code.trim() });
       if (failed) {
-        setError(failed.status === 429 ? "Too many tries. Wait a minute and try again." : "That code did not work. Codes last 10 minutes. Ask for a new one.");
+        // 403 is Better Auth's TOO_MANY_ATTEMPTS: the code is used up.
+        if (failed.status === 403 || (failed.status === 429 && wrong >= TRIES)) setError(DEAD_CODE);
+        else if (failed.status === 429) setError(WAIT);
+        else {
+          setWrong(wrong + 1);
+          setError("That code did not work. Codes last 10 minutes. Check it, or press Send a new code.");
+        }
         return;
       }
       router.push("/organizer");
@@ -95,6 +114,9 @@ export function SignInForm() {
       <button type="submit" disabled={busy} className={button}>
         {busy ? "Checking" : "Sign in"}
       </button>
+      <button type="button" disabled={busy} onClick={(e) => void sendCode(e)} className={plainButton}>
+        Send a new code
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -102,7 +124,7 @@ export function SignInForm() {
           setCode("");
           setError(null);
         }}
-        className="mt-2 min-h-11 w-full rounded-xl border-2 border-slate-700 px-5 font-semibold"
+        className={plainButton}
       >
         Use a different address
       </button>

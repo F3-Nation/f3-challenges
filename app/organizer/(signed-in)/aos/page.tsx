@@ -65,7 +65,7 @@ export default async function Aos() {
         {rows.length === 0 && <li>No AOs yet.</li>}
       </ul>
       <h2 className="mt-8 text-lg font-bold">Add an AO</h2>
-      <OrgForm action={addAoAction} label="Add AO" className="mt-2 space-y-3">
+      <OrgForm action={addAoAction} label="Add AO" className="mt-2 space-y-3" clearOnSave>
         <Fields id="new" />
       </OrgForm>
     </main>

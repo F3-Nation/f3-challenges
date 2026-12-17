@@ -10,9 +10,10 @@ import { shortDay } from "@/app/lib/log-lines";
 import { loadLoggable, loadPaxHistory, organizerSeason } from "@/app/lib/organizer-view";
 import { getDb } from "@/db/client";
 import { ao, pax } from "@/db/schema";
-import { adjustAction, logForPaxAction, renameAction, setStatusAction, voidAction } from "../../actions";
+import { adjustAction, logForPaxAction, renameAction, setStatusAction } from "../../actions";
 import { NewLink } from "../../new-link";
 import { OrgForm, field, labelClass } from "../../org-form";
+import { VoidControl } from "../../void-control";
 
 export const metadata: Metadata = {
   title: "PAX | Iron Clad 2027",
@@ -34,7 +35,10 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         totals(db, s.id, [id]),
       ])
     : [[], [], [], []];
-  const today = s ? localToday(s.timezone) : "";
+  // Today, but never past the season's last day: after it ends, organizers
+  // still correct it during the backfill week. Never before its first day.
+  const today = s ? [localToday(s.timezone), s.endsOn].sort()[0] : "";
+  const day = s && today < s.startsOn ? s.startsOn : today;
   const points = total.at(0)?.points ?? 0;
 
   return (
@@ -89,16 +93,28 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
             <h2 id="adjust" className="text-lg font-bold">
               Add or take away points
             </h2>
-            <OrgForm action={adjustAction} label="Save correction" className="mt-2 space-y-3">
+            <OrgForm action={adjustAction} label="Save correction" className="mt-2 space-y-3" clearOnSave>
               <input type="hidden" name="paxId" value={who.id} />
+              {/* A choice, not a minus sign: the iPhone number pad has no minus key. */}
+              <fieldset className="space-y-1">
+                <legend className={labelClass}>Add or take away</legend>
+                <label className="flex min-h-11 items-center gap-2 font-semibold">
+                  <input type="radio" name="direction" value="add" required className="size-6" />
+                  Add points
+                </label>
+                <label className="flex min-h-11 items-center gap-2 font-semibold">
+                  <input type="radio" name="direction" value="take" required className="size-6" />
+                  Take points away
+                </label>
+              </fieldset>
               <label htmlFor="points" className={labelClass}>
-                Points, from -{ADJUST_MAX} to {ADJUST_MAX}
+                Points, from 1 to {ADJUST_MAX}
               </label>
               <input id="points" name="points" inputMode="numeric" className={field} />
               <label htmlFor="adjust-day" className={labelClass}>
                 Date
               </label>
-              <input id="adjust-day" name="day" type="date" min={s.startsOn} max={today} defaultValue={today} className={field} />
+              <input id="adjust-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
               <label htmlFor="adjust-note" className={labelClass}>
                 Reason
               </label>
@@ -111,7 +127,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
               Log for {who.name}
             </h2>
             <p className="text-sm text-slate-700">Any date in the season, with no seven day limit.</p>
-            <OrgForm action={logForPaxAction} label="Log it" className="mt-2 space-y-3">
+            <OrgForm action={logForPaxAction} label="Log it" className="mt-2 space-y-3" clearOnSave>
               <input type="hidden" name="paxId" value={who.id} />
               <label htmlFor="log-activity" className={labelClass}>
                 Challenge
@@ -137,7 +153,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
               <label htmlFor="log-day" className={labelClass}>
                 Date
               </label>
-              <input id="log-day" name="day" type="date" min={s.startsOn} max={today} defaultValue={today} className={field} />
+              <input id="log-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
               <label htmlFor="log-note" className={labelClass}>
                 Note, for lines that need one
               </label>
@@ -168,18 +184,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
                 By {r.who}
                 {r.voidedBy ? ". Voided." : ""}
               </p>
-              {r.canVoid && (
-                <details className="mt-2">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold underline">Void</summary>
-                  <OrgForm action={voidAction} label="Void this row" className="mt-2 space-y-3">
-                    <input type="hidden" name="entryId" value={r.id} />
-                    <label htmlFor={`reason-${r.id}`} className={labelClass}>
-                      Reason
-                    </label>
-                    <input id={`reason-${r.id}`} name="reason" className={field} />
-                  </OrgForm>
-                </details>
-              )}
+              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} />}
             </li>
           ))}
         </ul>

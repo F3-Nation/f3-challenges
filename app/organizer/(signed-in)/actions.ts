@@ -19,13 +19,13 @@ const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message
 const requestId = id("Reload the page and try again.");
 const day = z.iso.date("Pick a date.");
 const reason = (message: string) => z.string(message).trim().min(1, message).max(500, "Keep it under 500 characters.");
-const name = z.string("Enter a name.").trim().min(1, "Enter a name.").max(NAME_MAX, `Keep the name under ${NAME_MAX} characters.`);
-// A box left empty is "", and Number("") is 0, so the digits are checked first.
-const points = z
-  .string("Enter the points.")
-  .regex(/^-?\d{1,3}$/, `Points must be a whole number from -${ADJUST_MAX} to ${ADJUST_MAX}, not 0.`)
-  .transform(Number)
-  .refine((n) => n !== 0 && Math.abs(n) <= ADJUST_MAX, `Points must be a whole number from -${ADJUST_MAX} to ${ADJUST_MAX}, not 0.`);
+const name = z.string("Enter a name.").trim().min(1, "Enter a name.").max(NAME_MAX, `Keep the name to ${NAME_MAX} characters or fewer.`);
+// The box takes a positive number, and Add or Take away gives the sign, because
+// the iPhone number pad has no minus key. A box left empty is "", and Number("")
+// is 0, so the digits are checked first. " 5 " and "+5" are 5.
+const POINTS = `Enter a whole number from 1 to ${ADJUST_MAX}. To take points away, pick Take points away.`;
+const direction = z.enum(["add", "take"], "Pick Add points or Take points away.");
+const points = z.string(POINTS).trim().regex(/^\+?\d{1,3}$/, POINTS).transform(Number);
 const aoKind = z.enum(["regular", "black_ops", "outpost"], "Pick a kind.");
 // A checkbox is sent as "on" when ticked and left out when not.
 const ticked = z.string().optional().transform((v) => v !== undefined);
@@ -34,6 +34,7 @@ type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
 const NAME_TAKEN = "Another PAX already has that name.";
+const AO_TAKEN = "An AO with that name is already here. Letter case does not make it a new name.";
 
 /** Postgres error 23505 is a unique index refusing a repeat. */
 function isRepeat(e: unknown) {
@@ -47,10 +48,19 @@ export async function importRosterAction(_: unknown, form: FormData): Promise<Im
     .object({
       names: z
         .string("Paste at least one name.")
-        .transform((t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))
+        .transform((text, ctx) => {
+          // Spaced as importRoster stores it, so the length checked is the length kept.
+          const lines = text.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, " "));
+          const long = lines.findIndex((l) => l.length > NAME_MAX);
+          if (long >= 0) {
+            ctx.addIssue({ code: "custom", message: `The name on line ${long + 1} is too long. Keep each name to ${NAME_MAX} characters or fewer.` });
+            return z.NEVER;
+          }
+          return lines.filter(Boolean);
+        })
         .pipe(
           z
-            .array(z.string().max(NAME_MAX, `Each name must be under ${NAME_MAX} characters.`))
+            .array(z.string())
             .min(1, "Paste at least one name.")
             .max(ROSTER_MAX, `Paste at most ${ROSTER_MAX} names at a time.`),
         ),
@@ -85,7 +95,10 @@ export async function voidAction(_: unknown, form: FormData): Promise<Done> {
 
 export async function adjustAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
-    .object({ paxId: id("That PAX is not here."), points, day, note: reason("Add a reason."), requestId })
+    .object({ paxId: id("That PAX is not here."), direction, points, day, note: reason("Add a reason."), requestId })
+    .transform(({ direction, points, ...rest }) => ({ ...rest, points: direction === "take" ? -points : points }))
+    // The signed result, as adjust() takes it: -50 to 50, not 0.
+    .refine(({ points }) => points !== 0 && Math.abs(points) <= ADJUST_MAX, POINTS)
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
 
@@ -170,7 +183,7 @@ export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
   try {
     await getDb().insert(ao).values({ id: newId(), ...input.data });
   } catch (e) {
-    if (isRepeat(e)) return { ok: false, reason: "An AO with that name is already here." };
+    if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };
     throw e;
   }
   revalidatePath("/organizer", "layout");
@@ -189,7 +202,7 @@ export async function updateAoAction(_: unknown, form: FormData): Promise<Done> 
     const rows = await getDb().update(ao).set(fields).where(eq(ao.id, aoId)).returning({ id: ao.id });
     if (!rows.length) return { ok: false, reason: "That AO is not here." };
   } catch (e) {
-    if (isRepeat(e)) return { ok: false, reason: "An AO with that name is already here." };
+    if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };
     throw e;
   }
   revalidatePath("/organizer", "layout");

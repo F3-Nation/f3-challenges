@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireOrganizer } from "@/app/lib/auth";
+import { localTime } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadLatestRows } from "@/app/lib/organizer-view";
 import { getDb } from "@/db/client";
@@ -29,7 +30,7 @@ export default async function Activity() {
               </span>
             </p>
             <p className="text-sm text-slate-700">
-              For {shortDay(r.day)}. By {r.who}, {r.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC.
+              For {shortDay(r.day)}. By {r.who}, {localTime(r.createdAt)}.
             </p>
             {r.note && <p className="text-sm text-slate-700">Note: {r.note}</p>}
           </li>

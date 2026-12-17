@@ -83,6 +83,9 @@ export const ao = pgTable(
     active: boolean().notNull().default(true),
   },
   (t) => [
+    // Names are unique in any letter case, so one AO cannot be listed twice and
+    // give a PAX two post credits on one day.
+    uniqueIndex("ao_name_unq").on(sql`lower(${t.name})`),
     check("ao_kind_ck", sql`${t.kind} in ('regular','black_ops','outpost')`),
   ],
 );

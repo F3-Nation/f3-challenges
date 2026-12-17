@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
@@ -32,6 +32,9 @@ const { adjust } = await import("@/app/lib/adjust");
 const { importRoster } = await import("@/app/lib/roster");
 const { findPax, issueCode, redeemCode, reissueLink, signInPhone, currentPax } = await import("@/app/lib/pax-session");
 const { totals } = await import("@/app/lib/ledger");
+
+const POINTS = "Enter a whole number from 1 to 50. To take points away, pick Take points away.";
+const AO_TAKEN = "An AO with that name is already here. Letter case does not make it a new name.";
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -180,7 +183,7 @@ describe("every organizer action", () => {
     return {
       importRosterAction: { names: `Fake Import ${tag}` },
       voidAction: { entryId: entry.id, reason: "typo" },
-      adjustAction: { paxId: id, points: "5", day: TODAY, note: "recount" },
+      adjustAction: { paxId: id, direction: "add", points: "5", day: TODAY, note: "recount" },
       logForPaxAction: { paxId: id, activityId: ACT, aoId: place.id, day: OLD_DAY },
       renameAction: { paxId: id, name: `Fake Renamed ${tag}` },
       setStatusAction: { paxId: id, status: "hidden" },
@@ -218,11 +221,13 @@ describe("every organizer action", () => {
     it.each([
       ["a date that does not exist", "adjustAction", { day: "2031-02-30" }, "Pick a date."],
       ["a date that is not a date", "adjustAction", { day: "yesterday" }, "Pick a date."],
-      ["0 points", "adjustAction", { points: "0" }, "Points must be a whole number from -50 to 50, not 0."],
-      ["51 points", "adjustAction", { points: "51" }, "Points must be a whole number from -50 to 50, not 0."],
-      ["-51 points", "adjustAction", { points: "-51" }, "Points must be a whole number from -50 to 50, not 0."],
-      ["1.5 points", "adjustAction", { points: "1.5" }, "Points must be a whole number from -50 to 50, not 0."],
-      ["an empty points box", "adjustAction", { points: "" }, "Points must be a whole number from -50 to 50, not 0."],
+      ["0 points", "adjustAction", { points: "0" }, POINTS],
+      ["51 points", "adjustAction", { points: "51" }, POINTS],
+      ["51 points taken away", "adjustAction", { direction: "take", points: "51" }, POINTS],
+      ["a minus sign in the box", "adjustAction", { points: "-5" }, POINTS],
+      ["1.5 points", "adjustAction", { points: "1.5" }, POINTS],
+      ["an empty points box", "adjustAction", { points: "" }, POINTS],
+      ["no Add or Take away", "adjustAction", { direction: "" }, "Pick Add points or Take points away."],
       ["no reason for points", "adjustAction", { note: "  " }, "Add a reason."],
       ["a bad PAX id", "adjustAction", { paxId: "x'; --" }, "That PAX is not here."],
       ["a bad request id", "adjustAction", { requestId: "" }, "Reload the page and try again."],
@@ -232,11 +237,16 @@ describe("every organizer action", () => {
       ["a bad challenge id", "logForPaxAction", { activityId: "x'; --" }, "Pick a challenge."],
       ["a bad AO id", "logForPaxAction", { aoId: "x'; --" }, "Pick an AO."],
       ["an empty name", "renameAction", { name: "   " }, "Enter a name."],
-      ["a name that is too long", "renameAction", { name: "x".repeat(61) }, "Keep the name under 60 characters."],
+      ["a name that is too long", "renameAction", { name: "x".repeat(61) }, "Keep the name to 60 characters or fewer."],
       ["a status that does not exist", "setStatusAction", { status: "banned" }, "Pick a status."],
       ["a bad PAX id for a new link", "newLinkAction", { paxId: "" }, "That PAX is not here."],
       ["an empty roster box", "importRosterAction", { names: " \n  \n" }, "Paste at least one name."],
-      ["a name that is too long to import", "importRosterAction", { names: "y".repeat(61) }, "Each name must be under 60 characters."],
+      [
+        "a name that is too long to import",
+        "importRosterAction",
+        { names: `Fake Short ${tag}\n\n${"y".repeat(61)}\n` },
+        "The name on line 3 is too long. Keep each name to 60 characters or fewer.",
+      ],
       ["an empty AO name", "addAoAction", { name: "" }, "Enter a name."],
       ["an AO kind that does not exist", "addAoAction", { kind: "rooftop" }, "Pick a kind."],
       ["a bad AO id to change", "updateAoAction", { aoId: "x'; --" }, "That AO is not here."],
@@ -257,14 +267,27 @@ describe("every organizer action", () => {
       ).toEqual({ ok: false, reason: "Another PAX already has that name." });
     });
 
-    it("refuses an AO name that is already here", async () => {
+    it("accepts a name of exactly 60 characters", async () => {
+      const id = await newPax("Sixty");
+      const sixty = `Fake ${tag} `.padEnd(60, "z");
+      expect(await actions.renameAction(null, form({ paxId: id, name: sixty }))).toEqual({ ok: true });
+    });
+
+    it("refuses an AO name that is already here, in any letter case, when adding or renaming", async () => {
+      const before = await counts();
+      for (const name of [`Org AO ${tag}`, `ORG ao ${tag.toUpperCase()}`])
+        expect(await actions.addAoAction(null, form({ name, kind: "regular" }))).toEqual({ ok: false, reason: AO_TAKEN });
+      expect(await counts()).toEqual(before);
+
+      const other = `org-ao-other-${tag}`;
+      await db.insert(ao).values({ id: other, name: `Org Other AO ${tag}` });
       expect(
-        await actions.addAoAction(null, form({ name: `Org AO ${tag}`.toLowerCase().replace("org", "ORG"), kind: "regular" })),
-      ).toMatchObject({ ok: true });
-      const [first] = await db.select().from(ao).where(eq(ao.id, AO1));
+        await actions.updateAoAction(null, form({ aoId: other, name: `org ao ${tag}`, kind: "regular" })),
+      ).toEqual({ ok: false, reason: AO_TAKEN });
+      // Changing only the letter case of its own name is fine.
       expect(
-        await actions.addAoAction(null, form({ name: first.name, kind: "regular" })),
-      ).toEqual({ ok: false, reason: "An AO with that name is already here." });
+        await actions.updateAoAction(null, form({ aoId: other, name: `ORG OTHER AO ${tag}`, kind: "regular", active: "on" })),
+      ).toEqual({ ok: true });
     });
   });
 });
@@ -288,16 +311,51 @@ describe("corrections", () => {
     expect(rows.find((r) => r.kind === "void")).toMatchObject({ voidsId: logged.id, note: "wrong man", actor: `org:${me.id}`, points: -1 });
     expect(await total()).toBe(0);
 
-    expect(await actions.adjustAction(null, form({ paxId: id, points: "-3", day: TODAY, note: "recount", ...rid() })))
+    expect(await actions.adjustAction(null, form({ paxId: id, direction: "take", points: "3", day: TODAY, note: "recount", ...rid() })))
       .toEqual({ ok: true });
     expect(await total()).toBe(-3);
     const [fix] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.kind, "adjust")).orderBy(ledgerEntry.createdAt).limit(1);
     expect(fix.source).toBe("organizer");
   });
 
+  it.each([
+    ["add", " 5 ", 5],
+    ["add", "+5", 5],
+    ["take", "5", -5],
+    ["take", "50", -50],
+    ["add", "50", 50],
+  ])("%s with %j in the box saves %i", async (direction, box, saved) => {
+    const id = await newPax("Box");
+    expect(await actions.adjustAction(null, form({ paxId: id, direction, points: box, day: TODAY, note: "box", ...rid() })))
+      .toEqual({ ok: true });
+    expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(saved);
+  });
+
+  it("gives a PAX one post credit a day at an AO, because a second AO differing only in case cannot exist", async () => {
+    const id = await newPax("Twice");
+    const twin = `ORG AO ${tag.toUpperCase()}`;
+    // The database refuses the twin whoever writes it, not only the actions.
+    const refused = await db
+      .insert(ao)
+      .values({ id: `org-ao-twin-${tag}`, name: twin })
+      .then(
+        () => "saved",
+        (e: { code?: string; cause?: { code?: string } }) => e.cause?.code ?? e.code,
+      );
+    expect(refused).toBe("23505");
+    expect(await actions.addAoAction(null, form({ name: twin, kind: "regular" }))).toEqual({ ok: false, reason: AO_TAKEN });
+    const named = await db.select({ id: ao.id }).from(ao).where(sql`lower(${ao.name}) = lower(${twin})`);
+    expect(named).toEqual([{ id: AO1 }]);
+
+    // Every AO with that name, logged twice on one day, still counts once.
+    for (const place of [...named, ...named])
+      await actions.logForPaxAction(null, form({ paxId: id, activityId: ACT, aoId: place.id, day: OLD_DAY, ...rid() }));
+    expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(1);
+  });
+
   it("counts a retried correction once", async () => {
     const id = await newPax("Retry");
-    const fields = { paxId: id, points: "4", day: TODAY, note: "same press twice", ...rid() };
+    const fields = { paxId: id, direction: "add", points: "4", day: TODAY, note: "same press twice", ...rid() };
     await actions.adjustAction(null, form(fields));
     await actions.adjustAction(null, form(fields));
     expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(4);

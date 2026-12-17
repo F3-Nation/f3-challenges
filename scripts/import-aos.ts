@@ -54,6 +54,7 @@ async function main() {
   const db = getDb();
   let added = 0;
   for (const [orgId, name] of found) {
+    // Skips an AO already here by F3 id, or by name in any letter case (ao_name_unq).
     const rows = await db
       .insert(ao)
       .values({ id: `f3-${orgId}`, name, kind: kindFor(name), f3OrgId: orgId })
@@ -61,7 +62,7 @@ async function main() {
       .returning({ id: ao.id });
     added += rows.length;
   }
-  console.log(`Found ${found.size} AOs. Added ${added}, skipped ${found.size - added} that already existed.`);
+  console.log(`Found ${found.size} AOs. Added ${added}, skipped ${found.size - added} already here by F3 id or by name in any letter case.`);
 }
 
 main().then(
