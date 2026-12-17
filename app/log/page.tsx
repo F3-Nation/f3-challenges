@@ -6,6 +6,7 @@ import { Nav } from "@/app/nav";
 import { TierProgress } from "@/app/tier-progress";
 import { getDb } from "@/db/client";
 import { LogForm } from "./log-form";
+import { NewDayCheck } from "./new-day-check";
 
 export const metadata: Metadata = {
   title: "Log | Iron Clad 2027",
@@ -21,30 +22,30 @@ export default async function Log() {
     <main className="mx-auto max-w-md p-4 pb-12">
       <Nav current="/log" />
       <p className="text-sm text-slate-700">Signed in as {who.name}</p>
-      {view.state === "closed" ? (
-        <>
-          <h1 className="mt-2 text-3xl font-black">{view.message}</h1>
-          <p className="mt-2 text-slate-700">Come back then and tap once to log your post.</p>
-        </>
-      ) : (
-        <>
-          <h1 className="sr-only">Log for {view.seasonName}</h1>
-          <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-slate-100 p-4">
-            <TierProgress total={view.total} tiers={view.tiers} />
-          </section>
-          {/* A new day remounts the form, so the chosen day resets to the new today. */}
-          <LogForm
-            key={view.today}
-            today={view.today}
-            timezone={view.timezone}
-            lines={view.lines}
-            aos={view.aos}
-            defaultAoId={view.defaultAoId}
-            days={view.days}
-            live={view.live}
-          />
-        </>
-      )}
+      <NewDayCheck today={view.today} timezone={view.timezone}>
+        {view.state === "closed" ? (
+          <>
+            <h1 className="mt-2 text-3xl font-black">{view.message}</h1>
+            <p className="mt-2 text-slate-700">Come back then and tap once to log your post.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="sr-only">Log for {view.seasonName}</h1>
+            <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-slate-100 p-4">
+              <TierProgress total={view.total} tiers={view.tiers} />
+            </section>
+            {/* A new day remounts the form, so the chosen day resets to the new today. */}
+            <LogForm
+              key={view.today}
+              lines={view.lines}
+              aos={view.aos}
+              defaultAoId={view.defaultAoId}
+              days={view.days}
+              live={view.live}
+            />
+          </>
+        )}
+      </NewDayCheck>
     </main>
   );
 }

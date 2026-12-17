@@ -14,10 +14,12 @@ export const NOT_SAVED =
 export function UndoButton({
   entryId,
   label = "Undo",
+  disabled = false,
   onDone,
 }: {
   entryId: string;
   label?: string;
+  disabled?: boolean;
   onDone?: (total: number) => void;
 }) {
   const requestId = useRef<string | null>(null);
@@ -51,7 +53,7 @@ export function UndoButton({
       <button
         type="button"
         onClick={() => void undo()}
-        disabled={busy}
+        disabled={busy || disabled}
         className="min-h-11 rounded-xl border-2 border-slate-700 px-4 font-semibold text-slate-900 disabled:opacity-60"
       >
         {busy ? "Undoing" : label}

@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, type ComponentProps } from "react";
 import { CaretDown } from "@phosphor-icons/react";
-import { dayHasTurned } from "@/app/lib/dates";
 import {
   aosFor,
   capText,
@@ -18,6 +16,7 @@ import {
 } from "@/app/lib/log-lines";
 import { newRequestId } from "@/app/lib/request-id";
 import { logActivity } from "./actions";
+import { useUpdating } from "./new-day-check";
 import { NOT_SAVED, UndoButton } from "./undo-button";
 
 type Notice =
@@ -27,9 +26,6 @@ type Notice =
   | null;
 
 type Props = {
-  /** The date the page was rendered for, in the season's time zone. */
-  today: string;
-  timezone: string;
   lines: LogLine[];
   aos: AoChoice[];
   defaultAoId: string | null;
@@ -63,38 +59,15 @@ function Select({ children, ...props }: ComponentProps<"select">) {
   );
 }
 
-/**
- * An installed app left open overnight would still offer yesterday as Today.
- * When the page comes back to the front on a new day, ask the server again.
- */
-function useRefreshOnNewDay(today: string, timezone: string) {
-  const router = useRouter();
-  useEffect(() => {
-    const check = () => {
-      if (dayHasTurned(today, timezone)) router.refresh();
-    };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") check();
-    };
-    const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) check();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("pageshow", onShow);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("pageshow", onShow);
-    };
-  }, [today, timezone, router]);
-}
-
-export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }: Props) {
-  useRefreshOnNewDay(today, timezone);
+export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
+  // On a new day nothing may log until the new view lands.
+  const updating = useUpdating();
   const post = lines.find((l) => l.slug === "post");
   const postAos = post ? aosFor(post, aos) : [];
   const [aoId, setAoId] = useState(postAos.some((a) => a.id === defaultAoId) ? (defaultAoId ?? "") : "");
   const [day, setDay] = useState(days[0].day);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const busy = saving || updating;
   const [notice, setNotice] = useState<Notice>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
@@ -108,7 +81,7 @@ export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }
     const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
     attempt.current = { key, id };
     form.set("requestId", id);
-    setBusy(true);
+    setSaving(true);
     try {
       const result = await logActivity(null, form);
       if (result.ok) {
@@ -121,7 +94,7 @@ export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }
     } catch {
       setNotice({ kind: "error", reason: NOT_SAVED });
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
@@ -150,6 +123,7 @@ export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }
                 <UndoButton
                   key={notice.entryId}
                   entryId={notice.entryId}
+                  disabled={updating}
                   onDone={(total) => setNotice({ kind: "undone", total })}
                 />
               </div>
@@ -193,7 +167,7 @@ export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }
             disabled={busy || postDone || !aoId}
             className="min-h-20 w-full rounded-2xl bg-orange-700 px-4 py-4 text-2xl font-black text-white disabled:bg-slate-300 disabled:text-slate-800"
           >
-            {busy ? "Saving" : postDone ? "Logged" : "I was there"}
+            {saving ? "Saving" : postDone ? "Logged" : "I was there"}
             <span className="block text-base font-semibold">
               {aoId ? `${aoName}, ${shortDay(day)}` : "Pick an AO first"}
               {post.points ? ` · ${post.points} point${post.points === 1 ? "" : "s"}` : ""}
@@ -214,6 +188,7 @@ export function LogForm({ today, timezone, lines, aos, defaultAoId, days, live }
             logged={isLoggedOut(line, live, day, aos, aoId)}
             outside={day < line.from || day > line.to}
             busy={busy}
+            saving={saving}
             open={openId === line.id}
             onToggle={() => setOpenId(openId === line.id ? null : line.id)}
             submit={submit}
@@ -232,6 +207,7 @@ function LineRow({
   logged,
   outside,
   busy,
+  saving,
   open,
   onToggle,
   submit,
@@ -243,6 +219,7 @@ function LineRow({
   logged: boolean;
   outside: boolean;
   busy: boolean;
+  saving: boolean;
   open: boolean;
   onToggle: () => void;
   submit: (form: FormData) => Promise<void>;
@@ -322,7 +299,7 @@ function LineRow({
             </label>
           )}
           <button disabled={busy} className={`${BUTTON} w-full`}>
-            {busy ? "Saving" : `Log for ${shortDay(day)}`}
+            {saving ? "Saving" : `Log for ${shortDay(day)}`}
           </button>
         </form>
       )}

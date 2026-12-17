@@ -140,7 +140,12 @@ describe("log view and history", () => {
   it("says when the season has not opened", async () => {
     const me = await signedIn("Fake Early");
     const view = await loadLogView(db, me, new Date("2026-11-20T18:00:00Z"));
-    expect(view).toEqual({ state: "closed", message: "Opens December 1" });
+    expect(view).toEqual({
+      state: "closed",
+      message: "Opens December 1",
+      today: "2026-11-20",
+      timezone: "America/Chicago",
+    });
   });
 });
 

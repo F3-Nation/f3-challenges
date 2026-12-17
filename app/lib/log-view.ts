@@ -15,14 +15,18 @@ import {
 } from "./log-lines";
 import { currentSeason } from "./season";
 
-export type LogView =
+/** With no season to say otherwise, a new day starts in Central time. */
+const CENTRAL = "America/Chicago";
+
+export type LogView = {
+  /** The date this view was built for, in the season's time zone. */
+  today: string;
+  timezone: string;
+} & (
   | { state: "closed"; message: string }
   | {
       state: "open";
       seasonName: string;
-      /** The date this view was built for, in the season's time zone. */
-      today: string;
-      timezone: string;
       total: number;
       tiers: Tier[];
       lines: LogLine[];
@@ -31,17 +35,26 @@ export type LogView =
       defaultAoId: string | null;
       days: DayChoice[];
       live: LiveCredit[];
-    };
+    }
+);
 
 /** What the log screen needs for one PAX, read in a few queries. */
 export async function loadLogView(db: Db, paxId: string, now = new Date()): Promise<LogView> {
   const s = await currentSeason(db, now);
-  if (!s) return { state: "closed", message: "No challenge is open right now." };
+  if (!s)
+    return {
+      state: "closed",
+      message: "No challenge is open right now.",
+      today: localToday(CENTRAL, now),
+      timezone: CENTRAL,
+    };
   const today = localToday(s.timezone, now);
   const window = editableWindow(s, today);
   if (window.from > window.to) {
     return {
       state: "closed",
+      today,
+      timezone: s.timezone,
       message: today < s.startsOn ? `Opens ${longDay(s.startsOn)}` : "This challenge has ended.",
     };
   }

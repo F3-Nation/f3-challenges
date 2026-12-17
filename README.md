@@ -36,6 +36,7 @@ DATABASE_URL=$FAKE npm run dev
 | Script | What it does |
 |---|---|
 | `npm run check` | Type check, lint, tests, PAX data guard and build. Needs `npm run db:local:up` first. This is what CI runs. |
+| `npm run test:e2e` | Browser tests in Chromium and WebKit at 390 px, on a production build. Run `npx playwright install chromium webkit` once. It rebuilds the fake databases `f3_challenges_e2e` and `f3_challenges_e2e_opens` each run and starts `next start` on port 3217 (`E2E_PORT` to change it). |
 | `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |

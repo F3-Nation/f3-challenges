@@ -12,6 +12,7 @@
     "db:fake:setup": "docker exec f3-challenges-db sh -c 'createdb -U postgres f3_challenges_fake 2>/dev/null || echo f3_challenges_fake is already there' && DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/f3_challenges_fake drizzle-kit migrate",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "next build && playwright test",
     "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && npm run build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
@@ -31,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
