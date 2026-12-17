@@ -52,8 +52,16 @@ export { expect };
 export async function signIn(page: Page, token: string | undefined) {
   if (!token) throw new Error("No personal link token: run through npm run test:e2e");
   await page.goto(`/p/${token}`);
-  await page.getByRole("button", { name: /^Continue as/ }).click();
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.startsWith("/p/")),
+    page.getByRole("button", { name: /^Continue as/ }).click(),
+  ]);
   await page.waitForURL("**/log");
+  // The production build sets a Secure cookie, and WebKit on Linux will not
+  // send one to plain-http localhost. Copy it over as a plain cookie.
+  const session = /(?:^|\n)ic_pax=([^;]+)/.exec((await response.headerValue("set-cookie")) ?? "")?.[1];
+  if (!session) throw new Error("Continue set no session cookie");
+  await page.context().addCookies([{ name: "ic_pax", value: session, domain: "localhost", path: "/" }]);
 }
 
 /** What the page sees when the installed app comes back to the front. */
