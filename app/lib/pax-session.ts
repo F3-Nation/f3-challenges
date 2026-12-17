@@ -49,6 +49,10 @@ async function issue(
   return raw;
 }
 
+/** A first link for a PAX who has none, such as one just added to the roster. */
+export const issueLink = (tx: Db | Tx, paxId: string, actor: string) =>
+  issue(tx, paxId, "link", actor, newSecret(), null);
+
 /** New link. Ends every earlier link, code and signed-in phone for this PAX. */
 export async function reissueLink(db: Db, paxId: string, actor: string) {
   return db.transaction(async (tx) => {
@@ -56,7 +60,7 @@ export async function reissueLink(db: Db, paxId: string, actor: string) {
       .update(paxToken)
       .set({ revokedAt: sql`now()` })
       .where(and(eq(paxToken.paxId, paxId), isNull(paxToken.revokedAt)));
-    return issue(tx, paxId, "link", actor, newSecret(), null);
+    return issueLink(tx, paxId, actor);
   });
 }
 
