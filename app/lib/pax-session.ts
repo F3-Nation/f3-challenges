@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb, type Db, type Tx } from "@/db/client";
 import { pax, paxToken } from "@/db/schema";
@@ -65,7 +65,10 @@ export async function issueCode(db: Db, paxId: string) {
   return issue(db, paxId, "code", `pax:${paxId}`, newCode(), expires);
 }
 
-/** Marks the code used in the same statement that checks it. */
+/**
+ * Marks the code used in the same statement that checks it. A hidden PAX's
+ * code is refused and left unused.
+ */
 export async function redeemCode(db: Db, typed: string) {
   const raw = typed.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const [row] = await db
@@ -77,6 +80,10 @@ export async function redeemCode(db: Db, typed: string) {
         eq(paxToken.kind, "code"),
         isNull(paxToken.usedAt),
         live,
+        inArray(
+          paxToken.paxId,
+          db.select({ id: pax.id }).from(pax).where(ne(pax.status, "hidden")),
+        ),
       ),
     )
     .returning({ paxId: paxToken.paxId });

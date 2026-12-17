@@ -1,10 +1,12 @@
 import type { NextConfig } from "next";
 
 // Pages that hold a PAX's link, code or session must not be cached, indexed or
-// leak their address in a Referer header.
+// leak their address in a Referer header. same-origin, not no-referrer: with
+// no-referrer, Chrome and Safari send `Origin: null` on a form posted before
+// JavaScript loads, and Next.js refuses the server action with a 500.
 const PRIVATE_PATHS = ["/p/:path*", "/connect", "/log", "/me", "/organizer/:path*"];
 const PRIVATE_HEADERS = [
-  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "Referrer-Policy", value: "same-origin" },
   { key: "Cache-Control", value: "no-store" },
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
 ];
