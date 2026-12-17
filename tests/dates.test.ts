@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { claimKey, periodKey } from "@/app/lib/claim-key";
 import {
   addDays,
+  dayHasTurned,
   editableWindow,
   isRealDate,
   localToday,
+  msToNextMidnight,
   weekStart,
 } from "@/app/lib/dates";
 
@@ -104,5 +106,34 @@ describe("claim keys", () => {
     expect(claimKey({ paxId: "p", activityId: "a", aoId: null, period: "day", day: "2027-01-05", slot: 0 })).toBe(
       "p|a|-|2027-01-05|0",
     );
+  });
+});
+
+describe("dayHasTurned", () => {
+  const rendered = "2027-01-05";
+  it("stays false until Central midnight, even after UTC midnight", () => {
+    // 11:59 pm Central on 1.5 is 5:59 am on 1.6 in UTC.
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-06T05:59:00Z"))).toBe(false);
+  });
+  it("turns true at Central midnight", () => {
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-06T06:00:00Z"))).toBe(true);
+  });
+  it("is true days later too", () => {
+    expect(dayHasTurned(rendered, "America/Chicago", new Date("2027-01-09T18:00:00Z"))).toBe(true);
+  });
+});
+
+describe("msToNextMidnight", () => {
+  const H = 60 * 60 * 1000;
+  it("counts to midnight in the season's zone", () => {
+    // 11:59:50 pm Central is 05:59:50 UTC in winter.
+    expect(msToNextMidnight("America/Chicago", new Date("2027-01-06T05:59:50Z"))).toBe(10_000);
+    expect(msToNextMidnight("America/Chicago", new Date("2027-01-06T06:00:00Z"))).toBe(24 * H);
+  });
+  it("is 22 or 23.5 hours on the days the clocks change", () => {
+    // 1 am on 3.14.27 springs forward at 2 am, so the next midnight is 22 hours off.
+    expect(msToNextMidnight("America/Chicago", new Date("2027-03-14T07:00:00Z"))).toBe(22 * H);
+    // 1:30 am daylight time on 11.7.27 falls back at 2 am, so it is 23.5 hours off.
+    expect(msToNextMidnight("America/Chicago", new Date("2027-11-07T06:30:00Z"))).toBe(23.5 * H);
   });
 });

@@ -1,0 +1,68 @@
+import { Client } from "pg";
+
+// Fake-only databases for the browser tests, apart from f3_challenges and
+// f3_challenges_test. Each run drops and rebuilds them.
+export const MAIN = "f3_challenges_e2e";
+export const OPENS = "f3_challenges_e2e_opens";
+
+const HOST = "postgresql://postgres:postgres@localhost:5432";
+export const dbUrl = (name: string) => `${HOST}/${name}`;
+
+// Etc/GMT+12 is UTC-12 and Etc/GMT-12 is UTC+12. Both are always on the same
+// clock time, a day apart, so moving a season from BEHIND to AHEAD turns its
+// date by exactly one day, at any hour the tests run.
+export const DAY = 24 * 60 * 60 * 1000;
+export const BEHIND = "Etc/GMT+12";
+export const AHEAD = "Etc/GMT-12";
+
+async function query<T>(name: string, sql: string, params: unknown[] = []): Promise<T[]> {
+  const client = new Client({ connectionString: dbUrl(name) });
+  await client.connect();
+  try {
+    return (await client.query(sql, params)).rows as T[];
+  } finally {
+    await client.end();
+  }
+}
+
+/** Moves every season in the database to another time zone. */
+export async function setZone(name: string, zone: string) {
+  await query(name, "update season set timezone = $1", [zone]);
+}
+
+/** Rows in the ledger for the fake PAX the tests sign in as. */
+export async function ledgerRows(name: string): Promise<number> {
+  const [row] = await query<{ n: string }>(name, "select count(*) as n from ledger_entry where pax_id = 'fake-pax-1'");
+  return Number(row.n);
+}
+
+/** The day and AO of the fake PAX's newest row in the ledger. */
+export async function lastRow(name: string): Promise<{ day: string; aoId: string | null; kind: string }> {
+  const [row] = await query<{ day: string; aoId: string | null; kind: string }>(
+    name,
+    `select activity_date::text as day, ao_id as "aoId", kind from ledger_entry
+     where pax_id = 'fake-pax-1' order by created_at desc limit 1`,
+  );
+  return row;
+}
+
+/**
+ * Moves the season's first day to tomorrow behind UTC, which is today ahead of
+ * it, as of now. Only later than the seeded day, so the seeded rules still apply.
+ */
+export async function opensTomorrowBehind(name: string, day: string) {
+  await query(name, "update season set starts_on = $1 where starts_on <= $1", [day]);
+}
+
+/**
+ * BEHIND and AHEAD both turn at 12:00 UTC. A test that starts within a minute
+ * of it waits until it has passed, so no run crosses it.
+ */
+export async function clearOfTurn() {
+  const now = Date.now();
+  const noon = new Date(now);
+  noon.setUTCHours(12, 0, 0, 0);
+  if (noon.getTime() <= now) noon.setUTCDate(noon.getUTCDate() + 1);
+  const wait = noon.getTime() - now;
+  if (wait < 60_000) await new Promise((r) => setTimeout(r, wait + 1_000));
+}

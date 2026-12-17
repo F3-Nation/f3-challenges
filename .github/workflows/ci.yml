@@ -32,3 +32,28 @@ jobs:
       - run: npm ci
       - run: npx drizzle-kit check
       - run: npm run check
+  e2e:
+    runs-on: ubuntu-24.04
+    # A normal run takes about 2 minutes. The browser install's apt download
+    # once took 9 minutes on a slow mirror.
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e

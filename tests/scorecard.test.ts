@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
 import { getDb } from "@/db/client";
 import { loadScorecard, PLAN_2027, pilotPlan, type LoadPlan } from "@/db/scorecard-load";
 import { RULES_EFFECTIVE_FROM, SCORECARD_2027, SEASON_2027 } from "@/db/scorecard-2027";
@@ -95,6 +96,41 @@ describe("scorecard data", () => {
       { name: "Silver", points: 75 },
       { name: "Gold", points: 100 },
     ]);
+  });
+});
+
+describe("the scorecard page's rules", () => {
+  // The 2027 lines as the seed stores them: every rule is version 1 from 1.1.
+  const rules = SCORECARD_2027.flatMap((l) =>
+    l.rule ? [{ activityId: l.slug, effectiveFrom: RULES_EFFECTIVE_FROM, version: 1 }] : [],
+  );
+  const published = SCORECARD_2027.filter((l) => l.status === "published").map((l) => l.slug);
+  const shown = (today: string) =>
+    published.filter((slug) => rulesOn(rules, scorecardDay(SEASON_2027, today)).has(slug));
+
+  it("lists every published line on 12.30, before the season opens", () => {
+    expect(scorecardDay(SEASON_2027, "2026-12-30")).toBe("2027-01-01");
+    expect(shown("2026-12-30")).toEqual(published);
+  });
+
+  it("lists every published line once the season is open", () => {
+    expect(shown("2027-01-02")).toEqual(published);
+  });
+
+  it("picks the newest version in force on the day", () => {
+    const changed = [
+      { activityId: "post", effectiveFrom: "2027-01-01", version: 1 },
+      { activityId: "post", effectiveFrom: "2027-02-01", version: 2 },
+    ];
+    expect(rulesOn(changed, "2027-01-31").get("post")?.version).toBe(1);
+    expect(rulesOn(changed, "2027-02-01").get("post")?.version).toBe(2);
+  });
+
+  it("says organizers award a line once", () => {
+    for (const l of SCORECARD_2027.filter((x) => x.kind === "award"))
+      expect(lineHint(l).match(/organizers award/gi)).toHaveLength(1);
+    expect(lineHint({ kind: "award", hint: "" })).toBe("Organizers award this one.");
+    expect(lineHint({ kind: "claim", hint: "Bring a friend." })).toBe("Bring a friend.");
   });
 });
 

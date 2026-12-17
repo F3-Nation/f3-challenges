@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 // leak their address in a Referer header. same-origin, not no-referrer: with
 // no-referrer, Chrome and Safari send `Origin: null` on a form posted before
 // JavaScript loads, and Next.js refuses the server action with a 500.
-const PRIVATE_PATHS = ["/p/:path*", "/connect", "/log", "/me", "/organizer/:path*"];
+const PRIVATE_PATHS = ["/p/:path*", "/connect", "/log", "/me", "/install", "/organizer/:path*"];
 const PRIVATE_HEADERS = [
   { key: "Referrer-Policy", value: "same-origin" },
   { key: "Cache-Control", value: "no-store" },

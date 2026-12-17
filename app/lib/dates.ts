@@ -38,3 +38,45 @@ export function editableWindow(
     to: today < s.endsOn ? today : s.endsOn,
   };
 }
+
+/** Whether the season's date has moved past the day a page was rendered for. */
+export function dayHasTurned(renderedFor: string, timezone: string, now = new Date()): boolean {
+  return localToday(timezone, now) !== renderedFor;
+}
+
+/** The reason a log or undo gets when its page was drawn for a day that has passed. */
+export const NEW_DAY = "new-day";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The wall clock in `timezone` at `now`, read as if it were UTC. */
+function wallClock(timezone: string, now: Date): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    })
+      .formatToParts(now)
+      .map((p) => [p.type, Number(p.value)]),
+  );
+  return (
+    Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) +
+    now.getUTCMilliseconds()
+  );
+}
+
+/** Milliseconds from `now` to the next midnight in `timezone`, daylight saving included. */
+export function msToNextMidnight(timezone: string, now = new Date()): number {
+  const wall = wallClock(timezone, now);
+  const guess = DAY_MS - (wall % DAY_MS);
+  // When the zone's offset changes before midnight, the wall clock jumps by the change.
+  const later = new Date(now.getTime() + guess);
+  const shift = wallClock(timezone, later) - later.getTime() - (wall - now.getTime());
+  return guess - shift;
+}
