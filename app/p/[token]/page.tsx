@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { findPax, signInPhone } from "@/app/lib/pax-session";
+import { getDb } from "@/db/client";
+
+// Slack and iMessage fetch this page to build a preview. Nothing here may
+// write, and the title must not name the PAX.
+export const metadata: Metadata = {
+  title: "Iron Clad 2027",
+  robots: { index: false, follow: false },
+};
+
+export default async function PersonalLink({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+  const found = await findPax(getDb(), token, "link");
+
+  async function signIn() {
+    "use server";
+    const again = await findPax(getDb(), token, "link");
+    if (!again) redirect("/connect?expired=1");
+    await signInPhone(getDb(), again.id);
+    redirect("/log");
+  }
+
+  if (!found) {
+    return (
+      <main className="mx-auto max-w-md p-6">
+        <h1 className="text-2xl font-bold">This link no longer works</h1>
+        <p className="mt-2">Ask an organizer in Slack for a new one.</p>
+      </main>
+    );
+  }
+  return (
+    <main className="mx-auto max-w-md p-6">
+      <h1 className="text-2xl font-bold">Iron Clad 2027</h1>
+      <form action={signIn} className="mt-6">
+        <button className="w-full rounded-xl bg-orange-700 py-4 text-lg font-semibold text-white">
+          Continue as {found.name}
+        </button>
+      </form>
+      <p className="mt-4 text-sm text-slate-600">
+        This link is yours alone. Anyone who has it can log as you.
+      </p>
+    </main>
+  );
+}

@@ -1,6 +1,7 @@
 import { eq, like, notLike } from "drizzle-orm";
 import { addDays, editableWindow, localToday } from "../app/lib/dates";
 import { credit } from "../app/lib/ledger";
+import { reissueLink } from "../app/lib/pax-session";
 import { getDb } from "../db/client";
 import { fakeDataTarget } from "../db/non-prod-guard";
 import { loadScorecard, type LoadPlan } from "../db/scorecard-load";
@@ -69,6 +70,10 @@ async function main() {
     .insert(ao)
     .values(AOS.map((n, i) => ({ id: `fake-ao-${i + 1}`, name: `Fake AO ${n}` })))
     .onConflictDoNothing();
+
+  // A personal link for one fake PAX, to try the sign-in. Each run replaces the last.
+  const token = await reissueLink(db, "fake-pax-1", "seed:fake");
+  console.log(`Personal link for Fake Alpha: http://localhost:3000/p/${token}`);
 
   const window = editableWindow({ ...plan }, today);
   if (window.from > window.to) {
