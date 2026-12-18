@@ -1,6 +1,9 @@
 import net from "node:net";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { checkHealth } from "@/app/lib/health";
 import { appPool } from "@/db/client";
+import * as schema from "@/db/schema";
 
 // Stands between the app and the test database. Pausing it stops every byte
 // both ways while the connections stay open, as `docker pause` does to a
@@ -39,6 +42,17 @@ function pausableProxy(target: URL) {
 }
 
 describe("the app's connection pool", () => {
+  it("waits at most 10 seconds to connect and never gives up on an answer", async () => {
+    // An answer limit returns a connection to the pool inside a transaction
+    // that already failed, and the next request on it commits that write.
+    const pool = appPool("postgres://localhost/unused");
+    expect(pool.options.connectionTimeoutMillis).toBe(10_000);
+    expect(pool.options).not.toHaveProperty("query_timeout");
+    await pool.end();
+  });
+});
+
+describe("the health check on a hung database", () => {
   const proxy = pausableProxy(new URL(process.env.DATABASE_URL!));
   let url: string;
   beforeAll(async () => {
@@ -46,27 +60,29 @@ describe("the app's connection pool", () => {
   });
   afterAll(() => proxy.close());
 
-  it("waits at most 10 seconds to connect and for an answer", async () => {
+  it("says the database is down within its wait over a connection already open, then up once it answers", async () => {
     const pool = appPool(url);
-    expect(pool.options).toMatchObject({ connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
-    await pool.end();
-  });
-
-  it("gives up on a hung database over a connection already open, then works once it answers again", async () => {
-    const pool = appPool(url, 300);
+    const db = drizzle({ client: pool, schema, casing: "snake_case" });
     try {
-      expect((await pool.query("select 1 as n")).rows).toEqual([{ n: 1 }]);
+      expect((await checkHealth(() => db, 300)).database).toBe(true);
       expect(pool.idleCount).toBe(1);
 
       proxy.pause(true);
       const started = Date.now();
-      await expect(pool.query("select 1 as n")).rejects.toThrow("Query read timeout");
+      expect(await checkHealth(() => db, 300)).toEqual({ ok: false, database: false, backupAgeHours: null });
       expect(Date.now() - started).toBeLessThan(2_000);
 
       proxy.pause(false);
-      expect((await pool.query("select 1 as n")).rows).toEqual([{ n: 1 }]);
+      expect((await checkHealth(() => db, 300)).database).toBe(true);
     } finally {
       await pool.end();
     }
+  });
+
+  it("says the database is down when it cannot be reached at all", async () => {
+    const health = await checkHealth(() => {
+      throw new Error("DATABASE_URL is not set");
+    }, 300);
+    expect(health).toEqual({ ok: false, database: false, backupAgeHours: null });
   });
 });
