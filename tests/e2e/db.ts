@@ -1,9 +1,13 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 
 // Fake-only databases for the browser tests, apart from f3_challenges and
 // f3_challenges_test. Each run drops and rebuilds them.
 export const MAIN = "f3_challenges_e2e";
 export const OPENS = "f3_challenges_e2e_opens";
+/** Missing at first, so every page fails, then made, so they work again. */
+export const DOWN = "f3_challenges_e2e_down";
 
 const HOST = "postgresql://postgres:postgres@localhost:5432";
 export const dbUrl = (name: string) => `${HOST}/${name}`;
@@ -14,6 +18,32 @@ export const dbUrl = (name: string) => `${HOST}/${name}`;
 export const DAY = 24 * 60 * 60 * 1000;
 export const BEHIND = "Etc/GMT+12";
 export const AHEAD = "Etc/GMT-12";
+
+async function onServer(sql: string) {
+  const admin = new Client({ connectionString: dbUrl("postgres") });
+  await admin.connect();
+  try {
+    await admin.query(sql);
+  } finally {
+    await admin.end();
+  }
+}
+
+/** Drops a fake database, closing anything still connected to it. */
+export const drop = (name: string) => onServer(`drop database if exists "${name}" with (force)`);
+
+/** Drops a fake database and makes it again, empty apart from the migrations. */
+export async function rebuild(name: string) {
+  await drop(name);
+  await onServer(`create database "${name}"`);
+  const client = new Client({ connectionString: dbUrl(name) });
+  await client.connect();
+  try {
+    await migrate(drizzle({ client }), { migrationsFolder: "db/migrations" });
+  } finally {
+    await client.end();
+  }
+}
 
 async function query<T>(name: string, sql: string, params: unknown[] = []): Promise<T[]> {
   const client = new Client({ connectionString: dbUrl(name) });

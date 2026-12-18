@@ -29,6 +29,13 @@
       "when": 1797563331396,
       "tag": "0003_specials_name_and_request",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797566110598,
+      "tag": "0004_heartbeat",
+      "breakpoints": true
     }
   ]
 }

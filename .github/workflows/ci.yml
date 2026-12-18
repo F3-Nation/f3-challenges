@@ -29,6 +29,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # tests/backup.test.ts runs the backup and recovery scripts, which refuse
+      # any Postgres tools but version 16.
+      - run: sudo apt-get update -q && sudo apt-get install -yq postgresql-client-16
+      - run: echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - run: npm ci
       - run: npx drizzle-kit check
       - run: npm run check

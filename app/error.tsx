@@ -1,0 +1,33 @@
+"use client";
+
+// Shown when a page cannot load, most often because the database is down.
+// The form link is read at build time, so it only appears after a redeploy.
+const FORM = process.env.NEXT_PUBLIC_FALLBACK_FORM_URL;
+
+// `retry` asks the server for the page again. `reset` would only redraw what
+// the browser already has, which is this error, so it never recovers.
+export default function ErrorPage({ retry }: { error: unknown; retry: () => void }) {
+  return (
+    <main className="mx-auto max-w-md p-4 pt-12">
+      <h1 className="text-2xl font-black">Logging is down. Nothing you already logged is lost.</h1>
+      <p className="mt-2 text-slate-700">
+        {FORM ? "Use the form for now. An organizer adds your points when the app is back." : "Try again in a few minutes."}
+      </p>
+      {FORM && (
+        <a
+          href={FORM}
+          className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-orange-700 px-4 font-bold text-white"
+        >
+          Log on the form
+        </a>
+      )}
+      <button
+        type="button"
+        onClick={retry}
+        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-400 px-4 font-semibold"
+      >
+        Try again
+      </button>
+    </main>
+  );
+}
