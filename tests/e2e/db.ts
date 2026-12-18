@@ -8,6 +8,8 @@ export const MAIN = "f3_challenges_e2e";
 export const OPENS = "f3_challenges_e2e_opens";
 /** For the attendance page with a fake F3 Nation API and key. Its own sign-in limits. */
 export const F3 = "f3_challenges_e2e_f3";
+/** For /me's 6 Pack and Gauntlet progress, with its own fake PAX's posts. */
+export const AWARDS = "f3_challenges_e2e_awards";
 /** Missing at first, so every page fails, then made, so they work again. */
 export const DOWN = "f3_challenges_e2e_down";
 

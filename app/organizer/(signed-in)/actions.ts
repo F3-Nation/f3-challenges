@@ -6,8 +6,18 @@ import { z } from "zod";
 import { ADJUST_MAX, adjust } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { newId } from "@/app/lib/ids";
+import {
+  type AwardChanges,
+  evaluateAwardsAfterLog,
+  GAUNTLET_LIST_REFUSED,
+  gauntletListOpen,
+  lockGauntletMonths,
+  settleVoid,
+  voidText,
+} from "@/app/lib/awards";
 import { credit, voidEntry } from "@/app/lib/ledger";
-import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField } from "@/app/lib/progress";
+import { currentSeason } from "@/app/lib/season";
 import { reissueLink } from "@/app/lib/pax-session";
 import { NAME_MAX, ROSTER_MAX, importRoster } from "@/app/lib/roster";
 import { getDb } from "@/db/client";
@@ -31,7 +41,8 @@ const aoKind = z.enum(["regular", "black_ops", "outpost"], "Pick a kind.");
 // A checkbox is sent as "on" when ticked and left out when not.
 const ticked = z.string().optional().transform((v) => v !== undefined);
 
-type Failed = { ok: false; reason: string };
+/** `revert`: fields the form puts back to their saved state, because nothing was saved. */
+type Failed = { ok: false; reason: string; revert?: string[] };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
 const NAME_TAKEN = "Another PAX already has that name.";
@@ -75,25 +86,36 @@ export async function importRosterAction(_: unknown, form: FormData): Promise<Im
   return { ok: true, added: result.added.map(({ name, token }) => ({ name, token })), skipped: result.skipped };
 }
 
-export async function voidAction(_: unknown, form: FormData): Promise<Done> {
+export type VoidResult = Done<{ awards?: string }>;
+
+export async function voidAction(_: unknown, form: FormData): Promise<VoidResult> {
   const input = z
     .object({ entryId: id("That entry is not here."), reason: reason("Add a reason."), requestId })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
 
   const { actor } = await requireOrganizer();
+  let changes: AwardChanges | null = null;
   const result = await voidEntry(getDb(), {
     entryId: input.data.entryId,
     requestId: input.data.requestId,
     note: input.data.reason,
     source: "organizer",
     actor,
-    // Voiding an amount that drops below the target takes the award back with it.
-    then: settleProgress,
+    // Voiding an amount that drops below the target, or a post a 6 Pack or
+    // Gauntlet used, takes that award back with it. An award voided here is
+    // never paid again by the evaluator, but another award the PAX's posts
+    // earn may pay in its place, and the answer says so.
+    then: async (tx, voided) => void (changes = await settleVoid(tx, voided)),
   });
   if (!result.ok) return result;
   revalidatePath("/organizer", "layout");
-  return { ok: true };
+  return { ok: true, awards: voidNotice(changes) };
+}
+
+/** What a void changed in the awards: what was taken back with it, then what paid in its place. */
+function voidNotice(changes: AwardChanges | null): string | undefined {
+  return changes ? voidText(changes, "did") : undefined;
 }
 
 export async function adjustAction(_: unknown, form: FormData): Promise<Done> {
@@ -137,6 +159,7 @@ export async function logForPaxAction(_: unknown, form: FormData): Promise<Done>
       ? await credit(getDb(), { ...entry, aoId, source: "organizer", actor })
       : await addProgress(getDb(), { ...entry, amount, source: "organizer", actor });
   if (!result.ok) return result;
+  if (amount === undefined) await evaluateAwardsAfterLog(getDb(), entry.paxId, result.entry.seasonId);
   revalidatePath("/organizer", "layout");
   return { ok: true };
 }
@@ -184,6 +207,8 @@ export async function newLinkAction(_: unknown, form: FormData): Promise<NewLink
   return { ok: true, token: await reissueLink(db, who.id, actor) };
 }
 
+const LIST_REFUSED: Failed = { ok: false, reason: GAUNTLET_LIST_REFUSED, revert: ["inGauntlet"] };
+
 export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
     .object({ name, kind: aoKind, inGauntlet: ticked })
@@ -191,8 +216,17 @@ export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
+  const db = getDb();
+  const now = new Date();
+  const s = await currentSeason(db);
+  if (input.data.inGauntlet && !gauntletListOpen(now, s)) return LIST_REFUSED;
   try {
-    await getDb().insert(ao).values({ id: newId(), ...input.data });
+    // Saving the list pays nothing. A month that has locked gets its list
+    // written first, so the change applies from the month whose 1st is today.
+    await db.transaction(async (tx) => {
+      if (s) await lockGauntletMonths(tx, s, now);
+      await tx.insert(ao).values({ id: newId(), ...input.data });
+    });
   } catch (e) {
     if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };
     throw e;
@@ -209,8 +243,19 @@ export async function updateAoAction(_: unknown, form: FormData): Promise<Done> 
 
   await requireOrganizer();
   const { aoId, ...fields } = input.data;
+  const db = getDb();
+  const [was] = await db.select({ inGauntlet: ao.inGauntlet }).from(ao).where(eq(ao.id, aoId));
+  if (!was) return { ok: false, reason: "That AO is not here." };
+  const now = new Date();
+  const s = await currentSeason(db);
+  if (was.inGauntlet !== fields.inGauntlet && !gauntletListOpen(now, s)) return LIST_REFUSED;
   try {
-    const rows = await getDb().update(ao).set(fields).where(eq(ao.id, aoId)).returning({ id: ao.id });
+    // Turning an AO off takes it off the list too, so any save writes the
+    // lists of months that have locked before it changes anything.
+    const rows = await db.transaction(async (tx) => {
+      if (s) await lockGauntletMonths(tx, s, now);
+      return tx.update(ao).set(fields).where(eq(ao.id, aoId)).returning({ id: ao.id });
+    });
     if (!rows.length) return { ok: false, reason: "That AO is not here." };
   } catch (e) {
     if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };

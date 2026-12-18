@@ -5,7 +5,16 @@ import { newRequestId } from "@/app/lib/request-id";
 
 const NOT_SAVED = "That did not save. Check your signal and press the button again. A second press will not count twice.";
 
-type Outcome = { ok: true } | { ok: false; reason: string };
+type Outcome = { ok: true } | { ok: false; reason: string; revert?: string[] };
+
+/** Puts the named fields back to the value the page was drawn with: the saved one. */
+function revertFields(form: HTMLFormElement | null, names: string[] = []) {
+  for (const name of names)
+    for (const el of form?.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`) ?? []) {
+      if (el.type === "checkbox" || el.type === "radio") el.checked = el.defaultChecked;
+      else el.value = el.defaultValue;
+    }
+}
 
 /**
  * One organizer form. The request id is made on the first press and kept until
@@ -58,6 +67,10 @@ export function OrgForm<R extends Outcome>({
         request.current = null;
         if (clearOnSave) formRef.current?.reset();
         onSaved?.(result as Extract<R, { ok: true }>);
+      } else {
+        // A refusal that saved nothing, such as a Gauntlet box changed on the
+        // wrong day, puts that box back, so it never shows an unsaved state.
+        revertFields(formRef.current, result.revert);
       }
       return result;
     } catch {

@@ -196,8 +196,11 @@ export function scorecardDay(
   return today < s.startsOn ? s.startsOn : editableWindow(s, today).to;
 }
 
-/** The hint under a line. Award lines say once that organizers award them. */
+/**
+ * The hint under a line. An award line that does not say who awards it gets
+ * "Organizers award this one."; the 6 Pack and Gauntlet lines say it themselves.
+ */
 export function lineHint(line: { kind: string; hint: string }): string {
-  if (line.kind !== "award" || /organizers award/i.test(line.hint)) return line.hint;
+  if (line.kind !== "award" || /organizers (can still )?award/i.test(line.hint)) return line.hint;
   return `${line.hint} Organizers award this one.`.trim();
 }

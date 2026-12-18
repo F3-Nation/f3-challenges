@@ -43,6 +43,13 @@
       "when": 1797604044625,
       "tag": "0005_attendance_shadow",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797617477094,
+      "tag": "0006_gauntlet_month",
+      "breakpoints": true
     }
   ]
 }

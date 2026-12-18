@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ADJUST_MAX } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
+import { gauntletWaiting, monthName, voidPreviews } from "@/app/lib/awards";
 import { localToday } from "@/app/lib/dates";
 import { totals } from "@/app/lib/ledger";
 import { shortDay } from "@/app/lib/log-lines";
@@ -27,14 +28,18 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
   const [who] = await db.select().from(pax).where(eq(pax.id, id));
   if (!who) notFound();
   const s = await organizerSeason(db);
-  const [history, loggable, aos, total] = s
+  const [history, loggable, aos, total, waiting] = s
     ? await Promise.all([
         loadPaxHistory(db, id, s.id),
         loadLoggable(db, s.id),
         db.select().from(ao).where(eq(ao.active, true)).orderBy(ao.name),
         totals(db, s.id, [id]),
+        gauntletWaiting(db, id, s.id),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], null];
+  // For each 6 Pack or Gauntlet the evaluator paid, and each post one of them
+  // used: what a void would take back and what would pay in its place.
+  const previews = s ? await voidPreviews(db, id, s.id, history) : new Map<string, string>();
   // Today, but never past the season's last day: after it ends, organizers
   // still correct it during the backfill week. Never before its first day.
   const today = s ? [localToday(s.timezone), s.endsOn].sort()[0] : "";
@@ -52,6 +57,13 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
       <p className="text-slate-700">
         {s ? `${points} points in ${s.name}. ` : ""}Status: {who.status}.
       </p>
+      {waiting && (
+        <p role="status" className="mt-3 rounded-xl border-2 border-amber-700 bg-amber-50 p-3 text-amber-950">
+          {who.name} finished the Gauntlet in {monthName(waiting.month)}, but has a Modified Gauntlet given by hand, so the
+          Gauntlet is not paid on top of it. To pay the Gauntlet instead, void the Modified Gauntlet below. The Gauntlet
+          then pays on its own.
+        </p>
+      )}
 
       <section aria-labelledby="link" className="mt-6">
         <h2 id="link" className="text-lg font-bold">
@@ -188,7 +200,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
                 By {r.who}
                 {r.voidedBy ? ". Voided." : ""}
               </p>
-              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} />}
+              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} preview={previews.get(r.id)} />}
             </li>
           ))}
         </ul>

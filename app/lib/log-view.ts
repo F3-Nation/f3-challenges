@@ -193,6 +193,9 @@ export type History = {
   /** The date this history was built for, in the season's time zone. */
   today: string;
   timezone: string;
+  seasonId: string;
+  /** The season's last day that counts. */
+  endsOn: string;
   seasonName: string;
   total: number;
   tiers: Tier[];
@@ -235,6 +238,8 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
   return {
     today,
     timezone: s.timezone,
+    seasonId: s.id,
+    endsOn: s.endsOn,
     seasonName: s.name,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,

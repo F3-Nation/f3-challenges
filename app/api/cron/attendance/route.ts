@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { evaluateEveryone } from "@/app/lib/awards";
 import { recordFailure, recordRun, syncAttendance, syncRange, syncSummary } from "@/app/lib/attendance";
 import { localToday } from "@/app/lib/dates";
 import { f3FromEnv } from "@/app/lib/f3-nation";
@@ -7,7 +8,8 @@ import { getDb } from "@/db/client";
 
 // Vercel's cron calls this once a day (vercel.json: 02:00 UTC, about 8 pm
 // Central, 9 pm in daylight time), with CRON_SECRET as the bearer token. It reads F3 Nation and, in shadow mode, writes attendance rows
-// and the heartbeat only: never the ledger. The answer holds counts, never a PAX.
+// and the heartbeat only: never the ledger. Then, in every mode, it works out
+// the 6 Pack and Gauntlet awards for everyone. The answer holds counts, never a PAX.
 export const dynamic = "force-dynamic";
 
 const sha = (v: string) => createHash("sha256").update(v).digest();
@@ -28,9 +30,31 @@ export async function GET(req: Request) {
 
   const db = getDb();
   const s = await currentSeason(db);
-  if (!s || s.autopilot === "off") return reply(200, { ran: false, reason: "The attendance sync is off." });
+  const sync = await runSync(db, s);
+  if (!s) return reply(sync.status, sync.body);
+  // Awards run every day whatever the sync mode, off included. They read the
+  // ledger only, so they never wait on F3 Nation. A failure here is added to
+  // the answer and never replaces the sync's own result.
+  try {
+    const awards = await evaluateEveryone(db, s.id);
+    const status = awards.failed > 0 && sync.status === 200 ? 500 : sync.status;
+    return reply(status, { ...sync.body, awards });
+  } catch (e) {
+    console.error(`Awards: ${e instanceof Error ? e.message : String(e)}`);
+    return reply(sync.status === 200 ? 500 : sync.status, {
+      ...sync.body,
+      awards: { error: "The awards did not run. The next daily run tries again." },
+    });
+  }
+}
+
+type Season = Awaited<ReturnType<typeof currentSeason>>;
+
+/** The attendance sync's own answer, as it was before awards ran after it. */
+async function runSync(db: ReturnType<typeof getDb>, s: Season): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (!s || s.autopilot === "off") return { status: 200, body: { ran: false, reason: "The attendance sync is off." } };
   const api = f3FromEnv();
-  if (!api) return reply(503, { ran: false, error: "F3_NATION_API_KEY is not set." });
+  if (!api) return { status: 503, body: { ran: false, error: "F3_NATION_API_KEY is not set." } };
 
   const result = await syncAttendance(db, api, syncRange(localToday(s.timezone)));
   if (!result.ok) {
@@ -38,19 +62,12 @@ export async function GET(req: Request) {
     // if this keeps failing. The reason, in plain words, shows on the attendance page.
     console.error(`Attendance sync: ${result.reason}`);
     await recordFailure(db, result.reason);
-    return reply(502, { ran: false, error: result.reason });
+    return { status: 502, body: { ran: false, error: result.reason } };
   }
   await recordRun(db, syncSummary(s.autopilot, result));
   const { workouts, closed, rows, added, removed, unlinked } = result;
-  return reply(200, {
-    ran: true,
-    mode: s.autopilot,
-    workouts,
-    closed,
-    unknownAos: result.unknownAos.length,
-    rows,
-    added,
-    removed,
-    unlinked,
-  });
+  return {
+    status: 200,
+    body: { ran: true, mode: s.autopilot, workouts, closed, unknownAos: result.unknownAos.length, rows, added, removed, unlinked },
+  };
 }

@@ -1,3 +1,4 @@
+import { CENTRAL, localToday } from "@/app/lib/dates";
 import { addOrganizer, MAIN } from "./db";
 import { expect, signInOrganizer, test } from "./fixtures";
 
@@ -42,6 +43,18 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await page.getByRole("button", { name: "Add AO" }).click();
   await expect(alert("An AO with that name is already here.")).toBeVisible();
   await expect(aoName).toHaveValue("fake ao NORTH");
+
+  // A Gauntlet box changed on any day but the 1st (Central) is refused, and
+  // goes back to its saved state. On the 1st the change would save, so skip.
+  if (!localToday(CENTRAL).endsWith("-01")) {
+    const box = page.getByLabel("Counts for the Gauntlet").first();
+    const saved = await box.isChecked();
+    await box.setChecked(!saved);
+    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await expect(alert("The Gauntlet list changes on the first of a month only")).toBeVisible();
+    await expect(alert("Nothing was saved.")).toBeVisible();
+    await expect(box).toBeChecked({ checked: saved });
+  }
 
   // Times show in Central, not UTC.
   await page.goto("/organizer/activity");

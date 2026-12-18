@@ -7,7 +7,8 @@ import { credit, totals, voidEntry } from "@/app/lib/ledger";
 import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
-import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField } from "@/app/lib/progress";
+import { type AwardChanges, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
 import { activity } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -53,9 +54,15 @@ export type LogResult =
        * organizer removed the award.
        */
       progress?: { text: string; reached: boolean; removed: boolean };
+      /**
+       * Awards this log paid or took back, such as "Award: Gauntlet, +10,
+       * replaces the Modified Gauntlet (-5). Net +6."
+       */
+      awards?: string;
     }
   | { ok: false; reason: string };
-export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
+/** `awards`: what the undo took back with it, such as "6 Pack for the week of 1.4 taken back (-5). Net -6." */
+export type UndoResult = { ok: true; total: number; awards?: string } | { ok: false; reason: string };
 
 const SIGN_IN = "Open your personal link first.";
 
@@ -91,6 +98,8 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     actor: `pax:${pax.id}`,
   });
   if (!result.ok) return result;
+  // A post can finish a 6 Pack week or a Gauntlet.
+  const changes = await evaluateAwardsAfterLog(db, pax.id, result.entry.seasonId);
 
   const [named] = await db
     .select({ name: activity.name })
@@ -107,6 +116,7 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     points: result.entry.points,
     total: await totalFor(pax.id, result.entry.seasonId),
     repeated: result.repeated,
+    awards: changes ? awardsNotice(changes, result.repeated ? 0 : result.entry.points) : undefined,
   };
 }
 
@@ -156,21 +166,27 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
   const pax = await currentPax();
   if (!pax) return { ok: false, reason: SIGN_IN };
   if (await isNewDay(input.data.viewDay)) return { ok: false, reason: NEW_DAY };
+  let changes: AwardChanges | null = null;
   const result = await voidEntry(getDb(), {
     entryId: input.data.entryId,
     requestId: input.data.requestId,
     source: "pax",
     actor: `pax:${pax.id}`,
     onlyOwn: { paxId: pax.id },
-    // Undoing an amount that drops below the target takes the award back with it.
-    then: settleProgress,
+    // Undoing an amount that drops below the target, or a post a 6 Pack or
+    // Gauntlet used, takes that award back with it.
+    then: async (tx, voided) => void (changes = await settleVoid(tx, voided)),
   });
   if (!result.ok) return result;
 
   revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
-  return { ok: true, total: await totalFor(pax.id, result.entry.seasonId) };
+  return {
+    ok: true,
+    total: await totalFor(pax.id, result.entry.seasonId),
+    awards: changes ? awardsNotice(changes, result.entry.points) : undefined,
+  };
 }
 
 /** Sends the page back drawn for today, and says which day that is. */

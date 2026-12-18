@@ -37,8 +37,9 @@ type Notice =
       points: number;
       total: number;
       progress?: { text: string };
+      awards?: string;
     }
-  | { kind: "undone"; total: number }
+  | { kind: "undone"; total: number; awards?: string }
   | { kind: "newDay" }
   // An error belongs to the day it happened on, and goes when the day turns.
   | { kind: "error"; reason: string; viewDay: string }
@@ -207,16 +208,21 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
                   {notice.progress.text}
                 </p>
               )}
+              {notice.awards && <p className="font-semibold">{notice.awards}</p>}
               <div className="mt-2">
                 <UndoButton
                   key={notice.entryId}
                   entryId={notice.entryId}
-                  onDone={(total) => setNotice({ kind: "undone", total })}
+                  onDone={(total, awards) => setNotice({ kind: "undone", total, awards })}
                 />
               </div>
             </>
           )}
-          {notice.kind === "undone" && <p className="font-semibold">Undone. Total {notice.total}.</p>}
+          {notice.kind === "undone" && (
+            <p className="font-semibold">
+              Undone. {notice.awards ? `${notice.awards} ` : ""}Total {notice.total}.
+            </p>
+          )}
           {notice.kind === "newDay" && <p className="font-semibold">{NEW_DAY_MESSAGE}</p>}
           {notice.kind === "error" && <p className="font-semibold">{notice.reason}</p>}
         </div>

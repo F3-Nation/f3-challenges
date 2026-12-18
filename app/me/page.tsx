@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { awardProgress, type AwardProgress } from "@/app/lib/awards";
 import { NewDayCheck } from "@/app/log/new-day-check";
 import { UndoButton } from "@/app/log/undo-button";
 import { shortDay } from "@/app/lib/log-lines";
@@ -17,7 +18,11 @@ export const metadata: Metadata = {
 export default async function Me() {
   const who = await currentPax();
   if (!who) redirect("/connect");
-  const history = await loadHistory(getDb(), who.id);
+  const db = getDb();
+  const history = await loadHistory(db, who.id);
+  // This week and this month mean nothing once the season's last day has passed.
+  const progress =
+    history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
 
   const byDay = new Map<string, HistoryRow[]>();
   for (const row of history?.rows ?? []) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
@@ -33,6 +38,7 @@ export default async function Me() {
           <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-slate-100 p-4">
             <TierProgress total={history.total} tiers={history.tiers} />
           </section>
+          {progress && <OnTheWay progress={progress} />}
           <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Your history</h2>
           {byDay.size === 0 && <p className="mt-2">Nothing logged yet.</p>}
           {[...byDay].map(([day, rows]) => (
@@ -63,5 +69,26 @@ export default async function Me() {
         </NewDayCheck>
       )}
     </main>
+  );
+}
+
+/** The 6 Pack and the Gauntlet, worked out from posts, as they stand today. */
+function OnTheWay({ progress: { sixPack, gauntlet } }: { progress: AwardProgress }) {
+  const lines = [sixPack, gauntlet].filter((l): l is string => l !== null);
+  if (!lines.length) return null;
+  return (
+    <section aria-label="Awards on the way" className="mb-6 rounded-2xl border border-slate-300 bg-white p-4">
+      <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Awards on the way</h2>
+      <ul className="mt-2 space-y-1">
+        {lines.map((line) => {
+          const [label, ...rest] = line.split(": ");
+          return (
+            <li key={label}>
+              <span className="font-semibold">{label}:</span> {rest.join(": ")}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

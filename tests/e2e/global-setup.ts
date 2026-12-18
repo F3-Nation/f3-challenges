@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { localToday } from "@/app/lib/dates";
-import { AHEAD, dbUrl, F3, MAIN, OPENS, rebuild } from "./db";
+import { AHEAD, AWARDS, dbUrl, F3, MAIN, OPENS, rebuild } from "./db";
 
 /** Rebuilds a fake database, seeds it, and returns the personal link token. */
 async function fresh(name: string, seedArgs: string[]): Promise<string> {
@@ -22,4 +22,5 @@ export default async function setup() {
   const starts = localToday(AHEAD);
   process.env.E2E_TOKEN_OPENS = await fresh(OPENS, ["--starts", starts]);
   await fresh(F3, []);
+  process.env.E2E_TOKEN_AWARDS = await fresh(AWARDS, []);
 }
