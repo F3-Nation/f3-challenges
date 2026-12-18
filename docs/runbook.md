@@ -11,6 +11,7 @@ What the scripts are for:
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
 | `/api/health` | `.github/workflows/health.yml` (manual runs until Phase 7 adds a schedule), and anyone checking the site |
+| `/api/cron/attendance` | Vercel's daily cron, with `CRON_SECRET` (see "The attendance sync" below) |
 
 ## Restore after data loss
 
@@ -155,6 +156,16 @@ If logging moves to the Google Form (the app is down, or the fallback is used), 
 3. It credits each row as source `form`, matching the PAX by exact name. Running the same file twice adds nothing.
 4. Rows it could not match or that the ledger refused are printed to the terminal with their line number. Fix the name in the Sheet or add the points by hand on the organizer pages.
 5. Delete the CSV when done.
+
+## The attendance sync (shadow mode)
+
+It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
+
+- Vercel's cron calls `/api/cron/attendance` once a day, about 8 pm Central (`vercel.json`). The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
+- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key goes in Vercel's production settings as `F3_NATION_API_KEY`, never in this repo, Slack or a chat. It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
+- If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The organizer banner turns red when the sync is on and has not reported for 26 hours.
+- On the organizer Attendance page: "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
+- To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 
 ## Holiday cover, 12.30 to 1.2
 

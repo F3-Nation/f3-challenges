@@ -2,7 +2,7 @@ import { addOrganizer, MAIN } from "./db";
 import { expect, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
-test("organizer forms keep what was typed when a save is refused, and a correction can take points away", async ({ page }) => {
+test("organizer forms keep what was typed when a save is refused, a correction can take points away, and the attendance sync switches to shadow", async ({ page }) => {
   await addOrganizer(MAIN, "organizer@example.com");
   await signInOrganizer(page, "organizer@example.com");
   const alert = (text: string) => page.getByRole("alert").filter({ hasText: text });
@@ -47,4 +47,23 @@ test("organizer forms keep what was typed when a save is refused, and a correcti
   await page.goto("/organizer/activity");
   await expect(page.getByText(/By Fake Organizer, .+ C[DS]T\./).first()).toBeVisible();
   await expect(page.getByText("UTC")).toHaveCount(0);
+
+  // The attendance page: no key in this build, so it says so, and the mode
+  // switch moves between off and shadow. Both browsers share the database, so
+  // it ends where it started.
+  await page.goto("/organizer/attendance");
+  await expect(page.getByText("No F3 Nation key is set yet.")).toBeVisible();
+  const banner = page.getByRole("status").filter({ hasText: /^Attendance sync is off\.$|^No attendance sync has run yet/ });
+  await expect(banner).toHaveText("Attendance sync is off.");
+  const mode = page.getByLabel("Mode");
+  expect((await mode.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await mode.selectOption("shadow");
+  await page.getByRole("button", { name: "Save mode" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(banner).toHaveText("No attendance sync has run yet. It runs once a day, about 8 pm Central.");
+  await page.getByRole("button", { name: "Run key test" }).click();
+  await expect(alert("No F3 Nation key is set yet.")).toBeVisible();
+  await mode.selectOption("off");
+  await page.getByRole("button", { name: "Save mode" }).click();
+  await expect(banner).toHaveText("Attendance sync is off.");
 });
