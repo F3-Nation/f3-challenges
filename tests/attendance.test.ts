@@ -461,7 +461,7 @@ describe("organizer actions", () => {
     expect((await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON)))[0]).toEqual(mode);
   });
 
-  it("links a PAX once an organizer confirms, refuses a second PAX for the same F3 user, and unlinks", async () => {
+  it("links a PAX once an organizer confirms, and refuses a second PAX for the same F3 user", async () => {
     const link = (p: string, u: number) => actions.linkPaxAction(null, form({ paxId: p, f3UserId: String(u), ...rid() }));
     expect(await link(LINKER.id, LINKER.userId)).toEqual({ ok: true });
     expect(await link(LINKER.id, LINKER.userId)).toEqual({ ok: true }); // a second press
@@ -469,7 +469,11 @@ describe("organizer actions", () => {
     expect(await link(LINKER.id, OTHER.userId)).toEqual({ ok: false, reason: "That PAX is already linked to another F3 user. Unlink them first." });
     expect(await link("att-nobody", OTHER.userId)).toEqual({ ok: false, reason: "That PAX is not here." });
     expect(await links()).toEqual({ [LINKER.id]: LINKER.userId, [OTHER.id]: null });
+    await db.update(pax).set({ f3UserId: null }).where(eq(pax.id, LINKER.id));
+  });
 
+  it("unlinks a PAX and marks their attendance rows removed, so none is credited", async () => {
+    await db.update(pax).set({ f3UserId: LINKER.userId }).where(eq(pax.id, LINKER.id));
     await db.insert(eventAttendance).values({ eventInstanceId: 829999, paxId: LINKER.id, aoId: NORTH, eventDate: "2033-02-10", role: "pax" });
     expect(await actions.unlinkPaxAction(null, form({ paxId: LINKER.id, ...rid() }))).toEqual({ ok: true });
     expect(await links()).toEqual({ [LINKER.id]: null, [OTHER.id]: null });

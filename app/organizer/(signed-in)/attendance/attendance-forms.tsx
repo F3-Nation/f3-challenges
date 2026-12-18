@@ -98,29 +98,34 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
             Every F3 name at the last 14 days of workouts is linked.
           </p>
         ) : (
-          <ul role="status" aria-label="F3 names not linked" className="space-y-3">
-            {r.candidates.map((c) => {
-              const same = roster.find((p) => p.name.toLowerCase() === c.f3Name.toLowerCase());
-              return (
-                <li key={c.userId} className="rounded-xl border border-slate-300 bg-white p-3">
-                  <p className="font-semibold">
-                    {c.f3Name} <span className="font-normal text-slate-700">(F3 user {c.userId}, {c.workouts} workouts)</span>
-                  </p>
-                  <OrgForm action={linkPaxAction} label="Link" className="mt-2 space-y-3">
-                    <input type="hidden" name="f3UserId" value={c.userId} />
-                    <Select id={`link-${c.userId}`} name="paxId" label="Roster name" defaultValue={same?.id ?? ""}>
-                      <option value="">Pick a PAX</option>
-                      {roster.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </OrgForm>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <p role="status" className="font-semibold">
+              {r.candidates.length} F3 {r.candidates.length === 1 ? "name is" : "names are"} not linked.
+            </p>
+            <ul aria-label="F3 names not linked" className="mt-2 space-y-3">
+              {r.candidates.map((c) => {
+                const same = roster.find((p) => p.name.toLowerCase() === c.f3Name.toLowerCase());
+                return (
+                  <li key={c.userId} className="rounded-xl border border-slate-300 bg-white p-3">
+                    <p className="font-semibold">
+                      {c.f3Name} <span className="font-normal text-slate-700">(F3 user {c.userId}, {c.workouts} workouts)</span>
+                    </p>
+                    <OrgForm action={linkPaxAction} label={`Link ${c.f3Name}`} className="mt-2 space-y-3">
+                      <input type="hidden" name="f3UserId" value={c.userId} />
+                      <Select id={`link-${c.userId}`} name="paxId" label={`Roster name for ${c.f3Name}`} defaultValue={same?.id ?? ""}>
+                        <option value="">Pick a PAX</option>
+                        {roster.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </OrgForm>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )
       }
     />
@@ -131,7 +136,7 @@ export function Unlink({ paxId, name }: { paxId: string; name: string }) {
   return (
     <OrgForm
       action={unlinkPaxAction}
-      label="Unlink"
+      label={`Unlink ${name}`}
       className="flex flex-wrap items-center gap-3"
       confirm={`Unlink ${name}? Their attendance rows are marked removed.`}
     >

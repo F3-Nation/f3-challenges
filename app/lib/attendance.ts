@@ -164,9 +164,11 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What the heartbeat row says about a run: counts and AO names, never a PAX. */
-export function syncSummary(mode: string, r: SyncReport): string {
+const MODE_NAME: Record<SyncStatus["mode"], string> = { off: "Off", shadow: "Shadow", on: "On" };
+
+export function syncSummary(mode: SyncStatus["mode"], r: SyncReport): string {
   const parts = [
-    `${mode === "shadow" ? "Shadow" : "Sync"}: ${plural(r.workouts, "workout", "workouts")}`,
+    `${MODE_NAME[mode]}: ${plural(r.workouts, "workout", "workouts")}`,
     `${plural(r.rows, "row", "rows")} for linked PAX (${r.added} new)`,
     `${r.removed} removed`,
     `${plural(r.unlinked, "row", "rows")} for F3 users not linked`,
