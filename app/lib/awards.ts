@@ -95,7 +95,7 @@ export function lostToUndo(needed: string[], live: Set<string>, undone: Set<stri
 
 const aoSet = (rows: Post[]) => new Set(rows.flatMap((r) => (r.aoId ? [r.aoId] : [])));
 
-type AwardLine = { id: string; slug: string; published: boolean };
+type AwardLine = { id: string; published: boolean };
 type LiveAward = Pick<LedgerRow, "id" | "seasonId" | "paxId" | "activityId" | "source" | "activityDate">;
 
 export type AwardState = {
@@ -151,7 +151,7 @@ export async function loadAwardState(db: Db | Tx, paxId: string, seasonId: strin
       ),
     );
   return {
-    lines: new Map(lines.map((l) => [l.slug, { id: l.id, slug: l.slug, published: l.status === "published" }])),
+    lines: new Map(lines.map((l) => [l.slug, { id: l.id, published: l.status === "published" }])),
     posts: posts.filter((p) => p.live).map(({ day, aoId }) => ({ day, aoId })),
     undone: posts.filter((p) => !p.live).map(({ day, aoId }) => ({ day, aoId })),
     list: list.map((r) => r.id),
