@@ -135,7 +135,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
               <select id="log-activity" name="activityId" className={field}>
                 {loggable.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {a.unit ? `${a.name}, in ${a.unit}` : a.name}
                   </option>
                 ))}
               </select>
@@ -154,6 +154,10 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
                 Date
               </label>
               <input id="log-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
+              <label htmlFor="log-amount" className={labelClass}>
+                Amount, for lines that add up to a target
+              </label>
+              <input id="log-amount" name="amount" inputMode="decimal" autoComplete="off" className={field} />
               <label htmlFor="log-note" className={labelClass}>
                 Note, for lines that need one
               </label>

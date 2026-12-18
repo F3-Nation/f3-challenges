@@ -8,10 +8,12 @@ import {
   ALREADY_LOGGED,
   checkRule,
   HINT_MAX,
+  lowerTargetProblem,
   NAME_MAX,
   NO_TARGET_ON_TAP,
   ruleProblem,
   TARGET_MESSAGE,
+  TYPE_CHANGED,
   TYPE_LOCKED,
   UNIT_MESSAGE,
   unitProblem,
@@ -139,19 +141,22 @@ async function insertRule(
   const bad = ruleProblem(r, s);
   if (bad) return no(bad);
   if (a.kind !== "counter" && (r.target ?? null) !== null) return no(NO_TARGET_ON_TAP);
-  if (r.effectiveFrom <= localToday(s.timezone, now) && (await hasLedgerRows(tx, a.id))) return no(ALREADY_LOGGED);
+  const logged = await hasLedgerRows(tx, a.id);
+  if (r.effectiveFrom <= localToday(s.timezone, now) && logged) return no(ALREADY_LOGGED);
 
-  const [latest] = await tx
+  const versions = await tx
     .select()
     .from(activityRule)
     .where(eq(activityRule.activityId, a.id))
-    .orderBy(desc(activityRule.version))
-    .limit(1);
+    .orderBy(desc(activityRule.version));
+  const latest = versions.at(0);
   // A counter pays once, when the sum reaches the target. Its target stays as
   // the last version had it unless a new one is given.
   const counter = a.kind === "counter";
   const target = counter ? (r.target ?? latest?.target ?? null) : null;
   if (counter && target === null) return no(TARGET_MESSAGE);
+  const lower = counter ? lowerTargetProblem(target, versions.map((v) => v.target), logged, a.unit) : null;
+  if (lower) return no(lower);
   const capCount = counter ? 1 : r.capCount;
   const capPeriod = counter ? "season" : r.capPeriod;
   if (latest) {
@@ -289,7 +294,12 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
   }
 }
 
-export type RuleChange = RuleInput & { activityId: string; actor: string };
+export type RuleChange = RuleInput & {
+  activityId: string;
+  actor: string;
+  /** The type the editor showed. A different saved type means the page is stale. */
+  kind?: "claim" | "counter";
+};
 
 /** Prices an activity, or changes its price or cap from a date. */
 export async function addRule(db: Db, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
@@ -299,6 +309,7 @@ export async function addRule(db: Db, input: RuleChange, now = new Date()): Prom
     return await db.transaction(async (tx) => {
       const found = await lockActivity(tx, input.activityId);
       if (!found) return no("That challenge is not here.");
+      if (input.kind !== undefined && input.kind !== found.a.kind) return no(TYPE_CHANGED);
       return insertRule(tx, found.a, found.s, input, input.actor, now);
     });
   } catch (e) {

@@ -23,6 +23,8 @@ export type LogLine = {
   unit: string | null;
   target: number | null;
   soFar: number;
+  /** An organizer took this counter's award away from this PAX, so it does not pay again. */
+  awardRemoved: boolean;
 };
 
 export type LiveCredit = { activityId: string; aoId: string | null; day: string };
@@ -69,6 +71,9 @@ export function isLoggedOut(
   return places.length > 0 && places.every((a) => isUsedUp(line, live, day, a.id));
 }
 
+/** "Once this season" becomes "once this season", for the middle of a sentence. */
+export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 export function capText(r: Pick<LogLine, "capCount" | "capPeriod" | "perAo" | "seasonCap">): string {
   const count = r.capCount === 1 ? "Once" : `${r.capCount} times`;
   const per = { day: "a day", week: "a week", month: "a month", season: "this season" }[r.capPeriod];
@@ -82,17 +87,53 @@ export function amountText(n: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
 }
 
+/**
+ * "2.5 miles", and "1 mile": the unit agrees with the number just before it.
+ * The unit is kept as the organizer typed it, except that for exactly 1 a
+ * trailing "s" is dropped, or "es" after ch, sh, x, z or ss ("1 inch"). A unit
+ * that ends in "ss" alone, or in no "s", never changes.
+ */
+export function amountWithUnit(n: number, unit: string | null): string {
+  const u = (unit ?? "").trim();
+  if (n !== 1 || !/[^s]s$/i.test(u)) return `${amountText(n)} ${u}`.trim();
+  const one = /(ch|sh|x|z|ss)es$/i.test(u) ? u.slice(0, -2) : u.slice(0, -1);
+  return `${amountText(n)} ${one}`;
+}
+
+// The amount box: up to six digits and two decimals. ".5" is 0.5 and "5." is 5,
+// as an iPhone decimal keypad makes them. The browser and the server read it alike.
+export const AMOUNT_MESSAGE = "Enter an amount above 0, like 3 or 2.5.";
+export function amountOf(text: string): number | null {
+  const t = text.trim();
+  if (!/^(\d{1,6}(\.\d{0,2})?|\.\d{1,2})$/.test(t)) return null;
+  const n = Number(t);
+  return n > 0 ? n : null;
+}
+
 type CountWords = Pick<LogLine, "kind" | "unit" | "target" | "capCount" | "capPeriod" | "perAo" | "seasonCap">;
 
 /** How often a line pays: "Once a day", or for a counter, "Once you reach 100 miles". */
 export function countText(line: CountWords): string {
-  if (line.kind === "counter" && line.target !== null) return `Once you reach ${amountText(line.target)} ${line.unit ?? ""}`.trim();
+  if (line.kind === "counter" && line.target !== null) return `Once you reach ${amountWithUnit(line.target, line.unit)}`;
   return capText(line);
 }
 
-/** "37 of 100 miles". */
+/** "37 of 100 miles": the unit agrees with the target. */
 export function progressText(line: Pick<LogLine, "soFar" | "target" | "unit">): string {
-  return `${amountText(line.soFar)} of ${amountText(line.target ?? 0)} ${line.unit ?? ""}`.trim();
+  return `${amountText(line.soFar)} of ${amountWithUnit(line.target ?? 0, line.unit)}`;
+}
+
+export const AWARD_REMOVED = "An organizer removed the award, so it does not pay again.";
+
+/**
+ * What a PAX reads under a counter, and in the notice after an amount, so the
+ * two always agree: "110 of 100 miles. Target reached."
+ */
+export function counterNote(line: Pick<LogLine, "soFar" | "target" | "unit" | "awardRemoved">): string {
+  const reached = line.target !== null && line.soFar >= line.target;
+  return [`${progressText(line)}.`, reached ? "Target reached." : null, line.awardRemoved ? AWARD_REMOVED : null]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** "January 1", from a plain date. */

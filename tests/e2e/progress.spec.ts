@@ -1,4 +1,4 @@
-import { addOrganizer, BEHIND, clearOfTurn, MAIN, setZone } from "./db";
+import { addOrganizer, addPlaceholder, BEHIND, clearOfTurn, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
 
 test("an organizer publishes a counter, and a PAX crosses its target, undoes below it, and crosses it again", async ({
@@ -98,4 +98,105 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await expect(logged).toContainText("+10.");
   expect(await totalIn(/Total (-?\d+)\./)).toBe(before + 10);
   await phone.close();
+});
+
+test("a placeholder becomes a counter only through Save type, /log keeps a refused amount, and an organizer can log an amount", async ({
+  page,
+  browser,
+  baseURL,
+}, testInfo) => {
+  const name = `Fake ${testInfo.project.name} placeholder`;
+  await clearOfTurn();
+  await setZone(MAIN, BEHIND);
+  const id = await addPlaceholder(MAIN, name);
+
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${testInfo.project.name === "chromium" ? 11 : 12}` });
+  await addOrganizer(MAIN, "organizer@example.com");
+  await signInOrganizer(page, "organizer@example.com");
+  const dialogs: string[] = [];
+  page.on("dialog", (d) => {
+    dialogs.push(d.message());
+    void d.accept();
+  });
+
+  // Picking a type and not saving it holds the points back, whichever type it is.
+  await page.goto(`/organizer/specials/${id}`);
+  const setPoints = page.getByRole("button", { name: "Set points" });
+  const unsaved = page.getByText("Press Save type first. The points follow the saved type.");
+  await expect(setPoints).toBeVisible();
+  await page.getByRole("radio", { name: "Add up to a target" }).check();
+  await page.getByLabel("Counted in (a word like miles or merkins)").fill("merkins");
+  await expect(unsaved).toBeVisible();
+  await expect(setPoints).toHaveCount(0);
+  // Back to the saved type: the one-tap points form is there again.
+  await page.getByRole("radio", { name: "One tap" }).check();
+  await expect(setPoints).toBeVisible();
+  await expect(page.getByLabel("Points, from 0 to 100")).toBeVisible();
+  await page.getByRole("radio", { name: "Add up to a target" }).check();
+  await expect(page.getByLabel("Counted in (a word like miles or merkins)")).toHaveValue("merkins");
+  await expect(setPoints).toHaveCount(0);
+
+  // Saved, the points form is the counter's.
+  await page.getByRole("button", { name: "Save type" }).click();
+  await expect(unsaved).toHaveCount(0);
+  await page.getByLabel("Points when the target is reached, from 0 to 100").fill("10");
+  await page.getByLabel("Target in merkins, a whole number").fill("1000");
+  await setPoints.click();
+  await expect(page.locator("[data-kind]")).toHaveAttribute("data-kind", "counter");
+  await expect(page.getByText(/^10 points, once you reach 1,000 merkins, from /)).toBeVisible();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
+  const pax = await phone.newPage();
+  await signIn(pax, process.env.E2E_TOKEN_MAIN);
+  const line = pax.getByRole("listitem").filter({ hasText: name });
+  const box = line.getByLabel("Merkins to add");
+  const button = line.getByRole("button", { name: "Log" });
+  const logged = pax.getByRole("status").filter({ hasText: /^Logged:/ });
+
+  // Refused, the amount stays to be fixed.
+  await box.fill("1001");
+  await button.click();
+  await expect(pax.getByRole("alert").filter({ hasText: "Enter at most 1,000 merkins at a time." })).toBeVisible();
+  await expect(box).toHaveValue("1001");
+
+  // ".5" is half, "1" is one merkin, and a save empties the box.
+  await box.fill(".5");
+  await button.click();
+  await expect(logged).toContainText(`${name}, 0.5 merkins for`);
+  await expect(box).toHaveValue("");
+  await box.fill("1");
+  await button.click();
+  await expect(logged).toContainText(`${name}, 1 merkin for`);
+  await box.fill("999");
+  await button.click();
+  await expect(logged).toContainText("+10.");
+  await expect(logged).toContainText("1,000.5 of 1,000 merkins. Target reached.");
+  // After the target, the notice says what the line says.
+  await box.fill("5.");
+  await button.click();
+  await expect(logged).toContainText(`${name}, 5 merkins for`);
+  await expect(logged).toContainText("1,005.5 of 1,000 merkins. Target reached.");
+  await expect(line).toContainText("1,005.5 of 1,000 merkins. Target reached.");
+  await phone.close();
+
+  // Logged, the target can go up but not down. The editor says so before it asks to confirm.
+  await page.goto(`/organizer/specials/${id}`);
+  await page.getByLabel("Target in merkins, a whole number").fill("999");
+  const asked = dialogs.length;
+  await page.getByRole("button", { name: "Save new points" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "PAX have already logged this one, so the target can stay at 1,000 merkins or go up, not down." }),
+  ).toBeVisible();
+  expect(dialogs).toHaveLength(asked);
+
+  // An organizer adds a forgotten amount for the PAX.
+  await page.goto("/organizer/pax/fake-pax-1");
+  await page.getByLabel("Challenge").selectOption({ label: `${name}, in merkins` });
+  await page.getByLabel("Amount, for lines that add up to a target").fill("3");
+  await page.getByRole("button", { name: "Log it" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: `${name}, 3 merkins` }).first()).toContainText("By Fake Organizer");
+  await expect(page.getByRole("listitem").filter({ hasText: `${name}, target reached` })).toContainText("+10");
 });

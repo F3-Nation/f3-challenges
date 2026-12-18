@@ -2,7 +2,7 @@
 // them in the browser before it asks to confirm. The server runs them too.
 import type { CapPeriod } from "./claim-key";
 import { isRealDate } from "./dates";
-import { longDay } from "./log-lines";
+import { amountWithUnit, longDay } from "./log-lines";
 
 export const NAME_MAX = 80;
 export const HINT_MAX = 300;
@@ -19,6 +19,8 @@ export const TARGET_MESSAGE = `Enter a target, a whole number from 1 to ${TARGET
 export const NO_TARGET_ON_TAP = "Only a challenge that adds up to a target has a target.";
 export const TYPE_LOCKED = "The type cannot change once points are set. Make a new special instead.";
 export const ALREADY_LOGGED = "PAX have already logged this one, so new points can start tomorrow at the earliest.";
+export const TYPE_UNSAVED = "Press Save type first. The points follow the saved type.";
+export const TYPE_CHANGED = "The type changed since this page opened. Reload the page and look again.";
 
 export type RuleInput = {
   points: number;
@@ -47,6 +49,25 @@ export function checkRule(r: RuleInput): string | null {
 export function unitProblem(unit: string): string | null {
   const u = unit.trim();
   return /^[A-Za-z][A-Za-z -]*$/.test(u) && u.length <= UNIT_MAX ? null : UNIT_MESSAGE;
+}
+
+/**
+ * Once PAX have logged a counter, a new target may stay the same or go up, but
+ * never below the highest target it has had. Lowering it would leave a PAX
+ * already past the new target unpaid until they log again, and an undo could
+ * then take back an award they still earned. Voided amounts count as logged.
+ */
+export function lowerTargetProblem(
+  target: number | null,
+  earlier: (number | null)[],
+  logged: boolean,
+  unit: string | null,
+): string | null {
+  if (!logged || target === null) return null;
+  const highest = Math.max(0, ...earlier.filter((t): t is number => t !== null));
+  return target < highest
+    ? `PAX have already logged this one, so the target can stay at ${amountWithUnit(highest, unit)} or go up, not down.`
+    : null;
 }
 
 /** As checkRule, and the start must be a day of the season. Whether PAX have logged it is checked apart. */

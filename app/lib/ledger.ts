@@ -15,6 +15,19 @@ const no = (reason: string): Result => ({ ok: false, reason });
 
 export const notVoided = sql`not exists (select 1 from ledger_entry v where v.voids_id = ${ledgerEntry.id})`;
 
+/**
+ * Newest first, in a stable order. A counter's award, and the void that takes
+ * it back, are written by the evaluator in the same transaction as the amount
+ * or undo that caused them, so they share its created_at. They count as just
+ * after it: in a newest-first list the award sits right above the amount that
+ * earned it. The id settles any other tie, so a reload never reorders rows.
+ */
+export const newestFirst = [
+  desc(ledgerEntry.createdAt),
+  sql`${ledgerEntry.source} = 'evaluator' desc`,
+  desc(ledgerEntry.id),
+];
+
 /** One writer per PAX at a time, so cap checks cannot race. */
 export async function lockPax(tx: Tx, paxId: string): Promise<void> {
   await tx.execute(

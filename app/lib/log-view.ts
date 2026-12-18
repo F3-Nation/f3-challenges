@@ -3,9 +3,10 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
 import { CENTRAL, editableWindow, localToday } from "./dates";
-import { notVoided, totals } from "./ledger";
+import { newestFirst, notVoided, totals } from "./ledger";
+import { awardTakenBy } from "./progress";
 import {
-  amountText,
+  amountWithUnit,
   dayChoices,
   longDay,
   rulesOn,
@@ -66,7 +67,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     };
   }
 
-  const [activities, rules, aoRows, credits, mine, amounts] = await Promise.all([
+  const [activities, rules, aoRows, credits, mine, amounts, taken] = await Promise.all([
     db
       .select()
       .from(activity)
@@ -111,8 +112,14 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
         ),
       )
       .groupBy(ledgerEntry.activityId),
+    // Counters whose award an organizer took away from this PAX.
+    db
+      .selectDistinct({ activityId: ledgerEntry.activityId })
+      .from(ledgerEntry)
+      .where(and(awardTakenBy(paxId), eq(ledgerEntry.seasonId, s.id))),
   ]);
   const soFar = new Map(amounts.map((r) => [r.activityId, Number(r.sum)]));
+  const removed = new Set(taken.map((r) => r.activityId));
 
   // The rule in force today for each line.
   const inForce = rulesOn(rules.map((x) => x.r), window.to);
@@ -142,6 +149,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       unit: a.unit,
       target: rule.target,
       soFar: soFar.get(a.id) ?? 0,
+      awardRemoved: a.kind === "counter" && removed.has(a.id),
     });
   }
   // Core lines first, each group in the order the organizers set.
@@ -220,7 +228,7 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
           inArray(ledgerEntry.kind, ["credit", "adjust", "progress"]),
         ),
       )
-      .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt)),
+      .orderBy(desc(ledgerEntry.activityDate), ...newestFirst),
     totals(db, s.id, [paxId]),
   ]);
 
@@ -249,7 +257,7 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
               : (activityName ?? "Entry"),
         aoName,
         points: e.points,
-        amount: e.kind === "progress" ? `${amountText(e.quantity)} ${unit ?? ""}`.trim() : null,
+        amount: e.kind === "progress" ? amountWithUnit(e.quantity, unit) : null,
         note: e.note,
         voidedBy,
         canUndo:

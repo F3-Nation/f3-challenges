@@ -2,8 +2,8 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season, user } from "@/db/schema";
-import { notVoided } from "./ledger";
-import { amountText } from "./log-lines";
+import { newestFirst, notVoided } from "./ledger";
+import { amountWithUnit } from "./log-lines";
 import { currentSeason } from "./season";
 
 /** The season organizers work in: the current one, else the latest. */
@@ -57,12 +57,21 @@ export type PaxHistoryRow = {
   canVoid: boolean;
 };
 
-/** What a row was, in words: "Correction", "Undo", or the challenge, with the amount for a counter. */
-function rowLabel(e: typeof ledgerEntry.$inferSelect, activityName: string | null, unit: string | null): string {
+/**
+ * What a row was, in words: "Correction", "Undo", or the challenge, with the
+ * amount for a counter's amount and "target reached" for its award, as on /me.
+ */
+function rowLabel(
+  e: typeof ledgerEntry.$inferSelect,
+  activityName: string | null,
+  activityKind: string | null,
+  unit: string | null,
+): string {
   if (e.kind === "adjust") return "Correction";
   if (e.kind === "void") return "Undo";
   const name = activityName ?? "Entry";
-  return e.kind === "progress" ? `${name}, ${amountText(e.quantity)} ${unit ?? ""}`.trim() : name;
+  if (e.kind === "progress") return `${name}, ${amountWithUnit(e.quantity, unit)}`;
+  return activityKind === "counter" && e.kind === "credit" ? `${name}, target reached` : name;
 }
 
 /** Who did it, in words an organizer can read. `actor` is "pax:<id>", "org:<user id>" or "system:<job>". */
@@ -76,6 +85,7 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
     .select({
       e: ledgerEntry,
       activityName: activity.name,
+      activityKind: activity.kind,
       unit: activity.unit,
       aoName: ao.name,
       orgName: user.name,
@@ -87,13 +97,13 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
     .leftJoin(user, sql`'org:' || ${user.id} = ${ledgerEntry.actor}`)
     .leftJoin(v, eq(v.voidsId, ledgerEntry.id))
     .where(and(eq(ledgerEntry.paxId, paxId), eq(ledgerEntry.seasonId, seasonId)))
-    .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt));
-  return rows.map(({ e, activityName, unit, aoName, orgName, voidRow }) => ({
+    .orderBy(desc(ledgerEntry.activityDate), ...newestFirst);
+  return rows.map(({ e, activityName, activityKind, unit, aoName, orgName, voidRow }) => ({
     id: e.id,
     seasonId: e.seasonId,
     day: e.activityDate,
     kind: e.kind,
-    label: rowLabel(e, activityName, unit),
+    label: rowLabel(e, activityName, activityKind, unit),
     aoName,
     points: e.points,
     note: e.note,
@@ -105,9 +115,16 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
   }));
 }
 
-export type LoggableActivity = { id: string; name: string; noteRequired: boolean; aoKind: "any_post" | "outpost" | null };
+export type LoggableActivity = {
+  id: string;
+  name: string;
+  noteRequired: boolean;
+  aoKind: "any_post" | "outpost" | null;
+  /** What a counter is counted in. Null for a one-tap line. */
+  unit: string | null;
+};
 
-/** Published lines an organizer can log for a PAX, awards included. */
+/** Published lines an organizer can log for a PAX, awards and counters included. */
 export async function loadLoggable(db: Db, seasonId: string): Promise<LoggableActivity[]> {
   const rows = await db
     .select({ a: activity })
@@ -116,12 +133,17 @@ export async function loadLoggable(db: Db, seasonId: string): Promise<LoggableAc
       and(
         eq(activity.seasonId, seasonId),
         eq(activity.status, "published"),
-        sql`${activity.kind} <> 'counter'`,
         sql`exists (select 1 from ${activityRule} r where r.activity_id = ${activity.id})`,
       ),
     )
     .orderBy(asc(activity.sort), asc(activity.name));
-  return rows.map(({ a }) => ({ id: a.id, name: a.name, noteRequired: a.noteRequired, aoKind: a.aoKind }));
+  return rows.map(({ a }) => ({
+    id: a.id,
+    name: a.name,
+    noteRequired: a.noteRequired,
+    aoKind: a.aoKind,
+    unit: a.kind === "counter" ? a.unit : null,
+  }));
 }
 
 export type ActivityRow = {
@@ -140,20 +162,28 @@ export type ActivityRow = {
 /** The latest ledger rows across every PAX. */
 export async function loadLatestRows(db: Db, limit = 200): Promise<ActivityRow[]> {
   const rows = await db
-    .select({ e: ledgerEntry, paxName: pax.name, activityName: activity.name, unit: activity.unit, aoName: ao.name, orgName: user.name })
+    .select({
+      e: ledgerEntry,
+      paxName: pax.name,
+      activityName: activity.name,
+      activityKind: activity.kind,
+      unit: activity.unit,
+      aoName: ao.name,
+      orgName: user.name,
+    })
     .from(ledgerEntry)
     .innerJoin(pax, eq(pax.id, ledgerEntry.paxId))
     .leftJoin(activity, eq(activity.id, ledgerEntry.activityId))
     .leftJoin(ao, eq(ao.id, ledgerEntry.aoId))
     .leftJoin(user, sql`'org:' || ${user.id} = ${ledgerEntry.actor}`)
-    .orderBy(desc(ledgerEntry.createdAt))
+    .orderBy(...newestFirst)
     .limit(limit);
-  return rows.map(({ e, paxName, activityName, unit, aoName, orgName }) => ({
+  return rows.map(({ e, paxName, activityName, activityKind, unit, aoName, orgName }) => ({
     id: e.id,
     createdAt: e.createdAt,
     paxName,
     day: e.activityDate,
-    label: rowLabel(e, activityName, unit),
+    label: rowLabel(e, activityName, activityKind, unit),
     aoName,
     points: e.points,
     note: e.note,

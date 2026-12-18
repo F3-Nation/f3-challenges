@@ -14,15 +14,23 @@ vi.mock("next/headers", () => ({
     }),
 }));
 vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
+// The organizer's sign-in has its own tests in organizer.test.ts. Here every
+// organizer action runs as this one.
+vi.mock("@/app/lib/auth", () => ({ requireOrganizer: () => Promise.resolve({ actor: "org:prg-organizer", name: "Fake Organizer" }) }));
 
 const { logProgress, undoEntry } = await import("@/app/log/actions");
+const organizer = await import("@/app/organizer/(signed-in)/actions");
+const { addRuleAction } = await import("@/app/organizer/(signed-in)/specials/actions");
 const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { notVoided, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addProgress, settleProgress } = await import("@/app/lib/progress");
 const { addRule, createActivity, publish, setKind } = await import("@/app/lib/specials");
-const { NO_TARGET_ON_TAP, TARGET_MESSAGE, TYPE_LOCKED, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
+const { lowerTargetProblem, NO_TARGET_ON_TAP, TARGET_MESSAGE, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
+  "@/app/lib/special-checks"
+);
 const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
-const { isLoggedOut } = await import("@/app/lib/log-lines");
+const { loadPaxHistory } = await import("@/app/lib/organizer-view");
+const { amountOf, amountWithUnit, AWARD_REMOVED, countText, isLoggedOut, lowerFirst } = await import("@/app/lib/log-lines");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -34,6 +42,7 @@ const NEXT_DAY = new Date("2034-02-21T18:00:00Z");
 // The oldest day a PAX may log at NOW: seven dates including today.
 const OLDEST = "2034-02-14";
 const ORGANIZER = "org:prg-organizer";
+const TOMORROW = "2034-02-21";
 const AMOUNT = "Enter an amount above 0, like 3 or 2.5.";
 
 const form = (fields: Record<string, string>) => {
@@ -339,9 +348,9 @@ describe("undo", () => {
     const id = await counter({ points: 10, target: 100 });
     const send = (amount: string) =>
       logProgress(null, form({ activityId: id, amount, day: TODAY, requestId: randomUUID(), viewDay: TODAY }));
-    expect(await send("60")).toMatchObject({ ok: true, points: 0, total: 0, progress: { text: "60 of 100 miles", reached: false } });
+    expect(await send("60")).toMatchObject({ ok: true, points: 0, total: 0, progress: { text: "60 of 100 miles.", reached: false } });
     const crossed = await send("50");
-    expect(crossed).toMatchObject({ ok: true, points: 10, total: 10, progress: { text: "110 of 100 miles", reached: true } });
+    expect(crossed).toMatchObject({ ok: true, points: 10, total: 10, progress: { text: "110 of 100 miles. Target reached.", reached: true } });
     if (!crossed.ok) throw new Error(crossed.reason);
     expect(crossed.name).toMatch(/^Fake miles .*, 50 miles$/);
 
@@ -455,5 +464,263 @@ describe("what the PAX sees", () => {
       ]),
     );
     expect(mine?.find((r) => r.points === 10)?.name).toMatch(/, target reached$/);
+  });
+});
+
+describe("a counter's target once PAX have logged", () => {
+  const price = (activityId: string, target: number, effectiveFrom = TOMORROW) =>
+    addRule(db, { activityId, points: 10, capCount: 1, capPeriod: "season", effectiveFrom, target, actor: ORGANIZER }, NOW);
+  const lowered = (to: string) => ({ ok: false, reason: `PAX have already logged this one, so the target can stay at ${to} or go up, not down.` });
+
+  it("may stay or go up, never down, and a voided amount counts as logged", async () => {
+    const id = await counter({ target: 100 });
+    // Before anyone logs, any target from any day.
+    must(await price(id, 80, TODAY));
+    must(await price(id, 100, TODAY));
+
+    const me = await newPax();
+    const r = must(await add(me, id, 5));
+    must(await undo(me, r.entry.id));
+    expect(await price(id, 99)).toEqual(lowered("100 miles"));
+    expect(await price(id, 50)).toEqual(lowered("100 miles"));
+    must(await price(id, 100));
+    must(await price(id, 150));
+    // The highest it has had, not only the newest.
+    expect(await price(id, 120, "2034-02-25")).toEqual(lowered("150 miles"));
+    const targets = (await db.select().from(activityRule).where(eq(activityRule.activityId, id)).orderBy(activityRule.version)).map((x) => x.target);
+    expect(targets).toEqual([100, 80, 100, 100, 150]);
+  });
+
+  it("says the same in the editor's own check, before anything is sent", () => {
+    expect(lowerTargetProblem(50, [100, null, 150], true, "miles")).toBe(lowered("150 miles").reason);
+    expect(lowerTargetProblem(150, [100, 150], true, "miles")).toBeNull();
+    expect(lowerTargetProblem(50, [100], false, "miles")).toBeNull();
+    expect(lowerTargetProblem(null, [100], true, "miles")).toBeNull();
+  });
+
+  it("is refused through the editor's action too", async () => {
+    const id = await counter({ target: 100 });
+    must(await add(await newPax(), id, 5));
+    const send = (target: string) =>
+      addRuleAction(null, form({ activityId: id, points: "10", capCount: "1", capPeriod: "season", effectiveFrom: TOMORROW, target, kind: "counter" }));
+    expect(await send("60")).toEqual(lowered("100 miles"));
+    expect(await send("120")).toEqual({ ok: true });
+  });
+
+  it("raised: an award already paid stays until the sum drops below the target it was paid at, and a new one needs the new target", async () => {
+    const id = await counter({ points: 10, target: 100 });
+    const me = await newPax();
+    must(await add(me, id, 100));
+    const extra = must(await add(me, id, 10));
+    must(await price(id, 150));
+
+    // The next day the target is 150. 110 is below it, but the award was paid at 100.
+    must(await undo(me, extra.entry.id, NEXT_DAY));
+    expect(await liveAwards(me, id)).toHaveLength(1);
+    expect(await total(me)).toBe(10);
+
+    // Below 100 it goes, and crossing again needs the 150 in force on the day.
+    const big = (await db.select().from(ledgerEntry).where(and(eq(ledgerEntry.paxId, me), eq(ledgerEntry.quantity, 100))))[0];
+    must(await undo(me, big.id, NEXT_DAY));
+    expect(await total(me)).toBe(0);
+    expect(await add(me, id, 100, { day: TOMORROW }, NEXT_DAY)).toMatchObject({ ok: true, awarded: false, soFar: 100, target: 150 });
+    expect(await add(me, id, 50, { day: TOMORROW }, NEXT_DAY)).toMatchObject({ ok: true, awarded: true, soFar: 150 });
+    expect(await total(me)).toBe(10);
+  });
+});
+
+describe("the editor's points form", () => {
+  it("refuses points sent for a type that is no longer the saved one", async () => {
+    const id = must(await createActivity(db, {
+      seasonId: SEASON, name: `Fake stale type ${randomUUID().slice(0, 8)}`, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ORGANIZER,
+    }, NOW)).id;
+    must(await setKind(db, { activityId: id, kind: "counter", unit: "miles", actor: ORGANIZER }));
+    // A page opened while it was one tap sends one-tap points.
+    const stale = form({ activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, kind: "claim" });
+    expect(await addRuleAction(null, stale)).toEqual({ ok: false, reason: TYPE_CHANGED });
+    expect(await db.$count(activityRule, eq(activityRule.activityId, id))).toBe(0);
+    const fresh = form({ activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, target: "100", kind: "counter" });
+    expect(await addRuleAction(null, fresh)).toEqual({ ok: true });
+  });
+});
+
+describe("a press sent again", () => {
+  it("reports the award the crossing amount wrote", async () => {
+    const me = await newPax();
+    const id = await counter({ points: 10, target: 100 });
+    must(await add(me, id, 60));
+    const requestId = randomUUID();
+    expect(await add(me, id, 40, { requestId })).toMatchObject({ ok: true, awarded: true, repeated: false });
+    expect(await add(me, id, 40, { requestId })).toMatchObject({ ok: true, awarded: true, repeated: true, soFar: 100 });
+    // A later amount's retry did not write the award.
+    const later = randomUUID();
+    must(await add(me, id, 5, { requestId: later }));
+    expect(await add(me, id, 5, { requestId: later })).toMatchObject({ ok: true, awarded: false, repeated: true });
+  });
+
+  it("shows the points and Target reached on /log", async () => {
+    await signedIn();
+    const id = await counter({ points: 10, target: 100 });
+    const send = (amount: string, requestId: string) =>
+      logProgress(null, form({ activityId: id, amount, day: TODAY, requestId, viewDay: TODAY }));
+    const requestId = randomUUID();
+    const first = await send("100", requestId);
+    expect(await send("100", requestId)).toEqual({ ...first, repeated: true });
+    expect(first).toMatchObject({ points: 10, progress: { text: "100 of 100 miles. Target reached." } });
+  });
+});
+
+describe("the amount box", () => {
+  it.each([
+    [".5", 0.5],
+    ["5.", 5],
+    [" 2.50 ", 2.5],
+    ["000.25", 0.25],
+  ])("takes %j as %d on /log", async (amount, n) => {
+    const me = await signedIn();
+    const id = await counter();
+    must(await logProgress(null, form({ activityId: id, amount, day: TODAY, requestId: randomUUID(), viewDay: TODAY })));
+    const [row] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    expect(row.quantity).toBe(n);
+  });
+
+  it("reads the box the same in the browser", () => {
+    expect([".5", "5.", "12.25", "100000"].map(amountOf)).toEqual([0.5, 5, 12.25, 100000]);
+    expect([".", "", "0", ".0", "0.", "1.234", "1,5", "1e2", "-1", "1234567", ". 5"].map(amountOf)).toEqual(Array(11).fill(null));
+  });
+});
+
+describe("the words", () => {
+  it("agree with the number before the unit", () => {
+    expect(amountWithUnit(1, "miles")).toBe("1 mile");
+    expect(amountWithUnit(2, "miles")).toBe("2 miles");
+    expect(amountWithUnit(1.5, "miles")).toBe("1.5 miles");
+    expect(amountWithUnit(1, "inches")).toBe("1 inch");
+    expect(amountWithUnit(1, "boxes")).toBe("1 box");
+    expect(amountWithUnit(1, "burpees")).toBe("1 burpee");
+    expect(amountWithUnit(1, "lunges")).toBe("1 lunge");
+    // As typed when it does not end in a plain s.
+    expect(amountWithUnit(1, "burpee box jump-over")).toBe("1 burpee box jump-over");
+    expect(amountWithUnit(1, "press")).toBe("1 press");
+    expect(amountWithUnit(100000, "miles")).toBe("100,000 miles");
+    expect(lowerFirst(countText({ kind: "counter", unit: "miles", target: 1, capCount: 1, capPeriod: "season", perAo: false, seasonCap: null })))
+      .toBe("once you reach 1 mile");
+    expect(lowerFirst(countText({ kind: "claim", unit: null, target: null, capCount: 1, capPeriod: "season", perAo: false, seasonCap: null })))
+      .toBe("once this season");
+  });
+
+  it("say 1 mile in the notice and the refusal", async () => {
+    await signedIn();
+    const id = await counter({ target: 1 });
+    expect(await logProgress(null, form({ activityId: id, amount: "1", day: TODAY, requestId: randomUUID(), viewDay: TODAY })))
+      .toMatchObject({ ok: true, name: expect.stringMatching(/, 1 mile$/) as string, progress: { text: "1 of 1 mile. Target reached." } });
+    expect(await add(await newPax(), id, 2)).toEqual({ ok: false, reason: "Enter at most 1 mile at a time." });
+  });
+
+  it("keep Target reached in the notice for an amount added past the target, as on the line", async () => {
+    await signedIn();
+    const id = await counter({ points: 10, target: 100 });
+    const send = (amount: string) =>
+      logProgress(null, form({ activityId: id, amount, day: TODAY, requestId: randomUUID(), viewDay: TODAY }));
+    must(await send("60"));
+    must(await send("50"));
+    expect(await send("37.5")).toMatchObject({ ok: true, points: 0, progress: { text: "147.5 of 100 miles. Target reached.", reached: true } });
+  });
+
+  it("say an organizer removed the award, on the line and in the notice", async () => {
+    const me = await signedIn();
+    const id = await counter({ points: 10, target: 100 });
+    const crossed = must(await add(me, id, 100));
+    must(await voidEntry(db, { entryId: crossed.award!.id, actor: ORGANIZER, source: "organizer", requestId: randomUUID(), note: "Fake reason", then: settleProgress }, NOW));
+
+    const view = await loadLogView(db, me, NOW);
+    if (view.state !== "open") throw new Error("expected open");
+    expect(view.lines.find((l) => l.id === id)).toMatchObject({ soFar: 100, awardRemoved: true });
+    expect(await logProgress(null, form({ activityId: id, amount: "5", day: TODAY, requestId: randomUUID(), viewDay: TODAY })))
+      .toMatchObject({ ok: true, points: 0, progress: { text: `105 of 100 miles. Target reached. ${AWARD_REMOVED}`, removed: true } });
+
+    // Another PAX on the same counter still has theirs.
+    const other = await newPax();
+    must(await add(other, id, 100));
+    const theirs = await loadLogView(db, other, NOW);
+    if (theirs.state !== "open") throw new Error("expected open");
+    expect(theirs.lines.find((l) => l.id === id)).toMatchObject({ awardRemoved: false });
+  });
+});
+
+describe("the order of history", () => {
+  it("puts each award right above the amount that earned it, on /me and the organizer page, every time", async () => {
+    // Ids are random, so one PAX could pass by luck. Eight cannot, but 1 in 256.
+    for (let i = 0; i < 8; i++) {
+      const me = await newPax();
+      const id = await counter({ points: 10, target: 100 });
+      must(await add(me, id, 60));
+      must(await add(me, id, 50));
+      must(await add(me, id, 37.5));
+      const mine = (await loadHistory(db, me, NOW))!.rows.filter((r) => r.name.startsWith("Fake miles"));
+      expect(mine.map((r) => r.amount ?? r.name.replace(/^.*, /, ""))).toEqual(["37.5 miles", "target reached", "50 miles", "60 miles"]);
+      const theirs = await loadPaxHistory(db, me, SEASON);
+      expect(theirs.map((r) => r.label.replace(/^.*, /, ""))).toEqual(["37.5 miles", "target reached", "50 miles", "60 miles"]);
+    }
+  });
+
+  it("puts the system's undo of the award right above the undo that caused it", async () => {
+    for (let i = 0; i < 8; i++) {
+      const me = await newPax();
+      const id = await counter({ points: 10, target: 100 });
+      const crossing = must(await add(me, id, 100));
+      must(await undo(me, crossing.entry.id));
+      const rows = await loadPaxHistory(db, me, SEASON);
+      expect(rows.map((r) => [r.kind, r.who])).toEqual([
+        ["void", "the system"],
+        ["void", "the PAX"],
+        ["credit", "the system"],
+        ["progress", "the PAX"],
+      ]);
+    }
+  });
+});
+
+describe("an organizer", () => {
+  it("voids an amount through the PAX page, and the award below the target goes with it", async () => {
+    const me = await newPax();
+    const id = await counter({ points: 10, target: 100 });
+    must(await add(me, id, 60));
+    const crossing = must(await add(me, id, 50));
+    expect(await total(me)).toBe(10);
+    expect(await organizer.voidAction(null, form({ entryId: crossing.entry.id, reason: "Fake miscount", requestId: randomUUID() })))
+      .toEqual({ ok: true });
+    expect(await liveAwards(me, id)).toHaveLength(0);
+    expect(await total(me)).toBe(0);
+  });
+
+  it("logs an amount for a PAX on any day of the season, with the same checks and the award", async () => {
+    const me = await newPax();
+    const id = await counter({ points: 10, target: 100 });
+    const send = (fields: Record<string, string>) =>
+      organizer.logForPaxAction(null, form({ paxId: me, activityId: id, aoId: "", day: "2034-01-05", note: "", requestId: randomUUID(), ...fields }));
+
+    expect(await send({ amount: "" })).toEqual({ ok: false, reason: "Log an amount for this one." });
+    expect(await send({ amount: "0" })).toEqual({ ok: false, reason: "Enter an amount above 0, like 3 or 2.5." });
+    expect(await send({ amount: "101" })).toEqual({ ok: false, reason: "Enter at most 100 miles at a time." });
+    expect(await send({ amount: "5", day: "2034-02-21" })).toEqual({ ok: false, reason: "Pick a date." });
+    expect(await rowsOf(me)).toBe(0);
+
+    // Older than a PAX may log, and it crosses the target.
+    expect(await send({ amount: "60" })).toEqual({ ok: true });
+    const requestId = randomUUID();
+    expect(await send({ amount: "40.5", requestId })).toEqual({ ok: true });
+    // The same press again writes nothing more.
+    expect(await send({ amount: "40.5", requestId })).toEqual({ ok: true });
+    expect(await rowsOf(me)).toBe(3);
+    expect(await total(me)).toBe(10);
+    const rows = await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    expect(rows.filter((r) => r.kind === "progress").map((r) => [r.quantity, r.source, r.actor, r.activityDate])).toEqual(
+      expect.arrayContaining([
+        [60, "organizer", ORGANIZER, "2034-01-05"],
+        [40.5, "organizer", ORGANIZER, "2034-01-05"],
+      ]),
+    );
+    expect(rows.find((r) => r.kind === "credit")).toMatchObject({ source: "evaluator", points: 10, activityDate: "2034-01-05" });
   });
 });

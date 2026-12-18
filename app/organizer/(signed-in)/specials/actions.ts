@@ -54,7 +54,8 @@ const capCount = z
   .refine((n) => n >= 1 && n <= CAP_COUNT_MAX, CAP_COUNT_MESSAGE);
 const capPeriod = z.enum(["day", "week", "month", "season"], "Pick how often it counts.");
 // One tap, or adds up to a target. Left out, one tap.
-const kind = z.enum(["claim", "counter"], "Pick how PAX log it.").default("claim");
+const kinds = z.enum(["claim", "counter"], "Pick how PAX log it.");
+const kind = kinds.default("claim");
 const unit = z
   .string(UNIT_MESSAGE)
   .trim()
@@ -133,8 +134,9 @@ export async function updateDetailsAction(_: unknown, form: FormData): Promise<D
 
 export async function addRuleAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
-    // The target is sent by a counter's form only.
-    .object({ activityId, points, capCount, capPeriod, effectiveFrom: day, target: target.optional() })
+    // The target is sent by a counter's form only. The kind is the type the
+    // editor showed, so a page left open across a type change is refused.
+    .object({ activityId, points, capCount, capPeriod, effectiveFrom: day, target: target.optional(), kind: kinds.optional() })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
 

@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { countText, lineHint, progressText, type LogLine } from "@/app/lib/log-lines";
+import { counterNote, countText, lineHint, type LogLine } from "@/app/lib/log-lines";
 
 // One line of the log page, without what it does when pressed. The organizer's
 // "PAX will see" preview draws the same parts, so the two cannot drift apart.
@@ -57,15 +57,9 @@ export function OpenFormButton({ children = "Log", ...props }: Omit<ComponentPro
   );
 }
 
-/** "37 of 100 miles" under a counter, and "Target reached" once it is. */
-export function CounterStatus({ line }: { line: Pick<LogLine, "soFar" | "target" | "unit"> }) {
-  const reached = line.target !== null && line.soFar >= line.target;
-  return (
-    <p className="mt-2 text-sm font-semibold text-slate-900">
-      {progressText(line)}
-      {reached ? ". Target reached." : ""}
-    </p>
-  );
+/** "37 of 100 miles." under a counter, and "Target reached." once it is. */
+export function CounterStatus({ line }: { line: Pick<LogLine, "soFar" | "target" | "unit" | "awardRemoved"> }) {
+  return <p className="mt-2 text-sm font-semibold text-slate-900">{counterNote(line)}</p>;
 }
 
 /**

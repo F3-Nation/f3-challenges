@@ -4,10 +4,10 @@ import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
 import { NEW_DAY } from "@/app/lib/dates";
 import { credit, totals, voidEntry } from "@/app/lib/ledger";
-import { amountText, progressText } from "@/app/lib/log-lines";
+import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
-import { addProgress, settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
 import { getDb } from "@/db/client";
 import { activity } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -24,18 +24,9 @@ const LogInput = z.object({
   requestId: id("Reload the page and try again."),
   viewDay,
 });
-// The box is read as text: z.coerce.number() turns an empty box into 0. Up to
-// two decimals, for 2.5 miles. The most at a time is the target, checked later.
-const AMOUNT = "Enter an amount above 0, like 3 or 2.5.";
-const amount = z
-  .string(AMOUNT)
-  .trim()
-  .regex(/^\d{1,6}(\.\d{1,2})?$/, AMOUNT)
-  .transform(Number)
-  .refine((n) => n > 0, AMOUNT);
 const ProgressInput = z.object({
   activityId: id("Pick a challenge."),
-  amount,
+  amount: amountField,
   day: z.iso.date("Pick a date."),
   note: z.string().max(500, "Keep the note under 500 characters.").optional(),
   requestId: id("Reload the page and try again."),
@@ -56,8 +47,12 @@ export type LogResult =
       points: number;
       total: number;
       repeated: boolean;
-      /** For a counter: "72 of 100 miles", and whether this amount reached the target. */
-      progress?: { text: string; reached: boolean };
+      /**
+       * For a counter: the words under its line, such as "110 of 100 miles.
+       * Target reached.", whether the sum is at the target, and whether an
+       * organizer removed the award.
+       */
+      progress?: { text: string; reached: boolean; removed: boolean };
     }
   | { ok: false; reason: string };
 export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
@@ -140,14 +135,15 @@ export async function logProgress(_: unknown, form: FormData): Promise<LogResult
   return {
     ok: true,
     entryId: result.entry.id,
-    name: `${named?.name ?? "Entry"}, ${amountText(result.entry.quantity)} ${result.unit}`,
+    name: `${named?.name ?? "Entry"}, ${amountWithUnit(result.entry.quantity, result.unit)}`,
     day: result.entry.activityDate,
     points: result.awarded ? (result.award?.points ?? 0) : 0,
     total: await totalFor(pax.id, result.entry.seasonId),
     repeated: result.repeated,
     progress: {
-      text: progressText({ soFar: result.soFar, target: result.target, unit: result.unit }),
-      reached: result.awarded,
+      text: counterNote({ soFar: result.soFar, target: result.target, unit: result.unit, awardRemoved: result.removed }),
+      reached: result.soFar >= result.target,
+      removed: result.removed,
     },
   };
 }

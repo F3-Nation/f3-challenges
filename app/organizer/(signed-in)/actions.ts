@@ -7,7 +7,7 @@ import { ADJUST_MAX, adjust } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { newId } from "@/app/lib/ids";
 import { credit, voidEntry } from "@/app/lib/ledger";
-import { settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
 import { reissueLink } from "@/app/lib/pax-session";
 import { NAME_MAX, ROSTER_MAX, importRoster } from "@/app/lib/roster";
 import { getDb } from "@/db/client";
@@ -121,13 +121,21 @@ export async function logForPaxAction(_: unknown, form: FormData): Promise<Done>
       aoId: z.preprocess((v) => (v === "" ? undefined : v), id("Pick an AO.").optional()),
       day,
       note: z.string().max(500, "Keep the note under 500 characters.").optional(),
+      // For a line that adds up to a target. The form sends "" for the rest.
+      amount: z.preprocess((v) => (v === "" ? undefined : v), amountField.optional()),
       requestId,
     })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
 
   const { actor } = await requireOrganizer();
-  const result = await credit(getDb(), { ...input.data, source: "organizer", actor });
+  const { amount, aoId, ...entry } = input.data;
+  // An amount goes to a counter, through the same checks and award as /log.
+  // A counter with no amount is refused by credit with "Log an amount for this one."
+  const result =
+    amount === undefined
+      ? await credit(getDb(), { ...entry, aoId, source: "organizer", actor })
+      : await addProgress(getDb(), { ...entry, amount, source: "organizer", actor });
   if (!result.ok) return result;
   revalidatePath("/organizer", "layout");
   return { ok: true };

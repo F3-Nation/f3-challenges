@@ -1,6 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
@@ -27,7 +36,7 @@ type Notice =
       day: string;
       points: number;
       total: number;
-      progress?: { text: string; reached: boolean };
+      progress?: { text: string };
     }
   | { kind: "undone"; total: number }
   | { kind: "newDay" }
@@ -117,11 +126,12 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
-  async function submit(form: FormData) {
+  /** True when it saved. */
+  async function submit(form: FormData): Promise<boolean> {
     // The clock may have passed midnight since the last check.
     if (view.turned()) {
       setNotice({ kind: "newDay" });
-      return;
+      return false;
     }
     form.set("viewDay", view.viewDay);
     const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => {
@@ -138,6 +148,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
         attempt.current = null;
         setOpenId(null);
         setNotice({ kind: "logged", ...result });
+        return true;
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
         view.newDay();
@@ -148,14 +159,24 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     } catch {
       setNotice({ kind: "error", reason: NOT_SAVED, viewDay: view.viewDay });
     }
+    return false;
   }
   // Every form shares this action, so isPending marks all the buttons busy from
   // the tap until the answer. A flag set inside the action would not show until
   // the action ends.
-  const [, act, saving] = useActionState(async (_: null, form: FormData) => {
-    await submit(form);
+  const [, act, saving] = useActionState(async (_: null, sent: { form: FormData; el: HTMLFormElement }) => {
+    // Emptied only after a save. A refused amount or note stays, to fix and send again.
+    if (await submit(sent.form)) sent.el.reset();
     return null;
   }, null);
+  // Sent from onSubmit, not a form action: React empties a form after every
+  // action run, which would clear a refused amount.
+  const send = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const form = new FormData(el);
+    startTransition(() => act({ form, el }));
+  };
   const busy = saving || view.locked;
 
   const aoName = aos.find((a) => a.id === aoId)?.name;
@@ -183,7 +204,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
               </p>
               {notice.progress && (
                 <p>
-                  {notice.progress.text}.{notice.progress.reached ? " Target reached." : ""}
+                  {notice.progress.text}
                 </p>
               )}
               <div className="mt-2">
@@ -226,7 +247,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       </div>
 
       {post && (
-        <form action={act} autoComplete="off" className="mt-4">
+        <form onSubmit={send} autoComplete="off" className="mt-4">
           <input type="hidden" name="activityId" value={post.id} />
           <input type="hidden" name="aoId" value={aoId} />
           <input type="hidden" name="day" value={day} />
@@ -260,7 +281,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
             saving={saving}
             open={openId === line.id}
             onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-            submit={act}
+            submit={send}
           />
         ))}
       </ul>
@@ -293,7 +314,7 @@ function LineRow({
   saving: boolean;
   open: boolean;
   onToggle: () => void;
-  submit: (form: FormData) => void;
+  submit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   const choices = aosFor(line, aos);
   const needsForm = opensForm(line);
@@ -313,7 +334,7 @@ function LineRow({
         </LineHead>
         <CounterStatus line={line} />
         {!status && (
-          <form action={submit} autoComplete="off" className="space-y-3">
+          <form onSubmit={submit} autoComplete="off" className="space-y-3">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
             {line.noteRequired && (
@@ -355,7 +376,7 @@ function LineRow({
             {open ? "Close" : "Log"}
           </OpenFormButton>
         ) : (
-          <form action={submit} autoComplete="off" className="shrink-0">
+          <form onSubmit={submit} autoComplete="off" className="shrink-0">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
             <LogButton disabled={busy} />
@@ -363,7 +384,7 @@ function LineRow({
         )}
       </LineHead>
       {open && !award && !status && needsForm && (
-        <form action={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+        <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
           <input type="hidden" name="activityId" value={line.id} />
           <input type="hidden" name="day" value={day} />
           {line.aoKind && (

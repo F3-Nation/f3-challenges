@@ -1,10 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
 import { claimKey } from "./claim-key";
 import { newId } from "./ids";
 import { entryProblem, lockPax, notVoided, ruleOn, type AfterVoid, type LedgerRow, type Source } from "./ledger";
-import { amountText } from "./log-lines";
+import { AMOUNT_MESSAGE, amountOf, amountWithUnit } from "./log-lines";
 
 // A counter adds up amounts, such as miles, to a target. Each amount is a
 // `progress` row with 0 points. The points come from one `credit` written by
@@ -12,6 +13,16 @@ import { amountText } from "./log-lines";
 // takes the sum back below the target voids that credit in the same transaction.
 
 export const EVALUATOR = "system:progress";
+
+/**
+ * The amount box, read as text: z.coerce.number() turns an empty box into 0.
+ * The most at a time is the target, checked in addProgress.
+ */
+export const amountField = z.string(AMOUNT_MESSAGE).transform((text, ctx) => {
+  const n = amountOf(text);
+  if (n === null) ctx.addIssue({ code: "custom", message: AMOUNT_MESSAGE });
+  return n ?? 0;
+});
 
 export type ProgressInput = {
   paxId: string;
@@ -30,8 +41,10 @@ export type ProgressResult =
       entry: LedgerRow;
       /** The live award after this amount, new or earlier, or null. */
       award: LedgerRow | null;
-      /** True when this amount wrote the award. */
+      /** True when this amount wrote the award, also when the same press is sent again. */
       awarded: boolean;
+      /** An organizer took the award away, so it does not pay again. */
+      removed: boolean;
       soFar: number;
       target: number;
       unit: string;
@@ -76,6 +89,18 @@ async function liveAward(tx: Tx, paxId: string, activityId: string) {
 }
 
 /**
+ * An organizer's void of a counter award: a void that carries the award's
+ * claim key, which the trigger copies. Amounts have none.
+ */
+export const awardTakenBy = (paxId: string) =>
+  and(
+    eq(ledgerEntry.paxId, paxId),
+    eq(ledgerEntry.kind, "void"),
+    eq(ledgerEntry.source, "organizer"),
+    sql`${ledgerEntry.claimKey} is not null`,
+  );
+
+/**
  * Whether an organizer took this counter's award away from this PAX. The
  * evaluator never pays it back on its own after that.
  */
@@ -83,15 +108,7 @@ async function takenByOrganizer(tx: Tx, paxId: string, activityId: string): Prom
   const [row] = await tx
     .select({ id: ledgerEntry.id })
     .from(ledgerEntry)
-    .where(
-      and(
-        eq(ledgerEntry.paxId, paxId),
-        eq(ledgerEntry.activityId, activityId),
-        eq(ledgerEntry.kind, "void"),
-        eq(ledgerEntry.source, "organizer"),
-        sql`${ledgerEntry.claimKey} is not null`,
-      ),
-    )
+    .where(and(awardTakenBy(paxId), eq(ledgerEntry.activityId, activityId)))
     .limit(1);
   return !!row;
 }
@@ -117,7 +134,9 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
         ok: true,
         entry: earlier,
         award: award?.e ?? null,
-        awarded: false,
+        // The award this amount wrote, if it is still live.
+        awarded: award?.e.requestId === `award:${earlier.id}`,
+        removed: !award && (await takenByOrganizer(tx, input.paxId, found.a.id)),
         soFar: await amountSoFar(tx, input.paxId, found.a.id),
         target: rule?.target ?? 0,
         unit: found.a.unit ?? "",
@@ -127,7 +146,8 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
 
     if (!found || found.a.status !== "published") return no("Not open yet.");
     const { a, s } = found;
-    if (a.kind !== "counter" || !a.unit) return no("Tap Log for this one.");
+    if (a.kind !== "counter" || !a.unit)
+      return no(input.source === "pax" ? "Tap Log for this one." : "This one takes no amount. Leave the amount empty.");
     if (!Number.isFinite(input.amount) || input.amount <= 0) return no("Enter an amount above 0.");
     const bad = entryProblem(a, s, input, now);
     if (bad) return no(bad);
@@ -135,7 +155,7 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
     const rule = await ruleOn(tx, a.id, input.day);
     if (!rule || rule.target === null) return no("This one has no points yet.");
     if (input.amount > rule.target)
-      return no(`Enter at most ${amountText(rule.target)} ${a.unit} at a time.`);
+      return no(`Enter at most ${amountWithUnit(rule.target, a.unit)} at a time.`);
 
     const [entry] = await tx
       .insert(ledgerEntry)
@@ -161,8 +181,11 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
     let award = earlierAward?.e ?? null;
     let awarded = false;
     // Paid once: never while an award is live, and never again after an
-    // organizer took it away. The unique claim index backs this up.
-    if (soFar >= rule.target && !award && !(await takenByOrganizer(tx, input.paxId, a.id))) {
+    // organizer took it away. The unique claim index backs this up. The target
+    // is the one in force on the amount's day; organizers can raise a target
+    // once PAX have logged, never lower it, so no one is left past it unpaid.
+    const removed = !award && (await takenByOrganizer(tx, input.paxId, a.id));
+    if (soFar >= rule.target && !award && !removed) {
       [award] = await tx
         .insert(ledgerEntry)
         .values({
@@ -182,13 +205,15 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
         .returning();
       awarded = true;
     }
-    return { ok: true, entry, award, awarded, soFar, target: rule.target, unit: a.unit, repeated: false };
+    return { ok: true, entry, award, awarded, removed, soFar, target: rule.target, unit: a.unit, repeated: false };
   });
 }
 
 /**
  * Pass to `voidEntry` as `then`. When the voided row was an amount and the sum
- * is now below the target the award was paid at, voids the award too.
+ * is now below the target the award was paid at, voids the award too. That
+ * target, not a later one: a target only goes up once PAX have logged, so a
+ * raise never takes back an award already earned.
  */
 export const settleProgress: AfterVoid = async (tx, voided) => {
   if (voided.kind !== "progress" || !voided.activityId) return;

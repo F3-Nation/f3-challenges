@@ -236,6 +236,8 @@ describe("every organizer action", () => {
       ["a bad date to log", "logForPaxAction", { day: "2031-13-01" }, "Pick a date."],
       ["a bad challenge id", "logForPaxAction", { activityId: "x'; --" }, "Pick a challenge."],
       ["a bad AO id", "logForPaxAction", { aoId: "x'; --" }, "Pick an AO."],
+      ["a bad amount to log", "logForPaxAction", { amount: "2,5" }, "Enter an amount above 0, like 3 or 2.5."],
+      ["an amount for a one-tap line", "logForPaxAction", { amount: "5" }, "This one takes no amount. Leave the amount empty."],
       ["an empty name", "renameAction", { name: "   " }, "Enter a name."],
       ["a name that is too long", "renameAction", { name: "x".repeat(61) }, "Keep the name to 60 characters or fewer."],
       ["a status that does not exist", "setStatusAction", { status: "banned" }, "Pick a status."],
