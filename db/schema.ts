@@ -210,6 +210,10 @@ export const ledgerEntry = pgTable(
     attempt: integer().notNull().default(0), // set by trigger: voids so far on this key
     voidsId: text().references((): AnyPgColumn => ledgerEntry.id),
     eventInstanceId: integer(), // F3 Nation workout, sync rows only
+    // A Gauntlet or Modified Gauntlet the evaluator paid: the Gauntlet AOs it
+    // was judged against. Its takeback checks these only, so a later list
+    // change never takes it back.
+    gauntletAos: text().array(),
     note: text(),
     actor: text().notNull(), // "pax:<id>", "org:<user id>" or "system:<job>"
     requestId: text().notNull().unique(), // one per tap, makes a double tap harmless
@@ -241,6 +245,26 @@ export const ledgerEntry = pgTable(
       "ledger_void_ck",
       sql`(${t.kind} = 'void') = (${t.voidsId} is not null)`,
     ),
+  ],
+);
+
+// Each season month's Gauntlet list, written once the list locks at the end
+// of the month's 1st (Central), or of the season's first day when that is
+// later. AO ids only. A trigger refuses any change, so a later edit to the AO
+// page never changes a past month.
+export const gauntletMonth = pgTable(
+  "gauntlet_month",
+  {
+    seasonId: text()
+      .notNull()
+      .references(() => season.id),
+    month: text().notNull(), // "2027-01"
+    aoIds: text().array().notNull(),
+    lockedAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.seasonId, t.month] }),
+    check("gauntlet_month_month_ck", sql`${t.month} ~ '^[0-9]{4}-[0-9]{2}$'`),
   ],
 );
 

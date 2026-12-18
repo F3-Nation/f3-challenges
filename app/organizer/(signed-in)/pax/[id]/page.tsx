@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ADJUST_MAX } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
-import { gauntletWaiting } from "@/app/lib/awards";
+import { gauntletWaiting, insteadText, monthName, voidPreview } from "@/app/lib/awards";
 import { localToday } from "@/app/lib/dates";
 import { totals } from "@/app/lib/ledger";
 import { shortDay } from "@/app/lib/log-lines";
@@ -37,6 +37,14 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         gauntletWaiting(db, id, s.id),
       ])
     : [[], [], [], [], null];
+  // For each 6 Pack or Gauntlet the evaluator paid: what would pay in its place
+  // if an organizer voided it. One at a time, each in a rolled-back transaction.
+  const instead = new Map<string, string>();
+  for (const r of history)
+    if (r.canVoid && r.kind === "credit" && r.source === "evaluator") {
+      const text = insteadText(await voidPreview(db, r.id), "will");
+      if (text) instead.set(r.id, text);
+    }
   // Today, but never past the season's last day: after it ends, organizers
   // still correct it during the backfill week. Never before its first day.
   const today = s ? [localToday(s.timezone), s.endsOn].sort()[0] : "";
@@ -197,7 +205,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
                 By {r.who}
                 {r.voidedBy ? ". Voided." : ""}
               </p>
-              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} />}
+              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} instead={instead.get(r.id)} />}
             </li>
           ))}
         </ul>
@@ -205,7 +213,3 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
     </main>
   );
 }
-
-/** "2027-02" as "February". */
-const monthName = (month: string) =>
-  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));

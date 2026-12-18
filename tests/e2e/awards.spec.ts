@@ -9,6 +9,27 @@ test.use({ database: AWARDS });
 const PAX = "fake-pax-1";
 const AOS = Array.from({ length: 11 }, (_, i) => (i < 3 ? `fake-ao-${i + 1}` : `e2e-award-ao-${i + 1}`));
 
+/** Voids every live credit of the fake PAX, so each test starts from nothing. */
+const clearPax = () =>
+  run(
+    AWARDS,
+    `insert into ledger_entry (id, season_id, pax_id, kind, source, activity_date, points, voids_id, actor, request_id)
+     select 'e2e-void-' || e.id, e.season_id, e.pax_id, 'void', 'organizer', e.activity_date, 0, e.id, 'org:e2e', 'e2e-void-' || e.id
+     from ledger_entry e
+     where e.pax_id = $1 and e.kind = 'credit' and not exists (select 1 from ledger_entry v where v.voids_id = e.id)`,
+    [PAX],
+  );
+
+/** An award given by hand, written straight into the ledger. */
+const award = (slug: string, day: string) =>
+  run(
+    AWARDS,
+    `insert into ledger_entry (id, season_id, pax_id, activity_id, rule_id, kind, source, activity_date, points, claim_key, actor, request_id)
+     select $1, s.id, $2, s.id || '-' || $3, r.id, 'credit', 'organizer', $4::date, r.points, $1, 'org:e2e', $1
+     from season s join activity_rule r on r.activity_id = s.id || '-' || $3`,
+    [`e2e-award-${crypto.randomUUID()}`, PAX, slug, day],
+  );
+
 /** A post written straight into the ledger, as an organizer's log would, on any day of the season. */
 const post = (day: string, aoId: string) =>
   run(
@@ -25,14 +46,7 @@ test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page
   await setZone(AWARDS, BEHIND);
   const today = localToday(BEHIND);
 
-  await run(
-    AWARDS,
-    `insert into ledger_entry (id, season_id, pax_id, kind, source, activity_date, points, voids_id, actor, request_id)
-     select 'e2e-void-' || e.id, e.season_id, e.pax_id, 'void', 'organizer', e.activity_date, 0, e.id, 'org:e2e', 'e2e-void-' || e.id
-     from ledger_entry e
-     where e.pax_id = $1 and e.kind = 'credit' and not exists (select 1 from ledger_entry v where v.voids_id = e.id)`,
-    [PAX],
-  );
+  await clearPax();
   for (const [i, id] of AOS.entries())
     await run(AWARDS, "insert into ao (id, name) values ($1, $2) on conflict do nothing", [id, `Fake Award AO ${i + 1}`]);
   await run(AWARDS, "update ao set in_gauntlet = (id = any($1))", [AOS]);
@@ -50,6 +64,27 @@ test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page
   await signIn(page, process.env.E2E_TOKEN_AWARDS);
   await page.goto("/me");
   const box = page.getByRole("region", { name: "Awards on the way" });
-  await expect(box).toContainText("6 Pack: 4 of 6 days this week, Monday to Saturday");
+  // On a Sunday the line says how the week that just ended went.
+  await expect(box).toContainText(
+    week.includes(today)
+      ? "6 Pack: 4 of 6 days this week, Monday to Saturday"
+      : "6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.",
+  );
   await expect(box).toContainText("Gauntlet: 7 of 11 AOs this month");
+});
+
+test("/me says when the season's 6 Packs and its Gauntlet are used up", async ({ page }) => {
+  await clearOfTurn();
+  await setZone(AWARDS, BEHIND);
+  const today = localToday(BEHIND);
+  await clearPax();
+  await award("six-pack", today);
+  await award("six-pack", today);
+  await award("gauntlet", today);
+
+  await signIn(page, process.env.E2E_TOKEN_AWARDS);
+  await page.goto("/me");
+  const box = page.getByRole("region", { name: "Awards on the way" });
+  await expect(box).toContainText("6 Pack: both earned this season.");
+  await expect(box).toContainText("Gauntlet: earned this season.");
 });

@@ -73,25 +73,21 @@ export default async function Me() {
 }
 
 /** The 6 Pack and the Gauntlet, worked out from posts, as they stand today. */
-function OnTheWay({ progress: { week, month } }: { progress: AwardProgress }) {
-  if (week === null && month === null) return null;
+function OnTheWay({ progress: { sixPack, gauntlet } }: { progress: AwardProgress }) {
+  const lines = [sixPack, gauntlet].filter((l): l is string => l !== null);
+  if (!lines.length) return null;
   return (
     <section aria-label="Awards on the way" className="mb-6 rounded-2xl border border-slate-300 bg-white p-4">
       <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Awards on the way</h2>
       <ul className="mt-2 space-y-1">
-        {week !== null && (
-          <li>
-            6 Pack: <span className="font-semibold">{week} of 6 days this week</span>, Monday to Saturday
-          </li>
-        )}
-        {month &&
-          (month.of > 0 ? (
-            <li>
-              Gauntlet: <span className="font-semibold">{month.aos} of {month.of} AOs this month</span>
+        {lines.map((line) => {
+          const [label, ...rest] = line.split(": ");
+          return (
+            <li key={label}>
+              <span className="font-semibold">{label}:</span> {rest.join(": ")}
             </li>
-          ) : (
-            <li>Gauntlet: organizers have not picked its AOs yet.</li>
-          ))}
+          );
+        })}
       </ul>
     </section>
   );

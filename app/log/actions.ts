@@ -8,10 +8,10 @@ import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { addProgress, amountField } from "@/app/lib/progress";
-import { evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
+import { type AwardChanges, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
 import { activity } from "@/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 // Not exported: a "use server" file may export only async functions.
 const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message);
@@ -54,11 +54,15 @@ export type LogResult =
        * organizer removed the award.
        */
       progress?: { text: string; reached: boolean; removed: boolean };
-      /** Awards this log earned, such as "6 Pack, all 6 days in a week, +5." */
+      /**
+       * Awards this log paid or took back, such as "Award: Gauntlet, +10,
+       * replaces the Modified Gauntlet (-5). Net +6."
+       */
       awards?: string;
     }
   | { ok: false; reason: string };
-export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
+/** `awards`: what the undo took back with it, such as "6 Pack for the week of 1.4 taken back (-5). Net -6." */
+export type UndoResult = { ok: true; total: number; awards?: string } | { ok: false; reason: string };
 
 const SIGN_IN = "Open your personal link first.";
 
@@ -112,18 +116,8 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     points: result.entry.points,
     total: await totalFor(pax.id, result.entry.seasonId),
     repeated: result.repeated,
-    awards: await awardsText(changes?.paid ?? []),
+    awards: changes ? awardsNotice(changes, result.repeated ? 0 : result.entry.points) : undefined,
   };
-}
-
-/** "Award: 6 Pack, all 6 days in a week, +5.", or undefined when none was paid. */
-async function awardsText(paid: { activityId: string | null; points: number }[]): Promise<string | undefined> {
-  const ids = paid.flatMap((p) => (p.activityId ? [p.activityId] : []));
-  if (!ids.length) return undefined;
-  const names = new Map(
-    (await getDb().select({ id: activity.id, name: activity.name }).from(activity).where(inArray(activity.id, ids))).map((a) => [a.id, a.name]),
-  );
-  return paid.map((p) => `Award: ${names.get(p.activityId ?? "") ?? "Award"}, +${p.points}.`).join(" ");
 }
 
 /** An amount for a counter. Reaching the target pays its points once. */
@@ -172,6 +166,7 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
   const pax = await currentPax();
   if (!pax) return { ok: false, reason: SIGN_IN };
   if (await isNewDay(input.data.viewDay)) return { ok: false, reason: NEW_DAY };
+  let changes: AwardChanges | null = null;
   const result = await voidEntry(getDb(), {
     entryId: input.data.entryId,
     requestId: input.data.requestId,
@@ -180,14 +175,18 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
     onlyOwn: { paxId: pax.id },
     // Undoing an amount that drops below the target, or a post a 6 Pack or
     // Gauntlet used, takes that award back with it.
-    then: settleVoid,
+    then: async (tx, voided) => void (changes = await settleVoid(tx, voided)),
   });
   if (!result.ok) return result;
 
   revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
-  return { ok: true, total: await totalFor(pax.id, result.entry.seasonId) };
+  return {
+    ok: true,
+    total: await totalFor(pax.id, result.entry.seasonId),
+    awards: changes ? awardsNotice(changes, result.entry.points) : undefined,
+  };
 }
 
 /** Sends the page back drawn for today, and says which day that is. */

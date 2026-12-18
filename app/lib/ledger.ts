@@ -87,6 +87,8 @@ export type CreditInput = {
   actor: string;
   requestId: string;
   eventInstanceId?: number;
+  /** The evaluator's Gauntlet or Modified Gauntlet: the AOs it was judged against. */
+  gauntletAos?: string[];
 };
 
 export async function credit(
@@ -188,6 +190,7 @@ export async function creditIn(
       points: rule.points,
       claimKey: key,
       eventInstanceId: input.eventInstanceId ?? null,
+      gauntletAos: input.gauntletAos ?? null,
       note: input.note?.trim() || null,
       actor: input.actor,
       requestId: input.requestId,

@@ -1,10 +1,10 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { activity, ao, ledgerEntry } from "@/db/schema";
+import { activity, ao, gauntletMonth, ledgerEntry, season } from "@/db/schema";
 import { periodKey } from "./claim-key";
 import { addDays, CENTRAL, localToday, weekStart } from "./dates";
 import { newId } from "./ids";
-import { creditIn, lockPax, notVoided, ruleOn, type AfterVoid, type LedgerRow } from "./ledger";
+import { creditIn, lockPax, notVoided, ruleOn, type LedgerRow } from "./ledger";
 import { settleProgress } from "./progress";
 
 // The 6 Pack, the Gauntlet and the Modified Gauntlet, worked out from a PAX's
@@ -64,18 +64,52 @@ function completedOn(rows: Post[], aoIds: string[]): string | null {
 
 const inMonth = (rows: Post[], month: string) => rows.filter((r) => r.day.startsWith(month));
 
-/** Calendar months with a post at every Gauntlet AO, oldest first, with the day each was completed. */
-export function gauntletMonths(rows: Post[], aoIds: string[]): { month: string; day: string }[] {
-  const months = [...new Set(rows.map((r) => r.day.slice(0, 7)))].sort();
-  return months.flatMap((month) => {
+/** One season month's Gauntlet list: the AOs that month is judged against. */
+export type MonthList = { month: string; aoIds: string[] };
+
+/**
+ * Months with a post at every AO on that month's own locked list, oldest
+ * first, with the day each was completed and the list it used. A month with
+ * no list, or an empty one, is never complete.
+ */
+export function gauntletMonths(rows: Post[], lists: MonthList[]): { month: string; day: string; aoIds: string[] }[] {
+  return lists.flatMap(({ month, aoIds }) => {
     const day = completedOn(inMonth(rows, month), aoIds);
-    return day ? [{ month, day }] : [];
+    return day ? [{ month, day, aoIds }] : [];
   });
 }
 
-/** The day the season's posts first covered every Gauntlet AO, or null. Rows are one season's. */
+/**
+ * The day the season's posts first covered every AO on `aoIds`, or null. Rows
+ * are one season's. The evaluator passes the latest locked month's list.
+ */
 export function modifiedGauntlet(rows: Post[], aoIds: string[]): string | null {
   return completedOn(rows, aoIds);
+}
+
+/** "2027-01" to "2027-03" for a season from 1.1 to 3.31. */
+export function seasonMonths(s: { startsOn: string; endsOn: string }): string[] {
+  const months: string[] = [];
+  for (let m = s.startsOn.slice(0, 7); m <= s.endsOn.slice(0, 7); ) {
+    months.push(m);
+    const next = new Date(`${m}-01T00:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    m = next.toISOString().slice(0, 7);
+  }
+  return months;
+}
+
+/**
+ * The day a month's Gauntlet list is set on: its 1st, or the season's first
+ * day when the season opens later in that month. The list locks at the end of
+ * that day, Central time, so a list set before the season counts for the
+ * first month.
+ */
+export const listDay = (month: string, startsOn: string) => [`${month}-01`, startsOn].sort()[1];
+
+/** Season months whose list has locked by `today` (Central): their list day has ended. */
+export function lockedMonths(s: { startsOn: string; endsOn: string }, today: string): string[] {
+  return seasonMonths(s).filter((m) => listDay(m, s.startsOn) < today);
 }
 
 /** How many Gauntlet AOs have a post in the month that holds `today`. */
@@ -96,14 +130,21 @@ export function lostToUndo(needed: string[], live: Set<string>, undone: Set<stri
 const aoSet = (rows: Post[]) => new Set(rows.flatMap((r) => (r.aoId ? [r.aoId] : [])));
 
 type AwardLine = { id: string; published: boolean };
-type LiveAward = Pick<LedgerRow, "id" | "seasonId" | "paxId" | "activityId" | "source" | "activityDate">;
+type LiveAward = Pick<
+  LedgerRow,
+  "id" | "seasonId" | "paxId" | "activityId" | "source" | "activityDate" | "points" | "gauntletAos"
+> & { slug: string };
+
+type SeasonDates = { id: string; startsOn: string; endsOn: string };
 
 export type AwardState = {
   lines: Map<string, AwardLine>;
   posts: Post[];
   undone: Post[];
-  /** The AOs marked "Counts for the Gauntlet". */
-  list: string[];
+  /** Each locked month's Gauntlet list, oldest first. */
+  lists: MonthList[];
+  /** The list as it stands now, for a month that has not locked yet. */
+  current: string[];
   awards: LiveAward[];
   /** Claim periods, "pax|activity|-|period", where an organizer voided an award. */
   takenByOrganizer: Set<string>;
@@ -112,11 +153,52 @@ export type AwardState = {
 /** The claim key without its slot: what one award per period uses up. */
 const periodOf = (key: string) => key.split("|").slice(0, 4).join("|");
 
+/** The Gauntlet list now: AOs marked "Counts for the Gauntlet" and switched on. */
+async function currentList(db: Db | Tx): Promise<string[]> {
+  const rows = await db
+    .select({ id: ao.id })
+    .from(ao)
+    .where(and(eq(ao.inGauntlet, true), eq(ao.active, true)))
+    .orderBy(asc(ao.id));
+  return rows.map((r) => r.id);
+}
+
+async function seasonDates(db: Db | Tx, seasonId: string): Promise<SeasonDates | undefined> {
+  const [s] = await db
+    .select({ id: season.id, startsOn: season.startsOn, endsOn: season.endsOn })
+    .from(season)
+    .where(eq(season.id, seasonId));
+  return s;
+}
+
+/**
+ * Writes the list of every season month whose list day has ended and that
+ * has no list yet, from the list as it stands now. The AO page calls it in the
+ * same transaction before it saves any change, so what it writes is always the
+ * list at the end of that month's list day, whether or not a log or the cron
+ * ran in between. The evaluator calls it too. A written month never changes.
+ */
+export async function lockGauntletMonths(db: Db | Tx, s: SeasonDates, now = new Date()): Promise<void> {
+  const due = lockedMonths(s, localToday(CENTRAL, now));
+  if (!due.length) return;
+  const have = await db.select({ month: gauntletMonth.month }).from(gauntletMonth).where(eq(gauntletMonth.seasonId, s.id));
+  const missing = due.filter((m) => !have.some((h) => h.month === m));
+  if (!missing.length) return;
+  const aoIds = await currentList(db);
+  await db
+    .insert(gauntletMonth)
+    .values(missing.map((month) => ({ seasonId: s.id, month, aoIds })))
+    .onConflictDoNothing();
+}
+
 /**
  * Everything the evaluator reads for one PAX in one season. One query at a
- * time: inside a transaction they share one connection.
+ * time: inside a transaction they share one connection. A month that has
+ * locked but is not written yet reads the list as it stands now: nothing can
+ * change the list without writing the lock first.
  */
-export async function loadAwardState(db: Db | Tx, paxId: string, seasonId: string): Promise<AwardState> {
+export async function loadAwardState(db: Db | Tx, paxId: string, s: SeasonDates, now = new Date()): Promise<AwardState> {
+  const seasonId = s.id;
   const lines = await db
     .select({ id: activity.id, slug: activity.slug, status: activity.status })
     .from(activity)
@@ -126,7 +208,15 @@ export async function loadAwardState(db: Db | Tx, paxId: string, seasonId: strin
     .from(ledgerEntry)
     .innerJoin(activity, and(eq(activity.id, ledgerEntry.activityId), eq(activity.isPost, true)))
     .where(and(eq(ledgerEntry.paxId, paxId), eq(ledgerEntry.seasonId, seasonId), eq(ledgerEntry.kind, "credit")));
-  const list = await db.select({ id: ao.id }).from(ao).where(eq(ao.inGauntlet, true));
+  const current = await currentList(db);
+  const written = await db
+    .select({ month: gauntletMonth.month, aoIds: gauntletMonth.aoIds })
+    .from(gauntletMonth)
+    .where(eq(gauntletMonth.seasonId, seasonId));
+  const lists = lockedMonths(s, localToday(CENTRAL, now)).map((month) => ({
+    month,
+    aoIds: written.find((w) => w.month === month)?.aoIds ?? current,
+  }));
   const awardRows = await db
     .select({
       id: ledgerEntry.id,
@@ -135,6 +225,9 @@ export async function loadAwardState(db: Db | Tx, paxId: string, seasonId: strin
       activityId: ledgerEntry.activityId,
       source: ledgerEntry.source,
       activityDate: ledgerEntry.activityDate,
+      points: ledgerEntry.points,
+      gauntletAos: ledgerEntry.gauntletAos,
+      slug: activity.slug,
       kind: ledgerEntry.kind,
       claimKey: ledgerEntry.claimKey,
       live: sql<boolean>`${notVoided}`,
@@ -154,7 +247,8 @@ export async function loadAwardState(db: Db | Tx, paxId: string, seasonId: strin
     lines: new Map(lines.map((l) => [l.slug, { id: l.id, published: l.status === "published" }])),
     posts: posts.filter((p) => p.live).map(({ day, aoId }) => ({ day, aoId })),
     undone: posts.filter((p) => !p.live).map(({ day, aoId }) => ({ day, aoId })),
-    list: list.map((r) => r.id),
+    lists,
+    current,
     awards: awardRows.filter((r) => r.kind === "credit" && r.live),
     // The trigger copies the award's claim key onto its void. Phase 9's rule:
     // an award an organizer voids is never paid again by the evaluator.
@@ -172,13 +266,14 @@ async function organizerTook(db: Db | Tx, state: AwardState, paxId: string, acti
 }
 
 /**
- * The Gauntlet month the evaluator would pay now, or null: the first complete
- * month, while no Gauntlet is live and no organizer took one back.
+ * The Gauntlet month the evaluator would pay now, or null: the first month
+ * complete against its own locked list, while no Gauntlet is live and no
+ * organizer took one back.
  */
 async function gauntletDue(db: Db | Tx, state: AwardState, paxId: string, live: LiveAward[]) {
   const line = state.lines.get(GAUNTLET);
   if (!line?.published || live.some((a) => a.activityId === line.id)) return null;
-  const [first] = gauntletMonths(state.posts, state.list);
+  const [first] = gauntletMonths(state.posts, state.lists);
   if (!first || (await organizerTook(db, state, paxId, line.id, first.day))) return null;
   return first;
 }
@@ -192,14 +287,19 @@ const byHand = (a: LiveAward) => a.source !== "evaluator";
  * the Gauntlet on top of the Modified, so an organizer decides.
  */
 export async function gauntletWaiting(db: Db, paxId: string, seasonId: string): Promise<{ month: string } | null> {
-  const state = await loadAwardState(db, paxId, seasonId);
+  const s = await seasonDates(db, seasonId);
+  if (!s) return null;
+  const state = await loadAwardState(db, paxId, s);
   const modified = state.lines.get(MODIFIED);
   if (!modified || !state.awards.some((a) => a.activityId === modified.id && byHand(a))) return null;
   const due = await gauntletDue(db, state, paxId, state.awards);
   return due ? { month: due.month } : null;
 }
 
-export type AwardChanges = { paid: LedgerRow[]; voided: LiveAward[]; held: number };
+export type PaidAward = LedgerRow & { slug: string };
+/** `replaced`: a Modified the Gauntlet replaced, rather than one an undo broke. */
+export type VoidedAward = LiveAward & { replaced: boolean };
+export type AwardChanges = { paid: PaidAward[]; voided: VoidedAward[]; held: number };
 
 /** The evaluator's void of its own award. The trigger copies the rest from the award. */
 async function unaward(tx: Tx, award: LiveAward, note: string): Promise<boolean> {
@@ -230,26 +330,30 @@ async function unaward(tx: Tx, award: LiveAward, note: string): Promise<boolean>
  */
 export async function evaluateAwardsIn(tx: Tx, paxId: string, seasonId: string, now = new Date()): Promise<AwardChanges> {
   await lockPax(tx, paxId);
-  const state = await loadAwardState(tx, paxId, seasonId);
   const out: AwardChanges = { paid: [], voided: [], held: 0 };
+  const s = await seasonDates(tx, seasonId);
+  if (!s) return out;
+  await lockGauntletMonths(tx, s, now);
+  const state = await loadAwardState(tx, paxId, s, now);
   if (state.lines.size === 0) return out;
 
   let live = state.awards;
-  const takeBack = async (award: LiveAward, note: string) => {
+  const takeBack = async (award: LiveAward, note: string, replaced = false) => {
     if (await unaward(tx, award, note)) {
-      out.voided.push(award);
+      out.voided.push({ ...award, replaced });
       live = live.filter((a) => a.id !== award.id);
     }
   };
-  const pay = async (activityId: string, day: string) => {
+  const pay = async (slug: string, activityId: string, day: string, gauntletAos?: string[]) => {
     const result = await creditIn(
       tx,
-      { paxId, activityId, day, source: "evaluator", actor: EVALUATOR, requestId: `awards:${newId()}` },
+      { paxId, activityId, day, gauntletAos, source: "evaluator", actor: EVALUATOR, requestId: `awards:${newId()}` },
       now,
     );
     if (result.ok && !result.repeated) {
-      out.paid.push(result.entry);
-      live = [...live, result.entry];
+      const entry = { ...result.entry, slug };
+      out.paid.push(entry);
+      live = [...live, entry];
     }
     return result;
   };
@@ -270,35 +374,40 @@ export async function evaluateAwardsIn(tx: Tx, paxId: string, seasonId: string, 
         // One a week, never on top of one an organizer gave by hand.
         if (live.some((a) => a.activityId === six.id && weekStart(a.activityDate) === week)) continue;
         if (await organizerTook(tx, state, paxId, six.id, saturday)) continue;
-        const result = await pay(six.id, saturday);
+        const result = await pay(SIX_PACK, six.id, saturday);
         if (!result.ok && result.reason.startsWith("Limit reached")) break;
       }
     }
   }
 
-  // Gauntlet and Modified Gauntlet: one of the two, the best.
+  // Gauntlet and Modified Gauntlet: one of the two, the best. Each paid one
+  // keeps the AOs it was judged against, and a takeback checks those only, so
+  // a list change never takes it back.
   const gauntlet = state.lines.get(GAUNTLET);
   const modified = state.lines.get(MODIFIED);
   for (const award of evaluatorAwards(gauntlet)) {
     const month = award.activityDate.slice(0, 7);
-    if (lostToUndo(state.list, aoSet(inMonth(state.posts, month)), aoSet(inMonth(state.undone, month))))
+    const used = award.gauntletAos ?? state.lists.find((l) => l.month === month)?.aoIds ?? [];
+    if (lostToUndo(used, aoSet(inMonth(state.posts, month)), aoSet(inMonth(state.undone, month))))
       await takeBack(award, "A post this Gauntlet used was undone.");
   }
   for (const award of evaluatorAwards(modified))
-    if (lostToUndo(state.list, aoSet(state.posts), aoSet(state.undone)))
+    if (lostToUndo(award.gauntletAos ?? [], aoSet(state.posts), aoSet(state.undone)))
       await takeBack(award, "A post this Modified Gauntlet used was undone.");
 
   const due = await gauntletDue(tx, state, paxId, live);
   if (due && gauntlet) {
     if (modified && live.some((a) => a.activityId === modified.id && byHand(a))) out.held++;
-    else await pay(gauntlet.id, due.day);
+    else await pay(GAUNTLET, gauntlet.id, due.day, due.aoIds);
   }
   if (gauntlet && live.some((a) => a.activityId === gauntlet.id)) {
     // A Gauntlet landed: the Modified is not paid on top of it.
-    for (const award of evaluatorAwards(modified)) await takeBack(award, "Replaced by the Gauntlet.");
+    for (const award of evaluatorAwards(modified)) await takeBack(award, "Replaced by the Gauntlet.", true);
   } else if (modified?.published && !live.some((a) => a.activityId === modified.id)) {
-    const day = modifiedGauntlet(state.posts, state.list);
-    if (day && !(await organizerTook(tx, state, paxId, modified.id, day))) await pay(modified.id, day);
+    // The Modified is judged against the latest locked month's list.
+    const latest = state.lists.at(-1)?.aoIds ?? [];
+    const day = modifiedGauntlet(state.posts, latest);
+    if (day && !(await organizerTook(tx, state, paxId, modified.id, day))) await pay(MODIFIED, modified.id, day, latest);
   }
   return out;
 }
@@ -348,37 +457,156 @@ export async function evaluateEveryone(db: Db, seasonId: string, now = new Date(
 }
 
 /** Pass to voidEntry as part of `then`: an undo of a post or an award settles the awards in the same transaction. */
-export async function settleAwards(tx: Tx, voided: LedgerRow): Promise<void> {
-  if (voided.kind !== "credit") return;
-  await evaluateAwardsIn(tx, voided.paxId, voided.seasonId);
+export async function settleAwards(tx: Tx, voided: LedgerRow): Promise<AwardChanges | null> {
+  if (voided.kind !== "credit") return null;
+  return evaluateAwardsIn(tx, voided.paxId, voided.seasonId);
+}
+
+/**
+ * Pass to voidEntry as `then`: a counter's award and the posts' awards settle
+ * with the void. It answers what the awards changed, for the notice.
+ */
+export async function settleVoid(tx: Tx, voided: LedgerRow): Promise<AwardChanges | null> {
+  await settleProgress(tx, voided);
+  return settleAwards(tx, voided);
+}
+
+class Preview extends Error {}
+
+/**
+ * What the evaluator would pay if an organizer voided this row now. It writes
+ * the void and runs the evaluator in a transaction it always rolls back.
+ */
+export async function voidPreview(db: Db, entryId: string): Promise<PaidAward[]> {
+  let paid: PaidAward[] = [];
+  try {
+    await db.transaction(async (tx) => {
+      const [row] = await tx.select().from(ledgerEntry).where(eq(ledgerEntry.id, entryId));
+      if (!row || row.kind !== "credit") throw new Preview();
+      await lockPax(tx, row.paxId);
+      const [written] = await tx
+        .insert(ledgerEntry)
+        .values({
+          id: newId(),
+          seasonId: row.seasonId,
+          paxId: row.paxId,
+          kind: "void",
+          source: "organizer",
+          activityDate: row.activityDate,
+          points: 0,
+          voidsId: row.id,
+          actor: "system:preview",
+          requestId: `preview:${newId()}`,
+        })
+        .onConflictDoNothing()
+        .returning({ id: ledgerEntry.id });
+      if (written) paid = (await evaluateAwardsIn(tx, row.paxId, row.seasonId)).paid;
+      throw new Preview();
+    });
+  } catch (e) {
+    if (!(e instanceof Preview)) throw e;
+  }
+  return paid;
+}
+
+/** "2027-01-04" as "1.4". */
+const dot = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
+
+/** "6 Pack for the week of 1.4", "Gauntlet" or "Modified Gauntlet". */
+export function awardName(a: { slug: string; activityDate: string }): string {
+  if (a.slug === SIX_PACK) return `6 Pack for the week of ${dot(weekStart(a.activityDate))}`;
+  return a.slug === GAUNTLET ? "Gauntlet" : "Modified Gauntlet";
+}
+
+const pointsOf = (rows: { points: number }[]) => rows.reduce((n, r) => n + r.points, 0);
+const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+
+/**
+ * What a log or undo notice says about awards, or undefined when none moved.
+ * `own` is what the tap itself moved, so the net change adds up to the total's.
+ */
+export function awardsNotice(changes: Pick<AwardChanges, "paid" | "voided">, own: number): string | undefined {
+  const gauntletPaid = changes.paid.some((p) => p.slug === GAUNTLET);
+  const parts = changes.paid.map((p) => {
+    const swaps = p.slug === GAUNTLET ? changes.voided.filter((v) => v.replaced) : [];
+    return `Award: ${awardName(p)}, +${p.points}${swaps.map((v) => `, replaces the ${awardName(v)} (-${v.points})`).join("")}.`;
+  });
+  for (const v of changes.voided)
+    if (!v.replaced || !gauntletPaid) parts.push(`${awardName(v)} taken back (-${v.points}).`);
+  if (!parts.length) return undefined;
+  if (changes.voided.length) parts.push(`Net ${signed(own + pointsOf(changes.paid) - pointsOf(changes.voided))}.`);
+  return parts.join(" ");
+}
+
+/**
+ * The awards the evaluator pays in place of one an organizer voids, as a
+ * sentence: "The Modified Gauntlet (+5) will pay instead, since this PAX
+ * earned it." and how to stop it.
+ */
+export function insteadText(paid: Pick<PaidAward, "slug" | "activityDate" | "points">[], when: "will" | "did"): string | undefined {
+  if (!paid.length) return undefined;
+  const names = paid.map((p, i) => {
+    const name = `${p.slug === SIX_PACK ? "their" : "the"} ${awardName(p)} (+${p.points})`;
+    return i === 0 ? name[0].toUpperCase() + name.slice(1) : name;
+  });
+  const [it, award] = paid.length === 1 ? ["it", "that award"] : ["them", "those awards"];
+  return `${names.join(" and ")} ${when === "will" ? "will pay" : "paid"} instead, since this PAX earned ${it}. To stop ${it}, void ${award} too, or void the posts ${it === "it" ? "it uses" : "they use"}.`;
 }
 
 export type AwardProgress = {
-  /** Days with a post, Monday to Saturday of this week, when the 6 Pack is open. */
-  week: number | null;
-  /** Gauntlet AOs with a post this month, and how many are on the list. Null when the Gauntlet is not open. */
-  month: { aos: number; of: number } | null;
+  /** "6 Pack: 4 of 6 days this week, Monday to Saturday", or null when the 6 Pack is not open. */
+  sixPack: string | null;
+  /** "Gauntlet: 2 of 3 AOs this month", or null when the Gauntlet is not open. */
+  gauntlet: string | null;
 };
 
-/** What /me shows under the total. */
-export async function awardProgress(db: Db, paxId: string, seasonId: string, today: string): Promise<AwardProgress> {
-  const state = await loadAwardState(db, paxId, seasonId);
-  return {
-    week: state.lines.get(SIX_PACK)?.published ? daysThisWeek(state.posts, today) : null,
-    month: state.lines.get(GAUNTLET)?.published
-      ? { aos: aosThisMonth(state.posts, state.list, today), of: state.list.length }
-      : null,
-  };
+/** "2027-02" as "February". */
+export const monthName = (month: string) =>
+  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
+
+/**
+ * What /me shows under the total. On a Sunday the 6 Pack line says how the
+ * week that just ended went: Sunday never counts, and Monday starts the next.
+ */
+export async function awardProgress(db: Db, paxId: string, seasonId: string, today: string, now = new Date()): Promise<AwardProgress> {
+  const s = await seasonDates(db, seasonId);
+  if (!s) return { sixPack: null, gauntlet: null };
+  const state = await loadAwardState(db, paxId, s, now);
+  const liveOf = (line: AwardLine) => state.awards.filter((a) => a.activityId === line.id).length;
+
+  const six = state.lines.get(SIX_PACK);
+  let sixPack: string | null = null;
+  if (six?.published) {
+    const days = daysThisWeek(state.posts, today);
+    const monday = weekStart(today);
+    const cap = (await ruleOn(db, six.id, [today, s.startsOn].sort()[1]))?.seasonCap ?? null;
+    if (cap !== null && liveOf(six) >= cap) sixPack = `6 Pack: ${cap === 2 ? "both" : `all ${cap}`} earned this season.`;
+    else if (new Date(`${today}T00:00:00Z`).getUTCDay() === 0)
+      sixPack = `6 Pack: the week ended Saturday with ${days} of 6 days. A new week starts tomorrow.`;
+    else if (monday < s.startsOn) sixPack = `6 Pack: the season starts ${dot(s.startsOn)}, so this week cannot make a 6 Pack.`;
+    else if (addDays(monday, 5) > s.endsOn) sixPack = `6 Pack: the season ends ${dot(s.endsOn)}, so this week cannot make a 6 Pack.`;
+    else sixPack = `6 Pack: ${days} of 6 days this week, Monday to Saturday`;
+  }
+
+  const gauntletLine = state.lines.get(GAUNTLET);
+  let gauntlet: string | null = null;
+  if (gauntletLine?.published) {
+    const month = today.slice(0, 7);
+    const locked = state.lists.find((l) => l.month === month);
+    const list = locked?.aoIds ?? state.current;
+    if (liveOf(gauntletLine) > 0) gauntlet = "Gauntlet: earned this season.";
+    else if (list.length > 0) gauntlet = `Gauntlet: ${aosThisMonth(state.posts, list, today)} of ${list.length} AOs this month`;
+    else if (locked) gauntlet = `Gauntlet: no AOs were picked for ${monthName(month)}, so no Gauntlet this month.`;
+    else gauntlet = "Gauntlet: organizers have not picked its AOs yet.";
+  }
+  return { sixPack, gauntlet };
 }
 
-/** Pass to voidEntry as `then`: a counter's award and the posts' awards settle with the void. */
-export const settleVoid: AfterVoid = async (tx, voided) => {
-  await settleProgress(tx, voided);
-  await settleAwards(tx, voided);
-};
-
 export const GAUNTLET_LIST_RULE =
-  "The Gauntlet list changes on the first of a month only (Central time), so everyone works to the same list all month. Change it on the 1st.";
+  "The Gauntlet list changes on the first of a month only (Central time). Changes on the 1st apply to that month; the list locks at the end of the 1st.";
+
+/** The refusal for a list change on any other day. The box goes back to its saved state. */
+export const GAUNTLET_LIST_REFUSED = `${GAUNTLET_LIST_RULE} Nothing was saved.`;
 
 /**
  * Whether the Gauntlet list may change today. "The first of a month" is the

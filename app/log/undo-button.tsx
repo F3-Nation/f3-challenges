@@ -20,7 +20,7 @@ export function UndoButton({
 }: {
   entryId: string;
   label?: string;
-  onDone?: (total: number) => void;
+  onDone?: (total: number, awards?: string) => void;
 }) {
   // On a new day nothing may undo until the new view lands.
   const view = useViewDay();
@@ -47,7 +47,7 @@ export function UndoButton({
       const result = await undoEntry(null, form);
       if (result.ok) {
         requestId.current = null;
-        onDone?.(result.total);
+        onDone?.(result.total, result.awards);
       } else if (result.reason === NEW_DAY) {
         view.newDay();
         say(NEW_DAY_MESSAGE, false);
