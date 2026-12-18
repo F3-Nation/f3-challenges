@@ -1,49 +1,22 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
-import type { CapPeriod } from "./claim-key";
 import { isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
 import { longDay } from "./log-lines";
+import { ALREADY_LOGGED, checkRule, HINT_MAX, NAME_MAX, ruleProblem, type RuleInput } from "./special-checks";
 
 // What an organizer can do to a challenge: make one, price it, change its words
 // and dates, show it and hide it. None of these writes to the ledger, so no
 // PAX's total can move. A price is a new `activity_rule` version, never an edit.
 
-export const NAME_MAX = 80;
-export const HINT_MAX = 300;
-export const POINTS_MAX = 100;
-export const CAP_COUNT_MAX = 20;
-export const PERIODS: CapPeriod[] = ["day", "week", "month", "season"];
-
-// The messages are shared with the form checks that run before the database.
-export const POINTS_MESSAGE = `Enter a whole number from 0 to ${POINTS_MAX}.`;
-export const CAP_COUNT_MESSAGE = `Enter how many times it counts, from 1 to ${CAP_COUNT_MAX}.`;
-export const ALREADY_LOGGED = "PAX have already logged this one, so new points can start tomorrow at the earliest.";
-
 export type SpecialResult<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
 const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
-
-export type RuleInput = {
-  points: number;
-  capCount: number;
-  capPeriod: CapPeriod;
-  /** The first day these points count for. */
-  effectiveFrom: string;
-};
 
 type SeasonRow = typeof season.$inferSelect;
 type ActivityRow = typeof activity.$inferSelect;
 
 const inSeason = (day: string, s: SeasonRow) => day >= s.startsOn && day <= s.endsOn;
-
-function checkRule(r: RuleInput): string | null {
-  if (!Number.isInteger(r.points) || r.points < 0 || r.points > POINTS_MAX) return POINTS_MESSAGE;
-  if (!Number.isInteger(r.capCount) || r.capCount < 1 || r.capCount > CAP_COUNT_MAX) return CAP_COUNT_MESSAGE;
-  if (!PERIODS.includes(r.capPeriod)) return "Pick how often it counts.";
-  if (!isRealDate(r.effectiveFrom)) return "Pick a date.";
-  return null;
-}
 
 function checkDetails(d: { name: string; hint: string; startsOn: string | null; endsOn: string | null }, s: SeasonRow): string | null {
   if (!d.name.trim()) return "Enter a name.";
@@ -74,9 +47,16 @@ const NAME_TAKEN = "Another challenge already has that name.";
 /** Thrown inside a transaction to roll it back with a message for the organizer. */
 class Refused extends Error {}
 
-/** Postgres error 23505 is a unique index refusing a repeat. */
-const isRepeat = (e: unknown) =>
-  (e as { cause?: { code?: string } })?.cause?.code === "23505" || (e as { code?: string })?.code === "23505";
+/**
+ * The unique index that refused a write, from Postgres error 23505, or null.
+ * Drizzle wraps the driver's error in `cause`.
+ */
+function refusedBy(e: unknown): string | null {
+  for (const err of [e, (e as { cause?: unknown })?.cause] as { code?: string; constraint?: string }[])
+    if (err?.code === "23505") return err.constraint ?? "";
+  return null;
+}
+const NAME_INDEX = "activity_name_unq";
 
 /** Locks the activity row, so two organizers cannot add the same version at once. */
 async function lockActivity(tx: Tx, activityId: string) {
@@ -89,7 +69,7 @@ async function lockActivity(tx: Tx, activityId: string) {
   return found;
 }
 
-async function nameTaken(tx: Tx, seasonId: string, name: string, exceptId?: string) {
+async function nameTaken(tx: Db | Tx, seasonId: string, name: string, exceptId?: string) {
   const [row] = await tx
     .select({ id: activity.id })
     .from(activity)
@@ -127,11 +107,8 @@ async function insertRule(
   actor: string,
   now: Date,
 ): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
-  const bad = checkRule(r);
+  const bad = ruleProblem(r, s);
   if (bad) return no(bad);
-  if (!inSeason(r.effectiveFrom, s))
-    return no(`Pick a date from ${longDay(s.startsOn)} to ${longDay(s.endsOn)}, the days of ${s.name}.`);
-
   if (r.effectiveFrom <= localToday(s.timezone, now) && (await hasLedgerRows(tx, a.id))) return no(ALREADY_LOGGED);
 
   const [latest] = await tx
@@ -149,16 +126,10 @@ async function insertRule(
       latest.effectiveFrom === r.effectiveFrom
     )
       return { ok: true, ruleId: latest.id, repeated: true };
-    // The rule in force is the one with the latest start date, so an earlier
-    // start than a version that is already there would never be used.
-    const newest = await tx
-      .select({ from: sql<string>`max(${activityRule.effectiveFrom})` })
-      .from(activityRule)
-      .where(eq(activityRule.activityId, a.id));
-    const newestFrom = newest[0]?.from;
-    if (newestFrom && r.effectiveFrom < newestFrom)
-      return no(`A newer price already starts on ${longDay(newestFrom)}. Pick that date or later.`);
   }
+  // A start before a version that is already scheduled is fine: each day uses
+  // the version with the latest start on or before it, so this one holds until
+  // the later one starts.
 
   const id = newId();
   await tx.insert(activityRule).values({
@@ -191,7 +162,16 @@ export type NewActivity = {
    */
   rule?: Omit<RuleInput, "effectiveFrom"> & { effectiveFrom?: string };
   actor: string;
+  /** The organizer's press. The same press again returns the special it made. */
+  requestId?: string;
 };
+
+/** The special a press already made, if it made one. */
+async function madeBy(db: Db | Tx, requestId: string | undefined) {
+  if (!requestId) return null;
+  const [row] = await db.select({ id: activity.id }).from(activity).where(eq(activity.requestId, requestId));
+  return row ?? null;
+}
 
 /** A new special. It starts hidden, and stays hidden until `publish`. */
 export async function createActivity(db: Db, input: NewActivity, now = new Date()): Promise<SpecialResult<{ id: string }>> {
@@ -199,6 +179,9 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
   const hint = input.hint.trim();
   try {
     return await db.transaction(async (tx) => {
+      // Before the name check: the first press already took this name.
+      const earlier = await madeBy(tx, input.requestId);
+      if (earlier) return { ok: true, id: earlier.id };
       const [s] = await tx.select().from(season).where(eq(season.id, input.seasonId));
       if (!s) return no("That season is not here.");
       const bad = checkDetails({ name, hint, startsOn: input.startsOn, endsOn: input.endsOn }, s);
@@ -231,6 +214,7 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
           startsOn: input.startsOn,
           endsOn: input.endsOn,
           sort: last.sort + 10,
+          requestId: input.requestId ?? null,
           updatedBy: input.actor,
         })
         .returning();
@@ -245,8 +229,15 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
     });
   } catch (e) {
     if (e instanceof Refused) return no(e.message);
-    if (isRepeat(e)) return no("That was saved a moment ago. Reload the page and look again.");
-    throw e;
+    const index = refusedBy(e);
+    if (index === null) throw e;
+    // The same press arrived twice at once, and the other one saved it.
+    const earlier = await madeBy(db, input.requestId);
+    if (earlier) return { ok: true, id: earlier.id };
+    // A name that differs only in case also gives the same id, so that index
+    // may be the one that refused it.
+    if (index === NAME_INDEX || (await nameTaken(db, input.seasonId, name))) return no(NAME_TAKEN);
+    return no("That was saved a moment ago. Reload the page and look again.");
   }
 }
 
@@ -299,7 +290,8 @@ export async function updateDetails(db: Db, input: Details): Promise<SpecialResu
       return { ok: true };
     });
   } catch (e) {
-    if (isRepeat(e)) return no(NAME_TAKEN);
+    // Another rename to the same name, in any letter case, saved first.
+    if (refusedBy(e) === NAME_INDEX) return no(NAME_TAKEN);
     throw e;
   }
 }

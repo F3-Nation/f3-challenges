@@ -12,7 +12,7 @@ type Kind = "claim" | "counter";
 async function draft(kind: Kind, unit: string | null) {
   const id = randomUUID();
   await db.insert(activity).values({
-    id, seasonId: "s", slug: id, name: "Test", section: "special", kind, unit, updatedBy: "test",
+    id, seasonId: "s", slug: id, name: `Test ${id}`, section: "special", kind, unit, updatedBy: "test",
   });
   return id;
 }

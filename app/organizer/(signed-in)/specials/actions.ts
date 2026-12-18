@@ -3,19 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrganizer } from "@/app/lib/auth";
-import {
-  CAP_COUNT_MAX,
-  CAP_COUNT_MESSAGE,
-  HINT_MAX,
-  NAME_MAX,
-  POINTS_MAX,
-  POINTS_MESSAGE,
-  addRule,
-  createActivity,
-  publish,
-  retire,
-  updateDetails,
-} from "@/app/lib/specials";
+import { CAP_COUNT_MAX, CAP_COUNT_MESSAGE, HINT_MAX, NAME_MAX, POINTS_MAX, POINTS_MESSAGE } from "@/app/lib/special-checks";
+import { addRule, createActivity, publish, retire, updateDetails } from "@/app/lib/specials";
 import { getDb } from "@/db/client";
 
 // Every action here parses its input first, then asks who is calling, then
@@ -23,6 +12,7 @@ import { getDb } from "@/db/client";
 // export only async functions.
 const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message);
 const activityId = id("That challenge is not here.");
+const requestId = id("Reload the page and try again.");
 const day = z.iso.date("Pick a date.");
 // A day box that is left empty is "", which means the season's own dates.
 const optionalDay = z.preprocess((v) => (v === "" ? null : v), day.nullable());
@@ -76,6 +66,7 @@ export async function createSpecialAction(_: unknown, form: FormData): Promise<D
       points,
       capCount,
       capPeriod,
+      requestId,
     })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
@@ -83,6 +74,7 @@ export async function createSpecialAction(_: unknown, form: FormData): Promise<D
   const { actor } = await requireOrganizer();
   const { points: p, capCount: c, capPeriod: period, ...details } = input.data;
   // Priced from the first day of its window: a new special has no rows to disturb.
+  // A press that arrives twice returns the special the first one made.
   const result = await createActivity(getDb(), {
     ...details,
     actor,

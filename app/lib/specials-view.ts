@@ -23,6 +23,8 @@ export type SpecialRow = {
   section: "core" | "special";
   kind: "claim" | "counter" | "award";
   status: "draft" | "published" | "retired";
+  /** Whether the log page asks for an AO, and which kind. */
+  aoKind: "any_post" | "outpost" | null;
   noteRequired: boolean;
   startsOn: string | null;
   endsOn: string | null;
@@ -67,6 +69,7 @@ export async function loadSpecials(db: Db, seasonId: string, today: string): Pro
       section: a.section,
       kind: a.kind,
       status: a.status,
+      aoKind: a.aoKind,
       noteRequired: a.noteRequired,
       startsOn: a.startsOn,
       endsOn: a.endsOn,

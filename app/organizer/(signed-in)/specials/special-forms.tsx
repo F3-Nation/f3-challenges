@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CaretDown } from "@phosphor-icons/react";
 import type { CapPeriod } from "@/app/lib/claim-key";
-import { capText, longDay } from "@/app/lib/log-lines";
+import { capText, longDay, rulesOn } from "@/app/lib/log-lines";
+import { ALREADY_LOGGED, CAP_COUNT_MAX, POINTS_MAX, ruleProblem } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
+import { LineHead, LogButton, OpenFormButton, opensForm, pointsText } from "@/app/log/log-line";
 import { OrgForm, field, labelClass } from "../org-form";
 import {
   addRuleAction,
@@ -23,10 +26,19 @@ const PERIODS: { value: CapPeriod; label: string }[] = [
   { value: "day", label: "per day" },
 ];
 
-/** A box that holds a whole number, or nothing yet. */
-const whole = (text: string) => (/^\d{1,3}$/.test(text.trim()) ? Number(text) : null);
+/** A box that holds a whole number from `min` to `max`, or null. Read as the server reads it. */
+const whole = (text: string, digits: number, min: number, max: number) => {
+  const n = new RegExp(`^\\d{1,${digits}}$`).test(text.trim()) ? Number(text) : null;
+  return n !== null && n >= min && n <= max ? n : null;
+};
+const pointsOf = (text: string) => whole(text, 3, 0, POINTS_MAX);
+const capCountOf = (text: string) => whole(text, 2, 1, CAP_COUNT_MAX);
 
-/** The line as the log page draws it, built from what is typed so far. */
+/**
+ * The line as the log page draws it, from what is typed so far, with the same
+ * parts the log page uses. With no valid points it has no Log button, as the
+ * log page shows no line at all for it.
+ */
 function Preview(p: {
   name: string;
   hint: string;
@@ -35,37 +47,40 @@ function Preview(p: {
   capPeriod: CapPeriod;
   perAo?: boolean;
   seasonCap?: number | null;
+  kind?: SpecialRow["kind"];
+  aoKind?: SpecialRow["aoKind"];
   noteRequired: boolean;
   from: string;
   to: string;
 }) {
-  const pts = whole(p.points);
-  const count = whole(p.capCount);
-  const how =
-    count === null || count < 1
-      ? ""
-      : capText({ capCount: count, capPeriod: p.capPeriod, perAo: p.perAo ?? false, seasonCap: p.seasonCap ?? null });
+  const pts = pointsOf(p.points);
+  const count = capCountOf(p.capCount);
+  const line = {
+    name: p.name.trim() || "Name",
+    hint: p.hint.trim(),
+    kind: p.kind === "award" ? ("award" as const) : ("claim" as const),
+    points: pts ?? 0,
+    capCount: count ?? 1,
+    capPeriod: p.capPeriod,
+    perAo: p.perAo ?? false,
+    seasonCap: p.seasonCap ?? null,
+  };
+  const detail = pts === null ? "No points yet" : count === null ? pointsText(pts) : undefined;
+  // Only a picture: hidden from screen readers and out of the tab order.
+  const picture = { "aria-hidden": true, tabIndex: -1 } as const;
   return (
     <section aria-label="PAX will see" className="rounded-2xl bg-slate-100 p-3">
       <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">PAX will see</h2>
-      <div className="mt-2 rounded-xl border border-slate-300 bg-white p-3">
-        <div className="flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">{p.name.trim() || "Name"}</p>
-            <p className="text-sm text-slate-700">
-              {pts === null ? "No points yet" : `${pts} point${pts === 1 ? "" : "s"}`}
-              {how ? ` · ${how}` : ""}
-            </p>
-            {p.hint.trim() && <p className="text-sm text-slate-700">{p.hint.trim()}</p>}
-            {p.noteRequired && <p className="text-sm text-slate-700">Asks for a short note.</p>}
-          </div>
-          <span
-            aria-hidden="true"
-            className="flex min-h-11 shrink-0 items-center rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900"
-          >
-            Log
-          </span>
-        </div>
+      <div data-testid="preview-line" className="mt-2 rounded-xl border border-slate-300 bg-white p-3">
+        <LineHead line={line} detail={detail}>
+          {line.kind === "award" || detail !== undefined ? null : opensForm({ aoKind: p.aoKind ?? null, noteRequired: p.noteRequired }) ? (
+            <OpenFormButton {...picture} />
+          ) : (
+            <span className="shrink-0">
+              <LogButton type="button" {...picture} />
+            </span>
+          )}
+        </LineHead>
       </div>
       <p className="mt-2 text-sm text-slate-700">
         {p.from || p.to
@@ -106,16 +121,17 @@ function CapFields({
             className={field}
           />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="relative min-w-0 flex-1">
           <label htmlFor={`${id}-period`} className="sr-only">
             Per
           </label>
+          {/* WebKit ignores min-height on a native select, so it is drawn by hand, as on the log page. */}
           <select
             id={`${id}-period`}
             name="capPeriod"
             value={capPeriod}
             onChange={(e) => setCapPeriod(e.target.value as CapPeriod)}
-            className={field}
+            className="h-11 w-full appearance-none rounded-xl border-2 border-slate-500 bg-white pl-3 pr-9 text-base"
           >
             {PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -123,6 +139,12 @@ function CapFields({
               </option>
             ))}
           </select>
+          <CaretDown
+            size={18}
+            weight="bold"
+            aria-hidden
+            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700"
+          />
         </div>
       </div>
     </fieldset>
@@ -283,7 +305,7 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
         done={(r) => (
           <p role="status" className="font-semibold text-green-900">
             Saved, and hidden for now.{" "}
-            <Link href={`/organizer/specials/${r.id}`} className="underline">
+            <Link href={`/organizer/specials/${r.id}`} className="inline-flex min-h-11 items-center underline">
               Open it to publish
             </Link>
           </p>
@@ -329,7 +351,12 @@ export function SpecialEditor({
   tomorrow: string;
 }) {
   const newest = special.rules.at(-1) ?? null;
-  const shown = special.inForce ?? newest;
+  // The price in force on the day new points would start, so the boxes begin
+  // from what that day already pays.
+  const shown =
+    rulesOn(special.rules.map((r) => ({ ...r, activityId: special.id })), defaultFrom).get(special.id) ??
+    special.inForce ??
+    newest;
   const [name, setName] = useState(special.name);
   const [hint, setHint] = useState(special.hint);
   const [noteRequired, setNoteRequired] = useState(special.noteRequired);
@@ -342,6 +369,25 @@ export function SpecialEditor({
   const isReal = /^\d{4}-\d{2}-\d{2}$/.test(from);
   const notice = isReal ? `This changes points from ${longDay(from)} on. Points already earned stay the same.` : "";
 
+  // The server's own checks, run first, so the notice is asked only of a price it can save.
+  const ruleCheck = (form: FormData) => {
+    const text = (k: string) => {
+      const v = form.get(k);
+      return typeof v === "string" ? v : "";
+    };
+    const effectiveFrom = text("effectiveFrom");
+    const bad = ruleProblem(
+      {
+        points: pointsOf(text("points")) ?? Number.NaN,
+        capCount: capCountOf(text("capCount")) ?? Number.NaN,
+        capPeriod: text("capPeriod") as CapPeriod,
+        effectiveFrom,
+      },
+      season,
+    );
+    return bad ?? (logged && effectiveFrom < tomorrow ? ALREADY_LOGGED : null);
+  };
+
   return (
     <div className="space-y-6">
       <Preview
@@ -352,6 +398,8 @@ export function SpecialEditor({
         capPeriod={capPeriod}
         perAo={shown?.perAo}
         seasonCap={shown?.seasonCap}
+        kind={special.kind}
+        aoKind={special.aoKind}
         noteRequired={noteRequired}
         from={startsOn}
         to={endsOn}
@@ -403,6 +451,7 @@ export function SpecialEditor({
           action={addRuleAction}
           label={newest ? "Save new points" : "Set points"}
           className="space-y-3"
+          check={ruleCheck}
           confirm={notice || undefined}
         >
           <input type="hidden" name="activityId" value={special.id} />

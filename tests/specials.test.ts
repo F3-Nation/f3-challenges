@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ledgerEntry, pax, season } from "@/db/schema";
@@ -17,8 +17,9 @@ vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 
 const { requireOrganizer } = await import("@/app/lib/auth");
 const actions = await import("@/app/organizer/(signed-in)/specials/actions");
-const { credit, totals, voidEntry } = await import("@/app/lib/ledger");
-const { ALREADY_LOGGED, POINTS_MESSAGE, addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
+const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
+const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
+const { ALREADY_LOGGED, POINTS_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
 const { loadSpecial } = await import("@/app/lib/specials-view");
 
@@ -139,6 +140,33 @@ describe("creating a special", () => {
     expect(await counts()).toEqual(before);
   });
 
+  it("lets one of two creates at the same moment with names that differ only in case win", async () => {
+    const make = (name: string) =>
+      createActivity(db, { seasonId: SEASON, name, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR, requestId: randomUUID() }, NOW);
+    const outs = await Promise.all([make("Fake race new"), make("FAKE RACE NEW")]);
+    expect(outs.filter((o) => o.ok)).toHaveLength(1);
+    expect(outs.filter((o) => !o.ok)).toEqual([{ ok: false, reason: "Another challenge already has that name." }]);
+  });
+
+  it("returns the first special when the same press arrives twice, one after the other or at once", async () => {
+    const make = (name: string, requestId: string) =>
+      createActivity(db, { seasonId: SEASON, name, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR, requestId, rule: { points: 2, ...once } }, NOW);
+    const press = randomUUID();
+    const first = must(await make("Fake pressed create", press));
+    expect(await make("Fake pressed create", press)).toEqual({ ok: true, id: first.id });
+    const again = randomUUID();
+    const both = await Promise.all([make("Fake pressed at once", again), make("Fake pressed at once", again)]);
+    expect(both.map((o) => o.ok)).toEqual([true, true]);
+    expect(new Set(both.map((o) => (o.ok ? o.id : null))).size).toBe(1);
+    for (const name of ["Fake pressed create", "Fake pressed at once"]) expect(await db.$count(activity, eq(activity.name, name))).toBe(1);
+    // Through the action, as OrgForm sends a repeated press.
+    const fields = { seasonId: SEASON, name: "Fake pressed action", hint: "", points: "3", capCount: "1", capPeriod: "season", startsOn: "", endsOn: "", requestId: randomUUID() };
+    const one = await actions.createSpecialAction(null, form(fields));
+    const two = await actions.createSpecialAction(null, form(fields));
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toEqual(one);
+  });
+
   it("gives two names that read the same a different id", async () => {
     const a = must(await createActivity(db, { seasonId: SEASON, name: "Fake same-slug", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW)).id;
     const b = must(await createActivity(db, { seasonId: SEASON, name: "Fake same slug!", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW)).id;
@@ -181,7 +209,7 @@ describe("publishing and retiring", () => {
 
   it("needs a name and dates inside the season", async () => {
     const make = async (id: string, row: Partial<typeof activity.$inferInsert>) => {
-      await db.insert(activity).values({ id, seasonId: SEASON, slug: id, name: "Fake odd", section: "special", kind: "claim", updatedBy: "test", ...row });
+      await db.insert(activity).values({ id, seasonId: SEASON, slug: id, name: `Fake odd ${id}`, section: "special", kind: "claim", updatedBy: "test", ...row });
       await db.insert(activityRule).values({ id: `${id}-v1`, activityId: id, version: 1, points: 1, capPeriod: "season", effectiveFrom: "2032-01-01", createdBy: "test" });
       return publish(db, { activityId: id, actor: ACTOR });
     };
@@ -296,14 +324,27 @@ describe("a new rule", () => {
     expect(await rulesOf(id)).toEqual(before);
   });
 
-  it("refuses a start before a version that is already scheduled, which would never apply", async () => {
-    const id = await liveSpecial("Fake scheduled");
-    must(await addRule(db, { activityId: id, points: 3, ...once, effectiveFrom: "2032-03-01", actor: ACTOR }, NOW));
-    expect(await addRule(db, { activityId: id, points: 4, ...once, effectiveFrom: "2032-02-01", actor: ACTOR }, NOW)).toEqual({
-      ok: false,
-      reason: "A newer price already starts on March 1. Pick that date or later.",
-    });
-    expect(await rulesOf(id)).toHaveLength(2);
+  it("may start before a version that is already scheduled, and holds until that one starts", async () => {
+    const who = await newPax();
+    const id = await liveSpecial("Fake scheduled", { points: 5 });
+    must(await tap(who, id));
+    const daily = { capCount: 1, capPeriod: "day" as const };
+    must(await addRule(db, { activityId: id, points: 3, ...daily, effectiveFrom: "2032-03-01", actor: ACTOR }, NOW));
+    // In between today's price and the one already scheduled.
+    must(await addRule(db, { activityId: id, points: 4, ...daily, effectiveFrom: TOMORROW, actor: ACTOR }, NOW));
+    // The special is logged, so today is still refused.
+    expect(await addRule(db, { activityId: id, points: 9, ...daily, effectiveFrom: TODAY, actor: ACTOR }, NOW)).toEqual({ ok: false, reason: ALREADY_LOGGED });
+    expect((await rulesOf(id)).map((r) => [r.version, r.points, r.effectiveFrom])).toEqual([
+      [1, 5, "2032-01-01"],
+      [2, 3, "2032-03-01"],
+      [3, 4, TOMORROW],
+    ]);
+    for (const [day, points] of [[TODAY, 5], [TOMORROW, 4], ["2032-02-29", 4], ["2032-03-01", 3], ["2032-03-31", 3]] as const)
+      expect({ day, points: (await ruleOn(db, id, day))?.points }).toEqual({ day, points });
+    // And a PAX is paid with the version in force on the day.
+    const feb = must(await tap(who, id, { day: "2032-02-10" }, new Date("2032-02-10T18:00:00Z")));
+    const mar = must(await tap(who, id, { day: "2032-03-05" }, new Date("2032-03-05T18:00:00Z")));
+    expect([feb.entry.points, mar.entry.points]).toEqual([4, 3]);
   });
 
   it("saves one version when the same press arrives twice", async () => {
@@ -346,6 +387,19 @@ describe("changing words and dates", () => {
     const change = (name: string) => updateDetails(db, { activityId: a, name, hint: "", startsOn: null, endsOn: null, noteRequired: false, actor: ACTOR });
     expect(await change("fake BETA name")).toEqual({ ok: false, reason: "Another challenge already has that name." });
     must(await change("FAKE ALPHA NAME"));
+  });
+
+  it("lets one of two renames at the same moment to names that differ only in case win", async () => {
+    for (let round = 0; round < 5; round++) {
+      const [a, b] = [await liveSpecial(`Fake race ${round} one`), await liveSpecial(`Fake race ${round} two`)];
+      const rename = (activityId: string, name: string) =>
+        updateDetails(db, { activityId, name, hint: "", startsOn: null, endsOn: null, noteRequired: false, actor: ACTOR });
+      const outs = await Promise.all([rename(a, `Fake race ${round} same`), rename(b, `FAKE RACE ${round} SAME`)]);
+      expect(outs.filter((o) => o.ok)).toHaveLength(1);
+      expect(outs.filter((o) => !o.ok)).toEqual([{ ok: false, reason: "Another challenge already has that name." }]);
+      const twins = await db.$count(activity, sql`lower(${activity.name}) = ${`fake race ${round} same`}`);
+      expect(twins).toBe(1);
+    }
   });
 
   it("refuses dates outside the season, backwards dates and a missing name", async () => {

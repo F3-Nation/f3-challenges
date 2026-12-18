@@ -55,6 +55,9 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await words.getByLabel("The rule, in one or two sentences").fill("Do the whole workout.");
   await expect(preview).toContainText(name);
   await expect(preview).toContainText("Do the whole workout.");
+  // With no points it has no Log button, as PAX see no line at all for it.
+  const previewLine = preview.getByTestId("preview-line");
+  await expect(previewLine.locator("button")).toHaveCount(0);
   await words.getByRole("button", { name: "Save words and dates" }).click();
   await expect(saved(words)).toBeVisible();
 
@@ -64,6 +67,11 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await price.getByLabel("Points, from 0 to 100").fill("");
   await price.getByRole("button", { name: "Set points" }).click();
   await expect(alert("Enter a whole number from 0 to 100.")).toBeVisible();
+  // Refused before the notice: nothing was asked.
+  expect(dialogs).toEqual([]);
+  await price.getByLabel("Points, from 0 to 100").fill("101");
+  await expect(preview).toContainText("No points yet");
+  await expect(previewLine.locator("button")).toHaveCount(0);
   await price.getByLabel("Points, from 0 to 100").fill("5");
   await expect(preview).toContainText("5 points");
   await price.getByRole("button", { name: "Set points" }).click();
@@ -78,6 +86,35 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await expect(line).toBeVisible();
   await expect(line).toContainText("5 points");
   await expect(line).toContainText("Do the whole workout.");
+
+  // The preview is the line PAX see: the same words and the same Log button,
+  // the filled one-tap button here, and the outlined one when it asks for a note.
+  const look = (button: Locator) =>
+    button.evaluate((b) => {
+      const c = getComputedStyle(b);
+      return [c.backgroundColor, c.color, c.borderTopWidth, c.borderTopColor, c.borderRadius, c.fontWeight, c.paddingLeft, c.height].join(" ");
+    });
+  const sameAsLog = async () => {
+    expect(await previewLine.innerText()).toBe(await line.innerText());
+    expect(await look(previewLine.locator("button"))).toBe(await look(line.getByRole("button", { name: "Log" })));
+  };
+  await sameAsLog();
+  const noteBox = words.getByLabel("PAX must add a short note");
+  for (const ticked of [true, false]) {
+    await noteBox.setChecked(ticked);
+    // "Saved." is still there from the last save, so wait for this one's answer.
+    await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST"),
+      words.getByRole("button", { name: "Save words and dates" }).click(),
+    ]);
+    await expect(saved(words)).toBeVisible();
+    await pax.reload();
+    const button = line.getByRole("button", { name: "Log" });
+    if (ticked) await expect(button).toHaveAttribute("aria-expanded", "false");
+    else await expect(button).not.toHaveAttribute("aria-expanded");
+    await sameAsLog();
+  }
+
   await line.getByRole("button", { name: "Log" }).click();
   await expect(line.getByText("Logged", { exact: true })).toBeVisible();
 

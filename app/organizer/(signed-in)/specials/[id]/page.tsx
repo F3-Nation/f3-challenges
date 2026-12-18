@@ -32,7 +32,7 @@ export default async function OneSpecial({ params }: { params: Promise<{ id: str
           Specials
         </Link>
       </p>
-      <h1 className="text-2xl font-black">{special.name}</h1>
+      <h1 className="text-2xl font-black wrap-anywhere">{special.name}</h1>
       <p className="mb-4 text-slate-700">
         {special.section === "core" ? "A core line" : "A special"} of {s.name}.
       </p>

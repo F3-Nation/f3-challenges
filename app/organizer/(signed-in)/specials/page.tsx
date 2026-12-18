@@ -23,7 +23,9 @@ function summary(row: SpecialRow) {
   const rule = row.inForce ?? row.rules.at(0);
   if (!rule) return "No points yet";
   const when = row.inForce ? "" : `, from ${longDay(rule.effectiveFrom)}`;
-  return `${rule.points} point${rule.points === 1 ? "" : "s"}, ${capText(rule).toLowerCase()}${when}`;
+  // "Once per AO a day" reads "once per AO a day" mid-sentence: only the first letter drops.
+  const cap = capText(rule);
+  return `${rule.points} point${rule.points === 1 ? "" : "s"}, ${cap[0].toLowerCase()}${cap.slice(1)}${when}`;
 }
 
 const openDays = (row: SpecialRow) =>
@@ -61,7 +63,14 @@ export default async function Specials() {
             <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
               {group.map((r) => (
                 <li key={r.id}>
-                  <Link href={`/organizer/specials/${r.id}`} className="flex min-h-11 flex-col justify-center px-3 py-2">
+                  {/* The name a screen reader hears, in parts: "Post at an AO, core, 1 point ...". */}
+                  <Link
+                    href={`/organizer/specials/${r.id}`}
+                    aria-label={[r.name, r.section === "core" ? "core" : null, summary(r), openDays(r) && `Open ${openDays(r)}`]
+                      .filter(Boolean)
+                      .join(", ")}
+                    className="flex min-h-11 flex-col justify-center px-3 py-2 wrap-anywhere"
+                  >
                     <span className="font-semibold">
                       {r.name}
                       {r.section === "core" ? <span className="ml-2 text-sm font-normal text-slate-700">core</span> : null}

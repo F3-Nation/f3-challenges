@@ -4,10 +4,8 @@ import { useActionState, useEffect, useEffectEvent, useRef, useState, type Compo
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
-  capText,
   isLoggedOut,
   isUsedUp,
-  lineHint,
   shortDay,
   type AoChoice,
   type DayChoice,
@@ -17,6 +15,7 @@ import {
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { logActivity } from "./actions";
+import { LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm } from "./log-line";
 import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
 import { NOT_SAVED, UndoButton } from "./undo-button";
 
@@ -35,9 +34,6 @@ type Props = {
   days: DayChoice[];
   live: LiveCredit[];
 };
-
-const BUTTON =
-  "min-h-11 rounded-xl bg-orange-700 px-4 py-2 font-semibold text-white disabled:bg-slate-300 disabled:text-slate-700";
 
 /**
  * A native select drawn by hand. WebKit ignores min-height on a native select
@@ -286,47 +282,30 @@ function LineRow({
   submit: (form: FormData) => void;
 }) {
   const choices = aosFor(line, aos);
-  const needsForm = !!line.aoKind || line.noteRequired;
+  const needsForm = opensForm(line);
   const award = line.kind === "award";
   // Award lines have no control: their hint says organizers award them.
   const status = logged ? "Logged" : outside ? "Not open that day" : null;
-  const hint = lineHint(line);
-  const pts = `${line.points} point${line.points === 1 ? "" : "s"}`;
 
   return (
     <li className="rounded-xl border border-slate-300 bg-white p-3">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">{line.name}</p>
-          <p className="text-sm text-slate-700">
-            {pts} · {capText(line)}
-          </p>
-          {hint && <p className="text-sm text-slate-700">{hint}</p>}
-        </div>
+      <LineHead line={line}>
         {award ? null : status ? (
           <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-900">
             {status}
           </span>
         ) : needsForm ? (
-          <button
-            type="button"
-            onClick={onToggle}
-            disabled={locked}
-            aria-expanded={open}
-            className="min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900 disabled:border-slate-300 disabled:text-slate-700"
-          >
+          <OpenFormButton onClick={onToggle} disabled={locked} aria-expanded={open}>
             {open ? "Close" : "Log"}
-          </button>
+          </OpenFormButton>
         ) : (
           <form action={submit} autoComplete="off" className="shrink-0">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
-            <button disabled={busy} className={BUTTON}>
-              Log
-            </button>
+            <LogButton disabled={busy} />
           </form>
         )}
-      </div>
+      </LineHead>
       {open && !award && !status && needsForm && (
         <form action={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
           <input type="hidden" name="activityId" value={line.id} />
@@ -360,7 +339,7 @@ function LineRow({
               />
             </label>
           )}
-          <button disabled={busy} className={`${BUTTON} w-full`}>
+          <button disabled={busy} className={`${LOG_BUTTON} w-full`}>
             {saving ? "Saving" : `Log for ${shortDay(day)}`}
           </button>
         </form>
