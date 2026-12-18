@@ -1,0 +1,490 @@
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb } from "@/db/client";
+import { activity, activityRule, ledgerEntry, pax, season } from "@/db/schema";
+
+// requireOrganizer reads the session cookie, which only exists inside a
+// request. Its own tests are in organizer.test.ts. Here it is signed in or out.
+const auth = vi.hoisted(() => ({ signedIn: true }));
+vi.mock("@/app/lib/auth", () => ({
+  requireOrganizer: vi.fn(() => {
+    if (!auth.signedIn) return Promise.reject(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/organizer/sign-in;307;" }));
+    return Promise.resolve({ actor: "org:spc-organizer", name: "Fake Organizer" });
+  }),
+}));
+vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
+
+const { requireOrganizer } = await import("@/app/lib/auth");
+const actions = await import("@/app/organizer/(signed-in)/specials/actions");
+const { credit, totals, voidEntry } = await import("@/app/lib/ledger");
+const { ALREADY_LOGGED, POINTS_MESSAGE, addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
+const { loadLogView } = await import("@/app/lib/log-view");
+const { loadSpecial } = await import("@/app/lib/specials-view");
+
+const db = getDb();
+const tag = randomUUID().slice(0, 8);
+const SEASON = "SPC";
+const POST = "SPC-post";
+// Far from every other test file's season, so none of them sees this one.
+const NOW = new Date("2032-01-20T18:00:00Z");
+const TODAY = "2032-01-20";
+const TOMORROW = "2032-01-21";
+const LATER = new Date("2032-01-21T18:00:00Z");
+const ACTOR = "org:spc-organizer";
+
+const once = { capCount: 1, capPeriod: "season" as const };
+
+const form = (fields: Record<string, string>) => {
+  const f = new FormData();
+  Object.entries(fields).forEach(([k, v]) => f.set(k, v));
+  return f;
+};
+const rid = () => ({ requestId: randomUUID() });
+
+function must<T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> {
+  expect(r).toMatchObject({ ok: true });
+  return r as Extract<T, { ok: true }>;
+}
+
+let paxCount = 0;
+async function newPax() {
+  const id = `spc-${tag}-${paxCount++}`;
+  await db.insert(pax).values({ id, name: `Fake Special ${tag} ${paxCount}` });
+  return id;
+}
+
+const tap = (paxId: string, activityId: string, more: Partial<Parameters<typeof credit>[1]> = {}, now = NOW) =>
+  credit(db, { paxId, activityId, day: TODAY, source: "pax", actor: `pax:${paxId}`, requestId: randomUUID(), ...more }, now);
+
+/** A priced, published special, as an organizer would make it. */
+async function liveSpecial(name: string, more: { points?: number; startsOn?: string | null; endsOn?: string | null } = {}) {
+  const made = must(
+    await createActivity(
+      db,
+      {
+        seasonId: SEASON, name, hint: "Do it.", noteRequired: false,
+        startsOn: more.startsOn ?? null, endsOn: more.endsOn ?? null, actor: ACTOR,
+        rule: { points: more.points ?? 5, ...once },
+      },
+      NOW,
+    ),
+  );
+  must(await publish(db, { activityId: made.id, actor: ACTOR }));
+  return made.id;
+}
+
+const rulesOf = (activityId: string) =>
+  db.select().from(activityRule).where(eq(activityRule.activityId, activityId)).orderBy(activityRule.version);
+const rowOf = async (id: string) => (await db.select().from(activity).where(eq(activity.id, id)))[0];
+
+const counts = async () => ({
+  activity: await db.$count(activity),
+  rule: await db.$count(activityRule),
+  ledger: await db.$count(ledgerEntry),
+});
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  await db.insert(season).values({
+    id: SEASON, name: "Specials test", startsOn: "2032-01-01", endsOn: "2032-03-31",
+    tiers: [{ name: "Bronze", points: 50 }],
+  });
+  // A core line, priced per AO the way the scorecard's post line is.
+  await db.insert(activity).values({
+    id: POST, seasonId: SEASON, slug: "post", name: "Post at an AO", section: "core", kind: "claim",
+    isPost: true, updatedBy: "test",
+  });
+  await db.insert(activityRule).values({
+    id: `${POST}-v1`, activityId: POST, version: 1, points: 1, capPeriod: "day", perAo: true,
+    seasonCap: 7, effectiveFrom: "2032-01-01", createdBy: "test",
+  });
+  await db.update(activity).set({ status: "published" }).where(eq(activity.id, POST));
+});
+
+beforeEach(() => {
+  auth.signedIn = true;
+  vi.mocked(requireOrganizer).mockClear();
+});
+
+describe("creating a special", () => {
+  it("starts hidden with a first price from the first day of its window", async () => {
+    const id = must(
+      await createActivity(db, {
+        seasonId: SEASON, name: "  Fake GWOT  ", hint: "Do the workout.", noteRequired: true,
+        startsOn: "2032-02-01", endsOn: "2032-02-28", actor: ACTOR, rule: { points: 4, capCount: 2, capPeriod: "week" },
+      }, NOW),
+    ).id;
+    expect(id).toBe("SPC-fake-gwot");
+    expect(await rowOf(id)).toMatchObject({
+      name: "Fake GWOT", hint: "Do the workout.", section: "special", kind: "claim", status: "draft",
+      noteRequired: true, startsOn: "2032-02-01", endsOn: "2032-02-28", updatedBy: ACTOR,
+    });
+    expect(await rulesOf(id)).toMatchObject([{ version: 1, points: 4, capCount: 2, capPeriod: "week", effectiveFrom: "2032-02-01", createdBy: ACTOR }]);
+  });
+
+  it("can be made unpriced, like the placeholders", async () => {
+    const id = must(
+      await createActivity(db, { seasonId: SEASON, name: "Fake blank", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW),
+    ).id;
+    expect(await rulesOf(id)).toEqual([]);
+    expect((await rowOf(id)).status).toBe("draft");
+  });
+
+  it("refuses a name that another challenge has, in any letter case, and writes nothing", async () => {
+    const before = await counts();
+    const again = await createActivity(db, { seasonId: SEASON, name: "POST AT AN AO", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW);
+    expect(again).toEqual({ ok: false, reason: "Another challenge already has that name." });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("gives two names that read the same a different id", async () => {
+    const a = must(await createActivity(db, { seasonId: SEASON, name: "Fake same-slug", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW)).id;
+    const b = must(await createActivity(db, { seasonId: SEASON, name: "Fake same slug!", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW)).id;
+    expect([a, b]).toEqual(["SPC-fake-same-slug", "SPC-fake-same-slug-2"]);
+  });
+
+  it("rolls the whole special back when its price is refused", async () => {
+    const before = await counts();
+    const out = await createActivity(db, {
+      seasonId: SEASON, name: "Fake unwanted", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR,
+      rule: { points: 101, ...once },
+    }, NOW);
+    expect(out).toEqual({ ok: false, reason: POINTS_MESSAGE });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("keeps dates inside the season and in order", async () => {
+    const make = (startsOn: string | null, endsOn: string | null) =>
+      createActivity(db, { seasonId: SEASON, name: "Fake dates", hint: "", noteRequired: false, startsOn, endsOn, actor: ACTOR }, NOW);
+    const before = await counts();
+    expect(await make("2031-12-31", null)).toMatchObject({ ok: false, reason: expect.stringContaining("Pick dates from January 1 to March 31") as string });
+    expect(await make(null, "2032-04-01")).toMatchObject({ ok: false });
+    expect(await make("2032-02-10", "2032-02-09")).toEqual({ ok: false, reason: "The last day comes before the first day." });
+    expect(await make("2032-02-30", null)).toEqual({ ok: false, reason: "Pick a date." });
+    expect(await counts()).toEqual(before);
+  });
+});
+
+describe("publishing and retiring", () => {
+  it("will not publish an unpriced draft, and leaves it a draft", async () => {
+    const id = must(
+      await createActivity(db, { seasonId: SEASON, name: "Fake unpriced", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW),
+    ).id;
+    expect(await publish(db, { activityId: id, actor: ACTOR })).toEqual({ ok: false, reason: "Set points before publishing." });
+    expect((await rowOf(id)).status).toBe("draft");
+    must(await addRule(db, { activityId: id, points: 3, ...once, effectiveFrom: "2032-01-01", actor: ACTOR }, NOW));
+    must(await publish(db, { activityId: id, actor: ACTOR }));
+    expect((await rowOf(id)).status).toBe("published");
+  });
+
+  it("needs a name and dates inside the season", async () => {
+    const make = async (id: string, row: Partial<typeof activity.$inferInsert>) => {
+      await db.insert(activity).values({ id, seasonId: SEASON, slug: id, name: "Fake odd", section: "special", kind: "claim", updatedBy: "test", ...row });
+      await db.insert(activityRule).values({ id: `${id}-v1`, activityId: id, version: 1, points: 1, capPeriod: "season", effectiveFrom: "2032-01-01", createdBy: "test" });
+      return publish(db, { activityId: id, actor: ACTOR });
+    };
+    expect(await make("spc-no-name", { name: "  " })).toEqual({ ok: false, reason: "Enter a name." });
+    expect(await make("spc-outside", { endsOn: "2032-06-01" })).toMatchObject({ ok: false, reason: expect.stringContaining("Pick dates from") as string });
+    expect(await make("spc-backwards", { startsOn: "2032-02-10", endsOn: "2032-02-01" })).toEqual({ ok: false, reason: "The last day comes before the first day." });
+    for (const id of ["spc-no-name", "spc-outside", "spc-backwards"]) expect((await rowOf(id)).status).toBe("draft");
+  });
+
+  it("shows a published special on a PAX's log at once, and hides it again when retired", async () => {
+    const who = await newPax();
+    const id = await liveSpecial("Fake log special", { points: 6 });
+    const lines = async () => {
+      const view = await loadLogView(db, who, NOW);
+      return view.state === "open" ? view.lines : [];
+    };
+    expect(await lines()).toContainEqual(expect.objectContaining({ id, name: "Fake log special", points: 6 }));
+
+    must(await tap(who, id));
+    must(await retire(db, { activityId: id, actor: ACTOR }));
+    expect((await lines()).map((l) => l.id)).not.toContain(id);
+    // Retiring keeps what was earned, and publishing again shows it as logged.
+    expect((await totals(db, SEASON, [who])).at(0)?.points).toBe(6);
+    must(await publish(db, { activityId: id, actor: ACTOR }));
+    expect((await lines()).map((l) => l.id)).toContain(id);
+  });
+
+  it("does nothing the second time, and says so", async () => {
+    const id = await liveSpecial("Fake twice");
+    const before = await rowOf(id);
+    expect(await publish(db, { activityId: id, actor: ACTOR })).toEqual({ ok: true });
+    expect(await rowOf(id)).toEqual(before);
+    must(await retire(db, { activityId: id, actor: ACTOR }));
+    const retired = await rowOf(id);
+    expect(await retire(db, { activityId: id, actor: ACTOR })).toEqual({ ok: true });
+    expect(await rowOf(id)).toEqual(retired);
+  });
+
+  it("says a challenge is not here", async () => {
+    const gone = { activityId: "SPC-nothing", actor: ACTOR };
+    for (const out of [await publish(db, gone), await retire(db, gone)])
+      expect(out).toEqual({ ok: false, reason: "That challenge is not here." });
+  });
+});
+
+describe("a new rule", () => {
+  it("may start on any day of the season, even a past one, while no row exists", async () => {
+    // The February placeholder, priced on 2.3 and dated back to 2.1.
+    const id = must(
+      await createActivity(db, { seasonId: SEASON, name: "Fake February", hint: "", noteRequired: false, startsOn: "2032-02-01", endsOn: "2032-02-28", actor: ACTOR }, new Date("2032-02-03T18:00:00Z")),
+    ).id;
+    const out = must(await addRule(db, { activityId: id, points: 5, ...once, effectiveFrom: "2032-02-01", actor: ACTOR }, new Date("2032-02-03T18:00:00Z")));
+    expect(out.repeated).toBe(false);
+    // And again, backdated, while still no row. Same day, so the later version wins.
+    must(await addRule(db, { activityId: id, points: 8, ...once, effectiveFrom: "2032-02-01", actor: ACTOR }, new Date("2032-02-03T18:00:00Z")));
+    expect((await rulesOf(id)).map((r) => [r.version, r.points])).toEqual([[1, 5], [2, 8]]);
+    expect(await hasLedgerRows(db, id)).toBe(false);
+  });
+
+  it("is refused once a row exists, and says when it can start", async () => {
+    const who = await newPax();
+    const id = await liveSpecial("Fake used");
+    must(await tap(who, id));
+    const before = await rulesOf(id);
+    for (const day of ["2032-01-01", "2032-01-19", TODAY]) {
+      expect(await addRule(db, { activityId: id, points: 9, ...once, effectiveFrom: day, actor: ACTOR }, NOW)).toEqual({ ok: false, reason: ALREADY_LOGGED });
+    }
+    expect(ALREADY_LOGGED).toBe("PAX have already logged this one, so new points can start tomorrow at the earliest.");
+    expect(await rulesOf(id)).toEqual(before);
+  });
+
+  it("is still refused when the only row was undone", async () => {
+    const who = await newPax();
+    const id = await liveSpecial("Fake undone");
+    const first = must(await tap(who, id));
+    must(await voidEntry(db, { entryId: first.entry.id, actor: `pax:${who}`, source: "pax", requestId: randomUUID() }, NOW));
+    expect(await hasLedgerRows(db, id)).toBe(true);
+    expect(await addRule(db, { activityId: id, points: 9, ...once, effectiveFrom: "2032-01-05", actor: ACTOR }, NOW)).toEqual({ ok: false, reason: ALREADY_LOGGED });
+  });
+
+  it("starts tomorrow, and an earlier row keeps the price it was written with", async () => {
+    const who = await newPax();
+    const id = await liveSpecial("Fake repriced", { points: 5 });
+    const first = must(await tap(who, id, { day: TODAY, requestId: randomUUID() }));
+    must(await addRule(db, { activityId: id, points: 2, capCount: 3, capPeriod: "day", effectiveFrom: TOMORROW, actor: ACTOR }, NOW));
+    expect((await rulesOf(id)).map((r) => [r.version, r.points, r.effectiveFrom])).toEqual([[1, 5, "2032-01-01"], [2, 2, TOMORROW]]);
+    // The row already written still says 5, and the cap of one still holds on that day.
+    expect((await db.select().from(ledgerEntry).where(eq(ledgerEntry.id, first.entry.id)))[0].points).toBe(5);
+    expect(await tap(who, id, { day: TODAY })).toEqual({ ok: false, reason: "Already logged." });
+    // From tomorrow it pays 2, three times a day.
+    const next = must(await tap(who, id, { day: TOMORROW }, LATER));
+    expect(next.entry.points).toBe(2);
+    must(await tap(who, id, { day: TOMORROW }, LATER));
+    must(await tap(who, id, { day: TOMORROW }, LATER));
+    expect(await tap(who, id, { day: TOMORROW }, LATER)).toEqual({ ok: false, reason: "Already logged." });
+  });
+
+  it("keeps where it counts and any season limit from the version before", async () => {
+    must(await addRule(db, { activityId: POST, points: 2, capCount: 1, capPeriod: "day", effectiveFrom: "2032-03-01", actor: ACTOR }, NOW));
+    const [, v2] = await rulesOf(POST);
+    expect(v2).toMatchObject({ version: 2, points: 2, perAo: true, seasonCap: 7 });
+  });
+
+  it("stays inside the season", async () => {
+    const id = await liveSpecial("Fake bounds");
+    const before = await rulesOf(id);
+    for (const day of ["2031-12-31", "2032-04-01"])
+      expect(await addRule(db, { activityId: id, points: 1, ...once, effectiveFrom: day, actor: ACTOR }, NOW)).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining("Pick a date from January 1 to March 31") as string,
+      });
+    expect(await rulesOf(id)).toEqual(before);
+  });
+
+  it("refuses a start before a version that is already scheduled, which would never apply", async () => {
+    const id = await liveSpecial("Fake scheduled");
+    must(await addRule(db, { activityId: id, points: 3, ...once, effectiveFrom: "2032-03-01", actor: ACTOR }, NOW));
+    expect(await addRule(db, { activityId: id, points: 4, ...once, effectiveFrom: "2032-02-01", actor: ACTOR }, NOW)).toEqual({
+      ok: false,
+      reason: "A newer price already starts on March 1. Pick that date or later.",
+    });
+    expect(await rulesOf(id)).toHaveLength(2);
+  });
+
+  it("saves one version when the same press arrives twice", async () => {
+    const id = await liveSpecial("Fake pressed twice");
+    const input = { activityId: id, points: 7, ...once, effectiveFrom: "2032-01-10", actor: ACTOR };
+    const first = must(await addRule(db, input, NOW));
+    const second = must(await addRule(db, input, NOW));
+    expect(second).toMatchObject({ ruleId: first.ruleId, repeated: true });
+    expect(await rulesOf(id)).toHaveLength(2);
+  });
+
+  it("refuses points and caps the database would refuse, before the database", async () => {
+    const id = await liveSpecial("Fake limits");
+    const before = await rulesOf(id);
+    const send = (more: object) => addRule(db, { activityId: id, points: 1, ...once, effectiveFrom: "2032-01-10", actor: ACTOR, ...more }, NOW);
+    for (const points of [-1, 101, 1.5, Number.NaN]) expect(await send({ points })).toEqual({ ok: false, reason: POINTS_MESSAGE });
+    for (const capCount of [0, 21, 1.5]) expect(await send({ capCount })).toMatchObject({ ok: false });
+    expect(await send({ capPeriod: "year" })).toEqual({ ok: false, reason: "Pick how often it counts." });
+    expect(await send({ effectiveFrom: "2032-02-30" })).toEqual({ ok: false, reason: "Pick a date." });
+    expect(await rulesOf(id)).toEqual(before);
+  });
+});
+
+describe("changing words and dates", () => {
+  it("never touches a rule", async () => {
+    const id = await liveSpecial("Fake words", { points: 4 });
+    const rulesBefore = await rulesOf(id);
+    must(
+      await updateDetails(db, { activityId: id, name: " Fake new words ", hint: "Now longer.", startsOn: "2032-02-01", endsOn: "2032-02-20", noteRequired: true, actor: "org:someone" }),
+    );
+    expect(await rowOf(id)).toMatchObject({
+      name: "Fake new words", hint: "Now longer.", startsOn: "2032-02-01", endsOn: "2032-02-20", noteRequired: true, updatedBy: "org:someone", status: "published",
+    });
+    expect(await rulesOf(id)).toEqual(rulesBefore);
+  });
+
+  it("refuses a name another challenge has, but not its own", async () => {
+    const a = await liveSpecial("Fake alpha name");
+    await liveSpecial("Fake beta name");
+    const change = (name: string) => updateDetails(db, { activityId: a, name, hint: "", startsOn: null, endsOn: null, noteRequired: false, actor: ACTOR });
+    expect(await change("fake BETA name")).toEqual({ ok: false, reason: "Another challenge already has that name." });
+    must(await change("FAKE ALPHA NAME"));
+  });
+
+  it("refuses dates outside the season, backwards dates and a missing name", async () => {
+    const id = await liveSpecial("Fake edit dates");
+    const before = await rowOf(id);
+    const change = (more: object) =>
+      updateDetails(db, { activityId: id, name: "Fake edit dates", hint: "", startsOn: null, endsOn: null, noteRequired: false, actor: ACTOR, ...more });
+    expect(await change({ startsOn: "2031-12-31" })).toMatchObject({ ok: false });
+    expect(await change({ endsOn: "2032-04-01" })).toMatchObject({ ok: false });
+    expect(await change({ startsOn: "2032-03-02", endsOn: "2032-03-01" })).toEqual({ ok: false, reason: "The last day comes before the first day." });
+    expect(await change({ name: "   " })).toEqual({ ok: false, reason: "Enter a name." });
+    expect(await rowOf(id)).toEqual(before);
+  });
+});
+
+describe("every PAX total", () => {
+  it("is the same before and after each editor action", async () => {
+    const [a, b, c] = [await newPax(), await newPax(), await newPax()];
+    const used = await liveSpecial("Fake totals special", { points: 5 });
+    must(await tap(a, used));
+    must(await tap(a, POST));
+    must(await tap(b, used));
+    const undone = must(await tap(c, used));
+    must(await voidEntry(db, { entryId: undone.entry.id, actor: `pax:${c}`, source: "pax", requestId: randomUUID() }, NOW));
+
+    const snapshot = async () => ({ totals: await totals(db, SEASON), ledger: await db.$count(ledgerEntry) });
+    const before = await snapshot();
+    expect(before.totals.length).toBeGreaterThanOrEqual(3);
+
+    const steps: [string, () => Promise<unknown>][] = [
+      ["create a special", () => createActivity(db, { seasonId: SEASON, name: "Fake brand new", hint: "x", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR, rule: { points: 9, ...once } }, NOW)],
+      ["create a placeholder", () => createActivity(db, { seasonId: SEASON, name: "Fake placeholder", hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR }, NOW)],
+      ["price a placeholder", () => addRule(db, { activityId: "SPC-fake-placeholder", points: 12, ...once, effectiveFrom: "2032-01-02", actor: ACTOR }, NOW)],
+      ["publish it", () => publish(db, { activityId: "SPC-fake-placeholder", actor: ACTOR })],
+      ["change a used price from tomorrow", () => addRule(db, { activityId: used, points: 1, ...once, effectiveFrom: TOMORROW, actor: ACTOR }, NOW)],
+      ["try to change a used price for today", () => addRule(db, { activityId: used, points: 99, ...once, effectiveFrom: TODAY, actor: ACTOR }, NOW)],
+      ["change the words and dates", () => updateDetails(db, { activityId: used, name: "Fake totals renamed", hint: "y", startsOn: "2032-01-05", endsOn: "2032-03-01", noteRequired: true, actor: ACTOR })],
+      ["retire it", () => retire(db, { activityId: used, actor: ACTOR })],
+      ["publish it again", () => publish(db, { activityId: used, actor: ACTOR })],
+      ["change a core line from tomorrow", () => addRule(db, { activityId: POST, points: 3, capCount: 1, capPeriod: "day", effectiveFrom: "2032-03-15", actor: ACTOR }, NOW)],
+    ];
+    for (const [what, run] of steps) {
+      await run();
+      expect({ what, ...(await snapshot()) }).toEqual({ what, ...before });
+    }
+
+    // The same through the actions an organizer presses.
+    for (const [what, run] of [
+      ["the price action", () => actions.addRuleAction(null, form({ activityId: used, points: "4", capCount: "1", capPeriod: "season", effectiveFrom: "2032-02-20", ...rid() }))],
+      ["the details action", () => actions.updateDetailsAction(null, form({ activityId: used, name: "Fake totals again", hint: "z", startsOn: "", endsOn: "", ...rid() }))],
+      ["the retire action", () => actions.retireAction(null, form({ activityId: used, ...rid() }))],
+      ["the publish action", () => actions.publishAction(null, form({ activityId: used, ...rid() }))],
+    ] as const) {
+      expect({ what, ...(await run()) }).toEqual({ what, ok: true });
+      expect({ what, ...(await snapshot()) }).toEqual({ what, ...before });
+    }
+    // And the price in force is what the editor said.
+    const view = await loadSpecial(db, used, new Date("2032-02-21T18:00:00Z"));
+    expect(view?.special.inForce).toMatchObject({ points: 4, effectiveFrom: "2032-02-20" });
+    expect(view?.logged).toBe(true);
+  });
+});
+
+describe("every specials action", () => {
+  const valid = async () => {
+    const id = await liveSpecial(`Fake action ${randomUUID().slice(0, 6)}`);
+    return {
+      createSpecialAction: { seasonId: SEASON, name: `Fake made ${tag}`, hint: "Do it.", points: "5", capCount: "1", capPeriod: "season", startsOn: "", endsOn: "" },
+      updateDetailsAction: { activityId: id, name: `Fake renamed ${tag}`, hint: "Do it.", startsOn: "", endsOn: "" },
+      addRuleAction: { activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-10" },
+      publishAction: { activityId: id },
+      retireAction: { activityId: id },
+    } satisfies Record<keyof typeof actions, Record<string, string>>;
+  };
+
+  it("has a case here for every action, so a new one cannot skip this file", async () => {
+    expect(Object.keys(await valid()).sort()).toEqual(Object.keys(actions).sort());
+  });
+
+  it("rejects a signed-out caller who sends valid input, and writes nothing", async () => {
+    const cases = await valid();
+    const before = await counts();
+    const [row] = await db.select().from(activity).where(eq(activity.id, cases.retireAction.activityId));
+    auth.signedIn = false;
+    for (const [name, fields] of Object.entries(cases)) {
+      const outcome = await actions[name as keyof typeof actions](null, form({ ...fields, ...rid() })).then(
+        () => `${name} answered a signed-out caller`,
+        (e: { digest?: string }) => (e.digest?.includes("/organizer/sign-in") ? "sent to sign in" : `${name} failed another way`),
+      );
+      expect(outcome).toBe("sent to sign in");
+    }
+    expect(await counts()).toEqual(before);
+    expect(await rowOf(row.id)).toEqual(row);
+  });
+
+  it.each([
+    ["a date that does not exist", "addRuleAction", { effectiveFrom: "2032-02-30" }, "Pick a date."],
+    ["a date that is not a date", "addRuleAction", { effectiveFrom: "tomorrow" }, "Pick a date."],
+    ["an empty date for a price", "addRuleAction", { effectiveFrom: "" }, "Pick a date."],
+    ["a first day that does not exist", "updateDetailsAction", { startsOn: "2032-13-01" }, "Pick a date."],
+    ["a last day that is not a date", "updateDetailsAction", { endsOn: "soon" }, "Pick a date."],
+    ["a first day that does not exist for a new special", "createSpecialAction", { startsOn: "2032-02-30" }, "Pick a date."],
+    ["a bad id for a price", "addRuleAction", { activityId: "x'; --" }, "That challenge is not here."],
+    ["an empty id for details", "updateDetailsAction", { activityId: "" }, "That challenge is not here."],
+    ["a bad id to publish", "publishAction", { activityId: "x'; --" }, "That challenge is not here."],
+    ["a bad id to retire", "retireAction", { activityId: "a b" }, "That challenge is not here."],
+    ["a bad season id", "createSpecialAction", { seasonId: "x'; --" }, "That season is not here."],
+    ["-1 points", "addRuleAction", { points: "-1" }, POINTS_MESSAGE],
+    ["101 points", "addRuleAction", { points: "101" }, POINTS_MESSAGE],
+    ["1.5 points", "addRuleAction", { points: "1.5" }, POINTS_MESSAGE],
+    ["an empty points box", "addRuleAction", { points: "" }, POINTS_MESSAGE],
+    ["spaces in the points box", "addRuleAction", { points: "   " }, POINTS_MESSAGE],
+    ["-1 points for a new special", "createSpecialAction", { points: "-1" }, POINTS_MESSAGE],
+    ["101 points for a new special", "createSpecialAction", { points: "101" }, POINTS_MESSAGE],
+    ["1.5 points for a new special", "createSpecialAction", { points: "1.5" }, POINTS_MESSAGE],
+    ["an empty points box for a new special", "createSpecialAction", { points: "" }, POINTS_MESSAGE],
+    ["0 times", "addRuleAction", { capCount: "0" }, "Enter how many times it counts, from 1 to 20."],
+    ["21 times", "addRuleAction", { capCount: "21" }, "Enter how many times it counts, from 1 to 20."],
+    ["an empty times box", "addRuleAction", { capCount: "" }, "Enter how many times it counts, from 1 to 20."],
+    ["a period that does not exist", "addRuleAction", { capPeriod: "year" }, "Pick how often it counts."],
+    ["no name", "createSpecialAction", { name: "   " }, "Enter a name."],
+    ["a name that is too long", "updateDetailsAction", { name: "x".repeat(81) }, "Keep the name to 80 characters or fewer."],
+    ["a rule that is too long", "updateDetailsAction", { hint: "x".repeat(301) }, "Keep the rule to 300 characters or fewer."],
+  ] as const)("returns a message and writes nothing for %s", async (_what, name, change, reason) => {
+    const fields = { ...(await valid())[name], ...change, ...rid() };
+    const before = await counts();
+    const calls = vi.mocked(requireOrganizer).mock.calls.length;
+    const result = await actions[name](null, form(fields));
+    expect(result).toEqual({ ok: false, reason });
+    expect(await counts()).toEqual(before);
+    // The input is read before anyone is asked who is calling.
+    expect(vi.mocked(requireOrganizer).mock.calls.length).toBe(calls);
+  });
+
+  it("passes the organizer's id to the lib, and an empty day box means the season's own dates", async () => {
+    const made = await actions.createSpecialAction(null, form({ ...(await valid()).createSpecialAction, name: `Fake open ${tag}`, ...rid() }));
+    expect(made).toMatchObject({ ok: true });
+    if (!made.ok) return;
+    expect(await rowOf(made.id)).toMatchObject({ startsOn: null, endsOn: null, updatedBy: ACTOR, status: "draft" });
+    expect((await rulesOf(made.id))[0]).toMatchObject({ points: 5, createdBy: ACTOR, effectiveFrom: "2032-01-01" });
+  });
+});
