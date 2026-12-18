@@ -287,3 +287,11 @@ export const rateLimit = pgTable("rate_limit", {
   count: integer().notNull(),
   lastRequest: bigint({ mode: "number" }).notNull(),
 });
+
+// Jobs outside the app report here. The backup job says it is done, and the
+// organizer banner and /api/health read the time.
+export const heartbeat = pgTable("heartbeat", {
+  job: text().primaryKey(),
+  at: at().notNull().defaultNow(),
+  detail: text(),
+});

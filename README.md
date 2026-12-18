@@ -6,7 +6,7 @@ The public site still shows the opening page. This repo holds the database, the 
 
 ## Setup
 
-Needs Node 22 with npm 10 or later, and Docker.
+Needs Node 22 with npm 10 or later, and Docker. `tests/backup.test.ts` runs the backup and recovery scripts with Postgres 16 tools: the machine's own if they are version 16 (CI installs `postgresql-client-16`), otherwise the `postgres:16` image beside the `f3-challenges-db` container. Backups and recovery are in `docs/runbook.md`.
 
 ```bash
 npm ci
@@ -43,6 +43,7 @@ DATABASE_URL=$FAKE npm run dev
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
 | `npm run import:aos` | Add AOs from the public workout list (no key needed). |
 | `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
+| `npm run import:form -- /path/to/rows.csv` | Credit the rows of a Google Form export as source `form`. The file must be outside the repo. A second run adds nothing, and rows it cannot match are printed. See `docs/runbook.md`. |
 | `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
 | `npm run db:fake:setup` | Create and migrate the local `f3_challenges_fake` database. |
 | `npm run db:local:up` / `db:local:down` | Start or stop the local database. |

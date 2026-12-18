@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireOrganizer } from "@/app/lib/auth";
+import { BackupBanner } from "./backup-banner";
 import { SignOut } from "./sign-out";
 
 const LINKS = [
@@ -15,6 +16,7 @@ export default async function OrganizerLayout({ children }: { children: React.Re
   const { name } = await requireOrganizer();
   return (
     <div className="mx-auto max-w-3xl p-4 pb-12">
+      <BackupBanner />
       <header className="mb-4 border-b border-slate-300 pb-2">
         <p className="text-sm text-slate-700">Organizer: {name}</p>
         <nav aria-label="Organizer" className="mt-1 flex flex-wrap items-center gap-1">
