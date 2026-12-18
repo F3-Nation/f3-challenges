@@ -474,16 +474,19 @@ export async function settleVoid(tx: Tx, voided: LedgerRow): Promise<AwardChange
 class Preview extends Error {}
 
 /**
- * What the evaluator would pay if an organizer voided this row now. It writes
- * the void and runs the evaluator in a transaction it always rolls back.
+ * What voiding this row now would change in the awards: what the evaluator
+ * would take back and what it would pay in its place. It brings the awards up
+ * to date first, so only what the void itself moves is in the answer, then
+ * writes the void and runs the evaluator again, in a transaction it always
+ * rolls back.
  */
-export async function voidPreview(db: Db, entryId: string): Promise<PaidAward[]> {
-  let paid: PaidAward[] = [];
+export async function voidPreview(db: Db, entryId: string): Promise<Pick<AwardChanges, "paid" | "voided">> {
+  let changes: Pick<AwardChanges, "paid" | "voided"> = { paid: [], voided: [] };
   try {
     await db.transaction(async (tx) => {
       const [row] = await tx.select().from(ledgerEntry).where(eq(ledgerEntry.id, entryId));
       if (!row || row.kind !== "credit") throw new Preview();
-      await lockPax(tx, row.paxId);
+      await evaluateAwardsIn(tx, row.paxId, row.seasonId);
       const [written] = await tx
         .insert(ledgerEntry)
         .values({
@@ -500,13 +503,44 @@ export async function voidPreview(db: Db, entryId: string): Promise<PaidAward[]>
         })
         .onConflictDoNothing()
         .returning({ id: ledgerEntry.id });
-      if (written) paid = (await evaluateAwardsIn(tx, row.paxId, row.seasonId)).paid;
+      if (written) changes = await evaluateAwardsIn(tx, row.paxId, row.seasonId);
       throw new Preview();
     });
   } catch (e) {
     if (!(e instanceof Preview)) throw e;
   }
-  return paid;
+  return { paid: changes.paid, voided: changes.voided };
+}
+
+/** Whether voiding this row could take back this award: it is the award, or a post in a slot the award used. */
+function usesRow(award: LiveAward, row: { id: string; day: string; aoId: string | null }): boolean {
+  if (award.id === row.id) return true;
+  if (award.slug === SIX_PACK) return workDays(award.activityDate).includes(row.day);
+  if (!row.aoId || !award.gauntletAos?.includes(row.aoId)) return false;
+  return award.slug === MODIFIED || row.day.slice(0, 7) === award.activityDate.slice(0, 7);
+}
+
+/**
+ * For the PAX page: what voiding each row would do to the awards, by row id,
+ * only where an award would change. Only an award the evaluator paid, or a post
+ * one of them used, can move one, so only those rows are tried.
+ */
+export async function voidPreviews(
+  db: Db,
+  paxId: string,
+  seasonId: string,
+  rows: { id: string; day: string; aoId: string | null; kind: string; canVoid: boolean }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const s = await seasonDates(db, seasonId);
+  if (!s) return out;
+  const paid = (await loadAwardState(db, paxId, s)).awards.filter((a) => !byHand(a));
+  for (const row of rows) {
+    if (!row.canVoid || row.kind !== "credit" || !paid.some((a) => usesRow(a, row))) continue;
+    const text = voidText(await voidPreview(db, row.id), "will");
+    if (text) out.set(row.id, text);
+  }
+  return out;
 }
 
 /** "2027-01-04" as "1.4". */
@@ -538,6 +572,10 @@ export function awardsNotice(changes: Pick<AwardChanges, "paid" | "voided">, own
   return parts.join(" ");
 }
 
+/** "the Gauntlet", or "their 6 Pack for the week of 1.4". */
+const theAward = (a: { slug: string; activityDate: string }) => `${a.slug === SIX_PACK ? "their" : "the"} ${awardName(a)}`;
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
 /**
  * The awards the evaluator pays in place of one an organizer voids, as a
  * sentence: "The Modified Gauntlet (+5) will pay instead, since this PAX
@@ -546,11 +584,23 @@ export function awardsNotice(changes: Pick<AwardChanges, "paid" | "voided">, own
 export function insteadText(paid: Pick<PaidAward, "slug" | "activityDate" | "points">[], when: "will" | "did"): string | undefined {
   if (!paid.length) return undefined;
   const names = paid.map((p, i) => {
-    const name = `${p.slug === SIX_PACK ? "their" : "the"} ${awardName(p)} (+${p.points})`;
-    return i === 0 ? name[0].toUpperCase() + name.slice(1) : name;
+    const name = `${theAward(p)} (+${p.points})`;
+    return i === 0 ? capital(name) : name;
   });
   const [it, award] = paid.length === 1 ? ["it", "that award"] : ["them", "those awards"];
   return `${names.join(" and ")} ${when === "will" ? "will pay" : "paid"} instead, since this PAX earned ${it}. To stop ${it}, void ${award} too, or void the posts ${it === "it" ? "it uses" : "they use"}.`;
+}
+
+/**
+ * What an organizer's void does to the awards, or undefined when none moves:
+ * what is taken back first, then what pays in its place. "will" is the
+ * warning before the void, "did" the answer after it.
+ */
+export function voidText(changes: Pick<AwardChanges, "paid" | "voided">, when: "will" | "did"): string | undefined {
+  const gone = changes.voided.map((v) =>
+    when === "will" ? `${capital(theAward(v))} (-${v.points}) will be taken back.` : `${awardName(v)} taken back (-${v.points}).`,
+  );
+  return [...gone, insteadText(changes.paid, when)].filter(Boolean).join(" ") || undefined;
 }
 
 export type AwardProgress = {
@@ -565,8 +615,29 @@ export const monthName = (month: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
 
 /**
+ * The 6 Pack line on a Sunday, which never counts: how the week that ended
+ * Saturday went, if it was in the season, and whether the week that starts
+ * tomorrow can make a 6 Pack.
+ */
+export function sundaySixPack(days: number, today: string, s: { startsOn: string; endsOn: string }): string {
+  const ended = weekStart(today);
+  const next = addDays(today, 1);
+  const said = ended >= s.startsOn ? [`The week ended Saturday with ${days} of 6 days.`] : [];
+  if (next < s.startsOn) said.push(`The season starts ${dot(s.startsOn)}, so next week cannot make a 6 Pack.`);
+  else if (next > s.endsOn) {
+    // The season's last day: nothing to say about next week.
+    if (!said.length) said.push("The season ends today.");
+  } else if (addDays(next, 5) > s.endsOn) said.push(`The season ends ${dot(s.endsOn)}, so its last week cannot make a 6 Pack.`);
+  else said.push(said.length ? "A new week starts tomorrow." : "The first full week starts tomorrow.");
+  const text = said.join(" ");
+  return `6 Pack: ${text[0].toLowerCase()}${text.slice(1)}`;
+}
+
+/**
  * What /me shows under the total. On a Sunday the 6 Pack line says how the
  * week that just ended went: Sunday never counts, and Monday starts the next.
+ * On a month's list day the Gauntlet list can still change, so its line says
+ * the month is worked out from tomorrow.
  */
 export async function awardProgress(db: Db, paxId: string, seasonId: string, today: string, now = new Date()): Promise<AwardProgress> {
   const s = await seasonDates(db, seasonId);
@@ -581,8 +652,7 @@ export async function awardProgress(db: Db, paxId: string, seasonId: string, tod
     const monday = weekStart(today);
     const cap = (await ruleOn(db, six.id, [today, s.startsOn].sort()[1]))?.seasonCap ?? null;
     if (cap !== null && liveOf(six) >= cap) sixPack = `6 Pack: ${cap === 2 ? "both" : `all ${cap}`} earned this season.`;
-    else if (new Date(`${today}T00:00:00Z`).getUTCDay() === 0)
-      sixPack = `6 Pack: the week ended Saturday with ${days} of 6 days. A new week starts tomorrow.`;
+    else if (new Date(`${today}T00:00:00Z`).getUTCDay() === 0) sixPack = sundaySixPack(days, today, s);
     else if (monday < s.startsOn) sixPack = `6 Pack: the season starts ${dot(s.startsOn)}, so this week cannot make a 6 Pack.`;
     else if (addDays(monday, 5) > s.endsOn) sixPack = `6 Pack: the season ends ${dot(s.endsOn)}, so this week cannot make a 6 Pack.`;
     else sixPack = `6 Pack: ${days} of 6 days this week, Monday to Saturday`;
@@ -595,6 +665,8 @@ export async function awardProgress(db: Db, paxId: string, seasonId: string, tod
     const locked = state.lists.find((l) => l.month === month);
     const list = locked?.aoIds ?? state.current;
     if (liveOf(gauntletLine) > 0) gauntlet = "Gauntlet: earned this season.";
+    else if (list.length > 0 && today === listDay(month, s.startsOn))
+      gauntlet = `Gauntlet: ${aosThisMonth(state.posts, list, today)} of ${list.length} AOs so far. Organizers can change the list until midnight, so this month's Gauntlet is worked out from tomorrow.`;
     else if (list.length > 0) gauntlet = `Gauntlet: ${aosThisMonth(state.posts, list, today)} of ${list.length} AOs this month`;
     else if (locked) gauntlet = `Gauntlet: no AOs were picked for ${monthName(month)}, so no Gauntlet this month.`;
     else gauntlet = "Gauntlet: organizers have not picked its AOs yet.";

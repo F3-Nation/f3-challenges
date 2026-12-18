@@ -8,13 +8,12 @@ import { requireOrganizer } from "@/app/lib/auth";
 import { newId } from "@/app/lib/ids";
 import {
   type AwardChanges,
-  awardName,
   evaluateAwardsAfterLog,
   GAUNTLET_LIST_REFUSED,
   gauntletListOpen,
-  insteadText,
   lockGauntletMonths,
   settleVoid,
+  voidText,
 } from "@/app/lib/awards";
 import { credit, voidEntry } from "@/app/lib/ledger";
 import { addProgress, amountField } from "@/app/lib/progress";
@@ -114,11 +113,9 @@ export async function voidAction(_: unknown, form: FormData): Promise<VoidResult
   return { ok: true, awards: voidNotice(changes) };
 }
 
-/** What a void changed in the awards: what paid in place of it, and what was taken back with it. */
+/** What a void changed in the awards: what was taken back with it, then what paid in its place. */
 function voidNotice(changes: AwardChanges | null): string | undefined {
-  if (!changes) return undefined;
-  const parts = [insteadText(changes.paid, "did"), ...changes.voided.map((v) => `${awardName(v)} taken back (-${v.points}).`)];
-  return parts.filter(Boolean).join(" ") || undefined;
+  return changes ? voidText(changes, "did") : undefined;
 }
 
 export async function adjustAction(_: unknown, form: FormData): Promise<Done> {

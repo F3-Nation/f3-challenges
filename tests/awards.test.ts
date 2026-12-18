@@ -27,8 +27,9 @@ const { credit, notVoided, totals } = await import("@/app/lib/ledger");
 const awards = await import("@/app/lib/awards");
 const {
   aosThisMonth, awardProgress, awardsNotice, daysThisWeek, evaluateAwards, gauntletMonths, gauntletWaiting, GAUNTLET_LIST_REFUSED,
-  insteadText, lockedMonths, modifiedGauntlet, sixPacks, voidPreview,
+  insteadText, lockedMonths, modifiedGauntlet, sixPacks, sundaySixPack, voidPreview, voidPreviews, voidText,
 } = awards;
+const { loadPaxHistory } = await import("@/app/lib/organizer-view");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -180,6 +181,35 @@ describe("the pure rules, on the 2027 calendar", () => {
       "Their 6 Pack for the week of 1.18 (+5) paid instead, since this PAX earned it. To stop it, void that award too, or void the posts it uses.",
     );
   });
+
+  it("a void's warning and answer name the takeback first, then what pays instead, and say nothing when no award moves", () => {
+    const swap = {
+      paid: [{ slug: "gauntlet-modified", activityDate: "2027-02-03", points: 5 } as unknown as PaidAward],
+      voided: [{ slug: "gauntlet", activityDate: "2027-02-03", points: 10, replaced: false } as unknown as VoidedAward],
+    };
+    const STOP = "since this PAX earned it. To stop it, void that award too, or void the posts it uses.";
+    expect(voidText(swap, "will")).toBe(`The Gauntlet (-10) will be taken back. The Modified Gauntlet (+5) will pay instead, ${STOP}`);
+    expect(voidText(swap, "did")).toBe(`Gauntlet taken back (-10). The Modified Gauntlet (+5) paid instead, ${STOP}`);
+    const six = { paid: [], voided: [{ slug: "six-pack", activityDate: "2027-01-09", points: 5, replaced: false } as unknown as VoidedAward] };
+    expect(voidText(six, "will")).toBe("Their 6 Pack for the week of 1.4 (-5) will be taken back.");
+    expect(voidText({ paid: [], voided: [] }, "will")).toBeUndefined();
+  });
+
+  it("the Sunday 6 Pack line never promises a week that cannot make one, and never reports a week from before the season", () => {
+    const s = { startsOn: "2027-01-01", endsOn: "2027-03-31" };
+    expect(sundaySixPack(4, "2027-01-17", s)).toBe("6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.");
+    // 12.28 to 1.2 began before the season, and 1.4 to 1.9 is its first full week.
+    expect(sundaySixPack(0, "2027-01-03", s)).toBe("6 Pack: the first full week starts tomorrow.");
+    // 3.29 to 3.31 is all that is left.
+    expect(sundaySixPack(5, "2027-03-28", s)).toBe(
+      "6 Pack: the week ended Saturday with 5 of 6 days. The season ends 3.31, so its last week cannot make a 6 Pack.",
+    );
+    // A season from Wednesday 1.6 to Sunday 3.28: the Sunday before it, and its last day.
+    const midweek = { startsOn: "2027-01-06", endsOn: "2027-03-28" };
+    expect(sundaySixPack(0, "2027-01-03", midweek)).toBe("6 Pack: the season starts 1.6, so next week cannot make a 6 Pack.");
+    expect(sundaySixPack(0, "2027-01-10", midweek)).toBe("6 Pack: the first full week starts tomorrow.");
+    expect(sundaySixPack(6, "2027-03-28", midweek)).toBe("6 Pack: the week ended Saturday with 6 of 6 days.");
+  });
 });
 
 describe("6 Pack", () => {
@@ -279,7 +309,7 @@ describe("6 Pack", () => {
     const me = await newPax();
     await posts(me, WEEK_1);
     const [paid] = (await evaluate(me)).paid;
-    expect(await voidPreview(db, paid.id)).toEqual([]);
+    expect(await voidPreview(db, paid.id)).toEqual({ paid: [], voided: [] });
     expect(must(await organizer.voidAction(null, form({ entryId: paid.id, reason: "Fake not earned", requestId: randomUUID() }))).awards).toBeUndefined();
     expect(await liveCredits(me, SIX)).toHaveLength(0);
     expect((await evaluate(me)).paid).toHaveLength(0);
@@ -417,7 +447,7 @@ describe("after an organizer voids an award the evaluator paid", () => {
     const [gauntlet] = (await evaluate(me)).paid;
     const rows = await db.$count(ledgerEntry, eq(ledgerEntry.paxId, me));
 
-    expect(insteadText(await voidPreview(db, gauntlet.id), "will")).toBe(
+    expect(voidText(await voidPreview(db, gauntlet.id), "will")).toBe(
       `The Modified Gauntlet (+5) will pay instead, since this PAX earned it. ${STOP}`,
     );
     // The preview rolls back: nothing was written.
@@ -428,7 +458,7 @@ describe("after an organizer voids an award the evaluator paid", () => {
     const [modified] = await liveCredits(me, MODIFIED);
     expect(modified).toMatchObject({ source: "evaluator", activityDate: "2038-02-03" });
 
-    expect(await voidPreview(db, modified.id)).toEqual([]);
+    expect(await voidPreview(db, modified.id)).toEqual({ paid: [], voided: [] });
     expect(must(await organizer.voidAction(null, form({ entryId: modified.id, reason: "Fake not earned", requestId: randomUUID() }))).awards).toBeUndefined();
     await evaluate(me);
     expect([...(await liveCredits(me, GAUNTLET)), ...(await liveCredits(me, MODIFIED))]).toHaveLength(0);
@@ -439,11 +469,42 @@ describe("after an organizer voids an award the evaluator paid", () => {
     await posts(me, [...WEEK_1, ...WEEK_2, ...WEEK_3]);
     await evaluate(me);
     const [, second] = await liveCredits(me, SIX);
-    expect(insteadText(await voidPreview(db, second.id), "will")).toBe(
+    expect(voidText(await voidPreview(db, second.id), "will")).toBe(
       `Their 6 Pack for the week of 1.18 (+5) will pay instead, since this PAX earned it. ${STOP}`,
     );
     must(await organizer.voidAction(null, form({ entryId: second.id, reason: "Fake not earned", requestId: randomUUID() })));
     expect((await liveCredits(me, SIX)).map((r) => r.activityDate)).toEqual(["2038-01-09", "2038-01-23"]);
+  });
+
+  it("a post a paid Gauntlet used warns before its void, only where an award would move, and the answer names the takeback first", async () => {
+    const me = await newPax();
+    await post(me, "2038-01-10", A2);
+    await post(me, "2038-02-01", A1);
+    const feb2 = await post(me, "2038-02-02", A2);
+    const feb3 = await post(me, "2038-02-03", A3);
+    // So voiding 2.1's post moves nothing, and no box shows for it, nor for a
+    // post at an AO off the list.
+    await post(me, "2038-02-04", A1);
+    await post(me, "2038-02-05", OFF_LIST);
+    const [gauntlet] = (await evaluate(me)).paid;
+    expect(gauntlet).toMatchObject({ slug: "gauntlet", activityDate: "2038-02-03" });
+    const rows = await db.$count(ledgerEntry, eq(ledgerEntry.paxId, me));
+
+    const TAKEN = "The Gauntlet (-10) will be taken back.";
+    const MOD = `The Modified Gauntlet (+5) will pay instead, since this PAX earned it. ${STOP}`;
+    const previews = await voidPreviews(db, me, SEASON, await loadPaxHistory(db, me, SEASON));
+    expect(Object.fromEntries(previews)).toEqual({
+      [gauntlet.id]: MOD,
+      // January's post at the same AO still makes the Modified.
+      [feb2.id]: `${TAKEN} ${MOD}`,
+      [feb3.id]: TAKEN,
+    });
+    expect(await db.$count(ledgerEntry, eq(ledgerEntry.paxId, me))).toBe(rows);
+
+    const voided = must(await organizer.voidAction(null, form({ entryId: feb2.id, reason: "Fake wrong AO", requestId: randomUUID() })));
+    expect(voided.awards).toBe(`Gauntlet taken back (-10). The Modified Gauntlet (+5) paid instead, since this PAX earned it. ${STOP}`);
+    expect(await liveCredits(me, GAUNTLET)).toHaveLength(0);
+    expect(await liveCredits(me, MODIFIED)).toHaveLength(1);
   });
 });
 
@@ -607,6 +668,54 @@ describe("a month with no list pays no Gauntlet, and ticking AOs one at a time o
   });
 });
 
+describe("the AO page writes a due month's list before it saves, with no evaluator run first (seasons in 2046 and 2047)", () => {
+  const N = Array.from({ length: 3 }, (_, i) => `awn-ao-${i + 1}`);
+  const [N1, N2, N3] = N;
+  const nameOf = (id: string) => `Fake Due AO ${id.slice(-1)} ${tag}`;
+  const save = (id: string, box: { list: boolean; on?: boolean }) => saveAo(id, nameOf(id), box);
+
+  beforeAll(async () => {
+    await lockMainSeason();
+    await lockSeason("AWN", 2046);
+    await lockSeason("AWO", 2047);
+    await db.update(ao).set({ inGauntlet: false });
+    await db.insert(ao).values(N.map((id) => ({ id, name: nameOf(id) })));
+  });
+
+  afterAll(async () => {
+    await db.update(ao).set({ inGauntlet: false });
+    await db.update(ao).set({ inGauntlet: true }).where(inArray(ao.id, LIST));
+  });
+
+  it("turning an AO off on 2.10, when nothing wrote February's list on 2.2 to 2.9, still locks February as it stood", async () => {
+    at("2045-12-20");
+    for (const id of N) must(await save(id, { list: true }));
+    const [ac, abc] = [await newPax(), await newPax()];
+    await postsIn("AWN", ac, [["2046-02-03", N1], ["2046-02-05", N3]]);
+    await postsIn("AWN", abc, [["2046-02-03", N1], ["2046-02-04", N2], ["2046-02-05", N3]]);
+
+    at("2046-02-10");
+    must(await save(N2, { list: true, on: false }));
+    expect(await lockedLists("AWN")).toEqual({ "2046-01": N, "2046-02": N });
+
+    expect(await evaluateOn(ac, "AWN", "2046-02-11")).toMatchObject({ paid: [], voided: [] });
+    expect(paidRows(await evaluateOn(abc, "AWN", "2046-02-11"))).toEqual([["gauntlet", "2046-02-05", N]]);
+  });
+
+  it("adding an AO to the list on 3.1, when nothing wrote February's list, leaves February as it stood", async () => {
+    at("2046-12-20");
+    must(await save(N2, { list: true }));
+    const abc = await newPax();
+    await postsIn("AWO", abc, [["2047-02-03", N1], ["2047-02-04", N2], ["2047-02-05", N3]]);
+
+    at("2047-03-01");
+    must(await organizer.addAoAction(null, form({ name: `Fake Due AO new ${tag}`, kind: "regular", inGauntlet: "on" })));
+    expect(await lockedLists("AWO")).toEqual({ "2047-01": N, "2047-02": N });
+
+    expect(paidRows(await evaluateOn(abc, "AWO", "2047-03-02"))).toEqual([["gauntlet", "2047-02-05", N]]);
+  });
+});
+
 describe("/me progress", () => {
   it("counts days this week and Gauntlet AOs this month", async () => {
     const me = await newPax();
@@ -626,6 +735,27 @@ describe("/me progress", () => {
     );
     await posts(me, ["2038-03-29", "2038-03-30"]);
     expect((await awardProgress(db, me, SEASON, "2038-03-30")).sixPack).toBe("6 Pack: the season ends 3.31, so this week cannot make a 6 Pack.");
+  });
+
+  it("on a month's 1st, while the list can still change, says the month's Gauntlet is worked out from tomorrow", async () => {
+    const me = await newPax();
+    await post(me, "2038-02-01", A2);
+    const on = (day: string) => awardProgress(db, me, SEASON, day, at(day));
+    expect((await on("2038-02-01")).gauntlet).toBe(
+      "Gauntlet: 1 of 3 AOs so far. Organizers can change the list until midnight, so this month's Gauntlet is worked out from tomorrow.",
+    );
+    expect((await on("2038-02-02")).gauntlet).toBe("Gauntlet: 1 of 3 AOs this month");
+    // The season's first day is January's list day.
+    expect((await on("2038-01-01")).gauntlet).toMatch(/^Gauntlet: 0 of 3 AOs so far\./);
+  });
+
+  it("on the season's first and last Sundays, the 6 Pack line follows the season's dates", async () => {
+    const me = await newPax();
+    await posts(me, ["2038-03-22", "2038-03-23"]);
+    expect((await awardProgress(db, me, SEASON, "2038-01-03")).sixPack).toBe("6 Pack: the first full week starts tomorrow.");
+    expect((await awardProgress(db, me, SEASON, "2038-03-28")).sixPack).toBe(
+      "6 Pack: the week ended Saturday with 2 of 6 days. The season ends 3.31, so its last week cannot make a 6 Pack.",
+    );
   });
 
   it("says when the season's 6 Packs and its Gauntlet are used up, instead of counting toward one that will not pay", async () => {

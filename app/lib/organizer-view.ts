@@ -46,6 +46,7 @@ export type PaxHistoryRow = {
   day: string;
   kind: "credit" | "progress" | "adjust" | "void";
   label: string;
+  aoId: string | null;
   aoName: string | null;
   points: number;
   note: string | null;
@@ -104,6 +105,7 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
     day: e.activityDate,
     kind: e.kind,
     label: rowLabel(e, activityName, activityKind, unit),
+    aoId: e.aoId,
     aoName,
     points: e.points,
     note: e.note,

@@ -70,7 +70,8 @@ test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page
       ? "6 Pack: 4 of 6 days this week, Monday to Saturday"
       : "6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.",
   );
-  await expect(box).toContainText("Gauntlet: 7 of 11 AOs this month");
+  // On a month's 1st the list can still change, so the line says "so far".
+  await expect(box).toContainText(today.endsWith("-01") ? "Gauntlet: 7 of 11 AOs so far." : "Gauntlet: 7 of 11 AOs this month");
 });
 
 test("/me says when the season's 6 Packs and its Gauntlet are used up", async ({ page }) => {
