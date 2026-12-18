@@ -114,11 +114,16 @@ export const activity = pgTable(
     startsOn: date(), // null means the season's own dates
     endsOn: date(),
     sort: integer().notNull().default(0),
+    // The organizer's press that made it, so a repeated press returns this one.
+    requestId: text().unique("activity_request_unq"),
     updatedBy: text().notNull(),
     updatedAt: at().notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("activity_slug_unq").on(t.seasonId, t.slug),
+    // Names are unique in any letter case within a season, so two saves at the
+    // same moment cannot make twins that PAX cannot tell apart.
+    uniqueIndex("activity_name_unq").on(t.seasonId, sql`lower(${t.name})`),
     check("activity_kind_ck", sql`${t.kind} in ('claim','counter','award')`),
     check(
       "activity_status_ck",

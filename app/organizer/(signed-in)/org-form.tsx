@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { newRequestId } from "@/app/lib/request-id";
 
 const NOT_SAVED = "That did not save. Check your signal and press the button again. A second press will not count twice.";
@@ -9,8 +9,9 @@ type Outcome = { ok: true } | { ok: false; reason: string };
 
 /**
  * One organizer form. The request id is made on the first press and kept until
- * the action succeeds, so a press repeated after a dropped connection cannot
- * write twice. Pass `done` to show what came back, such as a new link.
+ * the action succeeds, so a press repeated after a dropped connection, or two
+ * presses that land at once, cannot write twice. Pass `done` to show what came
+ * back, such as a new link.
  *
  * It submits from `onSubmit`, not `action`, because React clears a form after
  * every `action` run, and a refused save must keep what was typed. Pass
@@ -25,6 +26,7 @@ export function OrgForm<R extends Outcome>({
   confirm,
   clearOnSave = false,
   onSaved,
+  check,
 }: {
   action: (prev: unknown, form: FormData) => Promise<R>;
   label: string;
@@ -33,15 +35,22 @@ export function OrgForm<R extends Outcome>({
   className?: string;
   /** Asked before anything is sent. Cancel leaves the form as it was. */
   confirm?: string;
+  /**
+   * Runs after the browser's own checks and before `confirm`. A message stops
+   * the press and is shown, so the question is asked only of a save that can work.
+   */
+  check?: (form: FormData) => string | null;
   clearOnSave?: boolean;
   onSaved?: () => void;
 }) {
   const request = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
+  // An error stops showing once the form is changed, or when the browser itself
+  // refuses a press, so it never sits beside a problem it does not describe.
+  const [hidden, setHidden] = useState<unknown>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const [state, run, pending] = useActionState(async (_: R | Outcome | null, form: FormData) => {
-    request.current ??= newRequestId();
-    form.set("requestId", request.current);
     try {
       const result = await action(null, form);
       if (result.ok) {
@@ -57,10 +66,37 @@ export function OrgForm<R extends Outcome>({
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (confirm && !window.confirm(confirm)) return;
     const form = new FormData(e.currentTarget);
+    const bad = check?.(form) ?? null;
+    setRefused(bad);
+    if (bad) return;
+    if (confirm && !window.confirm(confirm)) return;
+    // Set here, not when the save starts: a second press that lands before the
+    // first one returns carries the same id, so the server answers it with the first result.
+    request.current ??= newRequestId();
+    form.set("requestId", request.current);
     startTransition(() => run(form));
   }
+
+  function forget() {
+    setHidden(state);
+    setRefused(null);
+  }
+
+  // "invalid" does not bubble, so it is caught on its way down to the box.
+  const onInvalid = useEffectEvent(forget);
+  useEffect(() => {
+    const form = formRef.current;
+    const listener = () => onInvalid();
+    form?.addEventListener("invalid", listener, true);
+    return () => form?.removeEventListener("invalid", listener, true);
+  }, []);
+
+  const shown: Outcome | null = refused
+    ? { ok: false, reason: refused }
+    : state && (state.ok || state !== hidden)
+      ? state
+      : null;
 
   // The button is disabled while saving, which drops keyboard focus to the page.
   // Bring it to the message, so a keyboard or screen reader user hears the result.
@@ -69,7 +105,7 @@ export function OrgForm<R extends Outcome>({
   }, [state]);
 
   return (
-    <form ref={formRef} onSubmit={submit} className={className}>
+    <form ref={formRef} onSubmit={submit} onChange={forget} className={className}>
       {children}
       <button
         type="submit"
@@ -78,11 +114,11 @@ export function OrgForm<R extends Outcome>({
       >
         {pending ? "Saving" : label}
       </button>
-      {state && (
+      {shown && (
         <div ref={messageRef} tabIndex={-1}>
-          {state.ok ? (
+          {shown.ok ? (
             done ? (
-              done(state as Extract<R, { ok: true }>)
+              done(shown as Extract<R, { ok: true }>)
             ) : (
               <p role="status" className="font-semibold text-green-900">
                 Saved.
@@ -90,7 +126,7 @@ export function OrgForm<R extends Outcome>({
             )
           ) : (
             <p role="alert" className="font-semibold text-red-800">
-              {state.reason}
+              {shown.reason}
             </p>
           )}
         </div>

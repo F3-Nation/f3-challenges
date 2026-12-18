@@ -4,6 +4,7 @@ import { SignOut } from "./sign-out";
 
 const LINKS = [
   { href: "/organizer", label: "Roster" },
+  { href: "/organizer/specials", label: "Specials" },
   { href: "/organizer/aos", label: "AOs" },
   { href: "/organizer/activity", label: "Activity" },
 ];
