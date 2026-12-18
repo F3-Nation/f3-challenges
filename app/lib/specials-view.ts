@@ -44,6 +44,18 @@ const toVersion = (r: typeof activityRule.$inferSelect): RuleVersion => ({
   effectiveFrom: r.effectiveFrom,
 });
 
+/**
+ * The price a list shows: the one in force, or before any has started, the one
+ * that pays on the first priced day. A version added later for that same day
+ * replaces an older one, as it does for PAX.
+ */
+export function shownPrice(row: Pick<SpecialRow, "id" | "rules" | "inForce">): RuleVersion | null {
+  if (row.inForce) return row.inForce;
+  const first = row.rules.map((r) => r.effectiveFrom).sort()[0];
+  if (!first) return null;
+  return rulesOn(row.rules.map((r) => ({ ...r, activityId: row.id })), first).get(row.id) ?? null;
+}
+
 /** Every activity of a season with its rule versions, in the order the log page uses. */
 export async function loadSpecials(db: Db, seasonId: string, today: string): Promise<SpecialRow[]> {
   const [activities, rules] = await Promise.all([

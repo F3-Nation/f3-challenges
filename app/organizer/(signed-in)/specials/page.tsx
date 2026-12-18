@@ -4,7 +4,7 @@ import { requireOrganizer } from "@/app/lib/auth";
 import { localToday } from "@/app/lib/dates";
 import { capText, longDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
-import { loadSpecials, type SpecialRow } from "@/app/lib/specials-view";
+import { loadSpecials, shownPrice, type SpecialRow } from "@/app/lib/specials-view";
 import { getDb } from "@/db/client";
 import { NewSpecial } from "./special-forms";
 
@@ -20,7 +20,7 @@ const GROUPS = [
 ] as const;
 
 function summary(row: SpecialRow) {
-  const rule = row.inForce ?? row.rules.at(0);
+  const rule = shownPrice(row);
   if (!rule) return "No points yet";
   const when = row.inForce ? "" : `, from ${longDay(rule.effectiveFrom)}`;
   // "Once per AO a day" reads "once per AO a day" mid-sentence: only the first letter drops.

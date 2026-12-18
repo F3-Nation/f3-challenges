@@ -21,7 +21,7 @@ const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
 const { ALREADY_LOGGED, POINTS_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
-const { loadSpecial } = await import("@/app/lib/specials-view");
+const { loadSpecial, shownPrice } = await import("@/app/lib/specials-view");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -540,5 +540,34 @@ describe("every specials action", () => {
     if (!made.ok) return;
     expect(await rowOf(made.id)).toMatchObject({ startsOn: null, endsOn: null, updatedBy: ACTOR, status: "draft" });
     expect((await rulesOf(made.id))[0]).toMatchObject({ points: 5, createdBy: ACTOR, effectiveFrom: "2032-01-01" });
+  });
+});
+
+describe("the price the specials list shows", () => {
+  const v = (version: number, points: number, effectiveFrom: string) => ({
+    version,
+    points,
+    capCount: 1,
+    capPeriod: "day" as const,
+    perAo: false,
+    seasonCap: null,
+    effectiveFrom,
+  });
+
+  it("before any price starts, shows the one that pays on the first priced day", () => {
+    // Made at 5 from 1.1, repriced to 8 from 1.1, then 3 from 3.1: 1.1 pays 8.
+    const rules = [v(1, 5, "2032-01-01"), v(2, 8, "2032-01-01"), v(3, 3, "2032-03-01")];
+    expect(shownPrice({ id: "x", rules, inForce: null })).toMatchObject({ version: 2, points: 8 });
+  });
+
+  it("a later version with an earlier start pays first", () => {
+    const rules = [v(1, 5, "2032-03-01"), v(2, 4, "2032-02-01")];
+    expect(shownPrice({ id: "x", rules, inForce: null })).toMatchObject({ version: 2, points: 4 });
+  });
+
+  it("shows the price in force once one has started, and nothing when unpriced", () => {
+    const now = v(1, 5, "2032-01-01");
+    expect(shownPrice({ id: "x", rules: [now, v(2, 9, "2032-06-01")], inForce: now })).toBe(now);
+    expect(shownPrice({ id: "x", rules: [], inForce: null })).toBeNull();
   });
 });
