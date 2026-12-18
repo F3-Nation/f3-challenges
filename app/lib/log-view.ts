@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
-import { editableWindow, localToday } from "./dates";
+import { CENTRAL, editableWindow, localToday } from "./dates";
 import { notVoided, totals } from "./ledger";
 import {
   dayChoices,
@@ -14,9 +14,6 @@ import {
   type LogLine,
 } from "./log-lines";
 import { currentSeason } from "./season";
-
-/** With no season to say otherwise, a new day starts in Central time. */
-const CENTRAL = "America/Chicago";
 
 /**
  * Today in the current season's time zone: the date a log or undo page is drawn

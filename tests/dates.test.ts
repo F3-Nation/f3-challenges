@@ -5,6 +5,7 @@ import {
   dayHasTurned,
   editableWindow,
   isRealDate,
+  localTime,
   localToday,
   msToNextMidnight,
   weekStart,
@@ -22,6 +23,14 @@ describe("localToday", () => {
     // Central is UTC-6 in winter and UTC-5 in summer, so midnight moves an hour.
     expect(localToday("America/Chicago", new Date("2027-07-01T04:59:00Z"))).toBe("2027-06-30");
     expect(localToday("America/Chicago", new Date("2027-07-01T05:00:00Z"))).toBe("2027-07-01");
+  });
+});
+
+describe("localTime", () => {
+  it("shows a moment in Central time, not UTC, standard and daylight", () => {
+    // ICU may put a narrow no-break space before PM, which \s matches.
+    expect(localTime(new Date("2026-12-17T22:38:00Z"))).toMatch(/^Dec 17, 4:38\sPM CST$/);
+    expect(localTime(new Date("2027-03-15T04:05:00Z"))).toMatch(/^Mar 14, 11:05\sPM CDT$/);
   });
 });
 

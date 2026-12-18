@@ -42,11 +42,23 @@ DATABASE_URL=$FAKE npm run dev
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
 | `npm run import:aos` | Add AOs from the public workout list (no key needed). |
+| `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
 | `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
 | `npm run db:fake:setup` | Create and migrate the local `f3_challenges_fake` database. |
 | `npm run db:local:up` / `db:local:down` | Start or stop the local database. |
 
 The seed and import scripts stop on an unknown flag or a bad date with one line. A seed or import that writes to a database other than localhost prints the host and asks for it to be typed back. Only a person runs those, in their own terminal.
+
+## Organizers
+
+Organizers sign in at `/organizer/sign-in` with an emailed code. A row in the `user` table is the allowlist: an address that is not there gets the same "a code is on its way" answer and no email. Outside production the code is printed in the server log instead of sent, so local work needs no mail account.
+
+```bash
+npm run organizer:add        # type a name, then an address such as you@example.com
+npm run dev                  # sign in at http://localhost:3000/organizer/sign-in, read the code in this terminal
+```
+
+Every organizer page and every organizer action calls `requireOrganizer()` itself. The roster page imports names and shows each personal link once. "New link" on a PAX ends the old link and signs out every phone that used it.
 
 ## The ledger
 

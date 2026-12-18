@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "ao_name_unq" ON "ao" USING btree (lower("name"));

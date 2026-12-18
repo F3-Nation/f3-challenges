@@ -66,3 +66,12 @@ export async function clearOfTurn() {
   const wait = noon.getTime() - now;
   if (wait < 60_000) await new Promise((r) => setTimeout(r, wait + 1_000));
 }
+
+/** Puts an organizer on the sign-in list. The address is an example.com one. */
+export async function addOrganizer(name: string, email: string) {
+  await query(
+    name,
+    `insert into "user" (id, name, email, email_verified) values ('e2e-organizer', 'Fake Organizer', $1, true) on conflict do nothing`,
+    [email],
+  );
+}
