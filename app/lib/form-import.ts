@@ -93,6 +93,32 @@ const Row = z.object({
 export type Unmatched = { line: number; name: string; reason: string };
 export type FormImportResult = { credited: number; repeated: number; unmatched: Unmatched[] };
 
+type Activity = Pick<typeof activity.$inferSelect, "name" | "aoKind">;
+
+/**
+ * The ledger's reasons are worded for a PAX at the log button ("Pick a date.").
+ * An organizer reading a terminal needs to know what is wrong with the row.
+ */
+export function forOrganizer(reason: string, row: { date: string; ao: string }, act: Activity): string {
+  const limit = /^Limit reached: (\d+) this season\.$/.exec(reason);
+  if (limit) return `Already credited: this PAX has ${act.name} ${limit[1]} times, its limit for the season.`;
+  const said: Record<string, string> = {
+    "Not open yet.": `${act.name} is not published.`,
+    "Log an amount for this one.": `${act.name} is logged as an amount. Add it on the organizer pages.`,
+    "Pick a date.": `The date ${row.date} is in the future.`,
+    "That date is outside this challenge.": `The date ${row.date} is outside the dates of ${act.name}.`,
+    "Add a short note.": `${act.name} needs a note, and the row has none.`,
+    "Pick an AO.": `No AO given, and ${act.name} needs one.`,
+    "Use the Outpost button for Outpost, and only for Outpost.":
+      act.aoKind === "outpost"
+        ? `${row.ao} is not an Outpost, and ${act.name} is only for Outposts.`
+        : `${row.ao} is an Outpost, and ${act.name} is not for Outposts.`,
+    "This one has no points yet.": `${act.name} has no points on ${row.date}.`,
+    "Already logged.": `Already credited: this PAX has ${act.name} on ${row.date} as many times as it counts.`,
+  };
+  return said[reason] ?? `The ledger refused it: ${reason}`;
+}
+
 /** The same row always gives the same id, so a second run adds nothing. */
 function requestId(fields: string[]): string {
   return `form-${createHash("sha256").update(JSON.stringify(fields)).digest("hex")}`;
@@ -103,7 +129,7 @@ function requestId(fields: string[]): string {
  * exact name. Rows that match nothing, or that the ledger refuses, come back in
  * `unmatched` for an organizer to read. Nothing is written for them.
  */
-export async function importForm(db: Db, text: string): Promise<FormImportResult> {
+export async function importForm(db: Db, text: string, now = new Date()): Promise<FormImportResult> {
   const [header, ...rows] = parseCsv(text);
   if (!header) throw new Error("The file is empty.");
   const at = columnIndexes(header);
@@ -163,8 +189,8 @@ export async function importForm(db: Db, text: string): Promise<FormImportResult
       source: "form",
       actor: "system:import-form",
       requestId: requestId([cell("timestamp"), row.name, row.activity, row.ao, row.date, row.note]),
-    });
-    if (!done.ok) skip(done.reason);
+    }, now);
+    if (!done.ok) skip(forOrganizer(done.reason, row, act));
     else if (done.repeated) result.repeated++;
     else result.credited++;
   }

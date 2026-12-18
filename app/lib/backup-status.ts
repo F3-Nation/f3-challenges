@@ -33,8 +33,19 @@ export async function backupStatus(db: Db, now = new Date()): Promise<BackupStat
   return statusOf(row, now);
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One sentence, ending in a period, so the red warning can follow it. */
 export function bannerText(s: BackupStatus): string {
   if (s.ageHours === null) return "No tested backup has reported in yet.";
-  const ago = s.ageHours === 0 ? "under an hour ago" : `${s.ageHours} ${s.ageHours === 1 ? "hour" : "hours"} ago`;
-  return `Last tested backup: ${ago}${s.entries === null ? "" : `, ${s.entries} entries`}`;
+  const ago = s.ageHours === 0 ? "under an hour ago" : `${count(s.ageHours, "hour", "hours")} ago`;
+  return `Last tested backup: ${ago}${s.entries === null ? "" : `, ${count(s.entries, "entry", "entries")}`}.`;
+}
+
+const CHECK = "Check the nightly backup before anything else.";
+
+/** What the organizer banner says, and whether it is red. Red also says what to do. */
+export function banner(s: BackupStatus | "unreadable"): { text: string; red: boolean } {
+  if (s === "unreadable") return { text: `The backup status could not be read. ${CHECK}`, red: true };
+  return s.stale ? { text: `${bannerText(s)} ${CHECK}`, red: true } : { text: bannerText(s), red: false };
 }

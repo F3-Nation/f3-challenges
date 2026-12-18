@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { importForm, parseCsv } from "@/app/lib/form-import";
+import { forOrganizer, importForm, parseCsv } from "@/app/lib/form-import";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season } from "@/db/schema";
 
@@ -110,10 +110,51 @@ describe("importForm", () => {
     expect(await countFor(`a-${tag}`)).toBe(before + 1);
   });
 
-  it("reports a row the ledger refuses, such as a missing required note", async () => {
-    const result = await importForm(db, csv(`2012-02-12 06:00:00,${ALPHA},${NOTE_ACT},,2012-02-12,`));
-    expect(result.credited).toBe(0);
-    expect(result.unmatched).toEqual([{ line: 2, name: ALPHA, reason: "Add a short note." }]);
+  it("says what is wrong with a row the ledger refuses, in words for an organizer, and writes nothing for it", async () => {
+    const before = await countFor(`a-${tag}`);
+    const file = csv(
+      `2012-02-12 06:00:00,${ALPHA},${NOTE_ACT},,2012-02-12,`,
+      // Inside the season, but after "now" below.
+      `2012-02-12 06:05:00,${ALPHA},${ACT},Fake AO ${tag},2012-02-20,`,
+      `2012-02-12 06:10:00,${ALPHA},${ACT},,2012-02-12,`,
+      `2012-02-12 06:15:00,${ALPHA},${ACT},Fake AO ${tag},2012-02-12,`,
+      // The same PAX, activity and day again, sent a minute later.
+      `2012-02-12 06:16:00,${ALPHA},${ACT},Fake AO ${tag},2012-02-12,`,
+    );
+    const now = new Date("2012-02-15T18:00:00Z");
+    const result = await importForm(db, file, now);
+    expect(result).toMatchObject({ credited: 1, repeated: 0 });
+    expect(result.unmatched).toEqual([
+      { line: 2, name: ALPHA, reason: `${NOTE_ACT} needs a note, and the row has none.` },
+      { line: 3, name: ALPHA, reason: "The date 2012-02-20 is in the future." },
+      { line: 4, name: ALPHA, reason: `No AO given, and ${ACT} needs one.` },
+      { line: 6, name: ALPHA, reason: `Already credited: this PAX has ${ACT} on 2012-02-12 as many times as it counts.` },
+    ]);
+    expect(await countFor(`a-${tag}`)).toBe(before + 1);
+
+    const again = await importForm(db, file, now);
+    expect(again).toMatchObject({ credited: 0, repeated: 1 });
+    expect(again.unmatched.map((u) => u.line)).toEqual([2, 3, 4, 6]);
+    expect(await countFor(`a-${tag}`)).toBe(before + 1);
+  });
+
+  it("words the ledger's other refusals for an organizer, and passes on one it does not know", () => {
+    const row = { date: "2012-02-12", ao: "Fake Hill" };
+    const post = { name: "Post at an AO", aoKind: "any_post" as const };
+    const outpost = { name: "Outpost", aoKind: "outpost" as const };
+    expect(forOrganizer("Use the Outpost button for Outpost, and only for Outpost.", row, post)).toBe(
+      "Fake Hill is an Outpost, and Post at an AO is not for Outposts.",
+    );
+    expect(forOrganizer("Use the Outpost button for Outpost, and only for Outpost.", row, outpost)).toBe(
+      "Fake Hill is not an Outpost, and Outpost is only for Outposts.",
+    );
+    expect(forOrganizer("Limit reached: 3 this season.", row, post)).toBe(
+      "Already credited: this PAX has Post at an AO 3 times, its limit for the season.",
+    );
+    expect(forOrganizer("That date is outside this challenge.", row, post)).toBe(
+      "The date 2012-02-12 is outside the dates of Post at an AO.",
+    );
+    expect(forOrganizer("Something new.", row, post)).toBe("The ledger refused it: Something new.");
   });
 
   it("stops on a file without the columns it needs, and writes nothing", async () => {

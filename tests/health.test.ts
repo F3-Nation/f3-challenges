@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bannerText, entriesFrom, statusOf } from "@/app/lib/backup-status";
+import { banner, bannerText, entriesFrom, statusOf } from "@/app/lib/backup-status";
 import { GET as health } from "@/app/api/health/route";
 import { POST as heartbeatPost } from "@/app/api/ops/heartbeat/route";
 import { getDb } from "@/db/client";
@@ -105,11 +105,37 @@ describe("the organizer banner text", () => {
   });
 
   it("says how long ago and how many entries, and goes red after 26 hours", () => {
-    expect(bannerText(statusOf({ at: at(5.9), detail: "live: 5|214|190|abc" }, now))).toBe("Last tested backup: 5 hours ago, 214 entries");
+    expect(bannerText(statusOf({ at: at(5.9), detail: "live: 5|214|190|abc" }, now))).toBe("Last tested backup: 5 hours ago, 214 entries.");
     expect(statusOf({ at: at(26), detail: null }, now).stale).toBe(false);
     expect(statusOf({ at: at(26.1), detail: null }, now).stale).toBe(true);
-    expect(bannerText(statusOf({ at: at(1.5), detail: null }, now))).toBe("Last tested backup: 1 hour ago");
+    expect(bannerText(statusOf({ at: at(1.5), detail: null }, now))).toBe("Last tested backup: 1 hour ago.");
     expect(bannerText(statusOf(undefined, now))).toBe("No tested backup has reported in yet.");
     expect(statusOf(undefined, now).stale).toBe(true);
+  });
+
+  it("says 1 entry, not 1 entries", () => {
+    expect(bannerText(statusOf({ at: at(3), detail: "live: 1|1|1|abc" }, now))).toBe("Last tested backup: 3 hours ago, 1 entry.");
+    expect(bannerText(statusOf({ at: at(0.5), detail: "live: 1|0|0|abc" }, now))).toBe("Last tested backup: under an hour ago, 0 entries.");
+  });
+
+  it("ends each sentence before the red warning starts the next", () => {
+    expect(banner(statusOf({ at: at(27), detail: "live: 12|214|300|abc" }, now))).toEqual({
+      red: true,
+      text: "Last tested backup: 27 hours ago, 214 entries. Check the nightly backup before anything else.",
+    });
+    expect(banner(statusOf({ at: at(27), detail: null }, now)).text).toBe(
+      "Last tested backup: 27 hours ago. Check the nightly backup before anything else.",
+    );
+    expect(banner(statusOf(undefined, now)).text).toBe(
+      "No tested backup has reported in yet. Check the nightly backup before anything else.",
+    );
+    expect(banner("unreadable")).toEqual({
+      red: true,
+      text: "The backup status could not be read. Check the nightly backup before anything else.",
+    });
+    expect(banner(statusOf({ at: at(5), detail: "live: 5|214|190|abc" }, now))).toEqual({
+      red: false,
+      text: "Last tested backup: 5 hours ago, 214 entries.",
+    });
   });
 });
