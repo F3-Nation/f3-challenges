@@ -124,7 +124,5 @@ export async function addPlaceholder(name: string, title: string): Promise<strin
   return row.id;
 }
 
-/** Runs one statement on a fake database. */
-export async function run(name: string, sql: string, params: unknown[] = []) {
-  await query(name, sql, params);
-}
+/** Runs one statement on a fake database, and returns its rows. */
+export const run = <T = Record<string, unknown>>(name: string, sql: string, params: unknown[] = []) => query<T>(name, sql, params);
