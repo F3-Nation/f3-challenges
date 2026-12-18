@@ -3,7 +3,7 @@ import type { Db } from "@/db/client";
 import { heartbeat } from "@/db/schema";
 
 /** Red after this many hours. The job runs nightly, so 26 allows one late run. */
-export const STALE_HOURS = 26;
+const STALE_HOURS = 26;
 
 export type BackupStatus = {
   /** Whole hours since the last backup reported in, or null if none has. */

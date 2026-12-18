@@ -159,7 +159,7 @@ describe("importForm", () => {
 
   it("stops on a file without the columns it needs, and writes nothing", async () => {
     const before = await countFor(`a-${tag}`);
-    await expect(importForm(db, "Timestamp,Who\n1,2\n")).rejects.toThrow(/needs these columns: name, activity, date/);
+    await expect(importForm(db, "Timestamp,Who\n1,2\n")).rejects.toThrow(/needs these columns: pax name, activity, activity date/);
     await expect(importForm(db, "")).rejects.toThrow("The file is empty.");
     expect(await countFor(`a-${tag}`)).toBe(before);
   });

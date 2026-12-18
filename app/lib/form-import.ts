@@ -48,14 +48,14 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-// A form's header can be worded a few ways. The first matching column wins.
+// The form's questions, as its CSV header names them, in any letter case.
 const COLUMNS = {
-  timestamp: ["timestamp"],
-  name: ["pax name", "pax", "f3 name", "name"],
-  activity: ["activity"],
-  ao: ["ao"],
-  date: ["activity date", "date"],
-  note: ["note", "notes"],
+  timestamp: "timestamp",
+  name: "pax name",
+  activity: "activity",
+  ao: "ao",
+  date: "activity date",
+  note: "note",
 } as const;
 type Column = keyof typeof COLUMNS;
 const REQUIRED: Column[] = ["name", "activity", "date"];
@@ -64,9 +64,9 @@ function columnIndexes(header: string[]): Record<Column, number> {
   const norm = header.map((h) => h.trim().toLowerCase().replace(/\s+/g, " "));
   const found = {} as Record<Column, number>;
   for (const key of Object.keys(COLUMNS) as Column[])
-    found[key] = norm.findIndex((h) => (COLUMNS[key] as readonly string[]).includes(h));
+    found[key] = norm.indexOf(COLUMNS[key]);
   const missing = REQUIRED.filter((k) => found[k] < 0);
-  if (missing.length) throw new Error(`The first row needs these columns: ${missing.join(", ")}.`);
+  if (missing.length) throw new Error(`The first row needs these columns: ${missing.map((k) => COLUMNS[k]).join(", ")}.`);
   return found;
 }
 
