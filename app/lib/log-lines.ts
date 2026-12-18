@@ -8,7 +8,7 @@ export type LogLine = {
   name: string;
   hint: string;
   section: "core" | "special";
-  kind: "claim" | "award";
+  kind: "claim" | "award" | "counter";
   aoKind: "any_post" | "outpost" | null;
   noteRequired: boolean;
   points: number;
@@ -19,6 +19,10 @@ export type LogLine = {
   /** First and last day this line is open. */
   from: string;
   to: string;
+  /** A counter's unit and target, and how much this PAX has added. Null and 0 for the rest. */
+  unit: string | null;
+  target: number | null;
+  soFar: number;
 };
 
 export type LiveCredit = { activityId: string; aoId: string | null; day: string };
@@ -57,6 +61,8 @@ export function isLoggedOut(
   aos: AoChoice[],
   selectedAo: string,
 ): boolean {
+  // A counter always takes more. Its one award is not a limit on adding.
+  if (line.kind === "counter") return false;
   if (!line.aoKind) return isUsedUp(line, live, day, null);
   if (line.aoKind === "any_post") return !!selectedAo && isUsedUp(line, live, day, selectedAo);
   const places = aosFor(line, aos);
@@ -69,6 +75,24 @@ export function capText(r: Pick<LogLine, "capCount" | "capPeriod" | "perAo" | "s
   const where = r.perAo ? " per AO" : "";
   const limit = r.seasonCap !== null ? `, up to ${r.seasonCap} this season` : "";
   return `${count}${where} ${per}${limit}`;
+}
+
+/** "1,250" or "2.5": an amount as PAX typed it, with at most two decimals. */
+export function amountText(n: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
+}
+
+type CountWords = Pick<LogLine, "kind" | "unit" | "target" | "capCount" | "capPeriod" | "perAo" | "seasonCap">;
+
+/** How often a line pays: "Once a day", or for a counter, "Once you reach 100 miles". */
+export function countText(line: CountWords): string {
+  if (line.kind === "counter" && line.target !== null) return `Once you reach ${amountText(line.target)} ${line.unit ?? ""}`.trim();
+  return capText(line);
+}
+
+/** "37 of 100 miles". */
+export function progressText(line: Pick<LogLine, "soFar" | "target" | "unit">): string {
+  return `${amountText(line.soFar)} of ${amountText(line.target ?? 0)} ${line.unit ?? ""}`.trim();
 }
 
 /** "January 1", from a plain date. */

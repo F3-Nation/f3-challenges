@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
 import { CENTRAL, editableWindow, localToday } from "./dates";
 import { notVoided, totals } from "./ledger";
 import {
+  amountText,
   dayChoices,
   longDay,
   rulesOn,
@@ -65,11 +66,11 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     };
   }
 
-  const [activities, rules, aoRows, credits, mine] = await Promise.all([
+  const [activities, rules, aoRows, credits, mine, amounts] = await Promise.all([
     db
       .select()
       .from(activity)
-      .where(and(eq(activity.seasonId, s.id), eq(activity.status, "published"), ne(activity.kind, "counter")))
+      .where(and(eq(activity.seasonId, s.id), eq(activity.status, "published")))
       .orderBy(asc(activity.sort), asc(activity.name)),
     db
       .select({ r: activityRule })
@@ -97,7 +98,21 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       )
       .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt)),
     totals(db, s.id, [paxId]),
+    // How much this PAX has added to each counter. Postgres adds, so decimals stay exact.
+    db
+      .select({ activityId: ledgerEntry.activityId, sum: sql<string>`sum(${ledgerEntry.quantity})::text` })
+      .from(ledgerEntry)
+      .where(
+        and(
+          eq(ledgerEntry.paxId, paxId),
+          eq(ledgerEntry.seasonId, s.id),
+          eq(ledgerEntry.kind, "progress"),
+          notVoided,
+        ),
+      )
+      .groupBy(ledgerEntry.activityId),
   ]);
+  const soFar = new Map(amounts.map((r) => [r.activityId, Number(r.sum)]));
 
   // The rule in force today for each line.
   const inForce = rulesOn(rules.map((x) => x.r), window.to);
@@ -107,7 +122,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     const rule = inForce.get(a.id);
     const from = a.startsOn ?? s.startsOn;
     const to = a.endsOn ?? s.endsOn;
-    if (!rule || a.kind === "counter" || from > window.to || to < window.from) continue;
+    if (!rule || from > window.to || to < window.from) continue;
     lines.push({
       id: a.id,
       slug: a.slug,
@@ -124,6 +139,9 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       seasonCap: rule.seasonCap,
       from,
       to,
+      unit: a.unit,
+      target: rule.target,
+      soFar: soFar.get(a.id) ?? 0,
     });
   }
   // Core lines first, each group in the order the organizers set.
@@ -155,6 +173,8 @@ export type HistoryRow = {
   name: string;
   aoName: string | null;
   points: number;
+  /** For a counter's amount, "12 miles". Null for the rest. */
+  amount: string | null;
   note: string | null;
   /** Who undid it, when it has been undone. */
   voidedBy: "you" | "an organizer" | "the system" | null;
@@ -184,6 +204,8 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
       .select({
         e: ledgerEntry,
         activityName: activity.name,
+        activityKind: activity.kind,
+        unit: activity.unit,
         aoName: ao.name,
         voidSource: v.source,
       })
@@ -208,7 +230,7 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
     seasonName: s.name,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
-    rows: rows.map(({ e, activityName, aoName, voidSource }) => {
+    rows: rows.map(({ e, activityName, activityKind, unit, aoName, voidSource }) => {
       const voidedBy = !voidSource
         ? null
         : voidSource === "pax"
@@ -219,13 +241,22 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
       return {
         id: e.id,
         day: e.activityDate,
-        name: e.kind === "adjust" ? "Correction by an organizer" : (activityName ?? "Entry"),
+        name:
+          e.kind === "adjust"
+            ? "Correction by an organizer"
+            : activityKind === "counter" && e.kind === "credit"
+              ? `${activityName}, target reached`
+              : (activityName ?? "Entry"),
         aoName,
         points: e.points,
+        amount: e.kind === "progress" ? `${amountText(e.quantity)} ${unit ?? ""}`.trim() : null,
         note: e.note,
         voidedBy,
         canUndo:
-          e.kind === "credit" && e.source === "pax" && !voidedBy && e.activityDate >= window.from,
+          (e.kind === "credit" || e.kind === "progress") &&
+          e.source === "pax" &&
+          !voidedBy &&
+          e.activityDate >= window.from,
       };
     }),
   };

@@ -1,0 +1,211 @@
+import { and, eq, sql } from "drizzle-orm";
+import type { Db, Tx } from "@/db/client";
+import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
+import { claimKey } from "./claim-key";
+import { newId } from "./ids";
+import { entryProblem, lockPax, notVoided, ruleOn, type AfterVoid, type LedgerRow, type Source } from "./ledger";
+import { amountText } from "./log-lines";
+
+// A counter adds up amounts, such as miles, to a target. Each amount is a
+// `progress` row with 0 points. The points come from one `credit` written by
+// the evaluator when the live amounts reach the target. Undoing an amount that
+// takes the sum back below the target voids that credit in the same transaction.
+
+export const EVALUATOR = "system:progress";
+
+export type ProgressInput = {
+  paxId: string;
+  activityId: string;
+  amount: number;
+  day: string;
+  note?: string;
+  source: Source;
+  actor: string;
+  requestId: string;
+};
+
+export type ProgressResult =
+  | {
+      ok: true;
+      entry: LedgerRow;
+      /** The live award after this amount, new or earlier, or null. */
+      award: LedgerRow | null;
+      /** True when this amount wrote the award. */
+      awarded: boolean;
+      soFar: number;
+      target: number;
+      unit: string;
+      repeated: boolean;
+    }
+  | { ok: false; reason: string };
+
+const no = (reason: string): ProgressResult => ({ ok: false, reason });
+
+/** The sum of a PAX's live amounts for one counter. Postgres adds them, so decimals stay exact. */
+export async function amountSoFar(tx: Tx | Db, paxId: string, activityId: string): Promise<number> {
+  const [row] = await tx
+    .select({ sum: sql<string>`coalesce(sum(${ledgerEntry.quantity}), 0)::text` })
+    .from(ledgerEntry)
+    .where(
+      and(
+        eq(ledgerEntry.paxId, paxId),
+        eq(ledgerEntry.activityId, activityId),
+        eq(ledgerEntry.kind, "progress"),
+        notVoided,
+      ),
+    );
+  return Number(row.sum);
+}
+
+/** The counter's live award for this PAX, with the target it was paid at. */
+async function liveAward(tx: Tx, paxId: string, activityId: string) {
+  const [row] = await tx
+    .select({ e: ledgerEntry, target: activityRule.target })
+    .from(ledgerEntry)
+    .innerJoin(activityRule, eq(activityRule.id, ledgerEntry.ruleId))
+    .where(
+      and(
+        eq(ledgerEntry.paxId, paxId),
+        eq(ledgerEntry.activityId, activityId),
+        eq(ledgerEntry.kind, "credit"),
+        notVoided,
+      ),
+    )
+    .limit(1);
+  return row;
+}
+
+/**
+ * Whether an organizer took this counter's award away from this PAX. The
+ * evaluator never pays it back on its own after that.
+ */
+async function takenByOrganizer(tx: Tx, paxId: string, activityId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: ledgerEntry.id })
+    .from(ledgerEntry)
+    .where(
+      and(
+        eq(ledgerEntry.paxId, paxId),
+        eq(ledgerEntry.activityId, activityId),
+        eq(ledgerEntry.kind, "void"),
+        eq(ledgerEntry.source, "organizer"),
+        sql`${ledgerEntry.claimKey} is not null`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Adds an amount to a counter, and pays its points once the sum reaches the target. */
+export async function addProgress(db: Db, input: ProgressInput, now = new Date()): Promise<ProgressResult> {
+  return db.transaction(async (tx) => {
+    await lockPax(tx, input.paxId);
+
+    const [found] = await tx
+      .select({ a: activity, s: season })
+      .from(activity)
+      .innerJoin(season, eq(season.id, activity.seasonId))
+      .where(eq(activity.id, input.activityId));
+
+    const [earlier] = await tx.select().from(ledgerEntry).where(eq(ledgerEntry.requestId, input.requestId));
+    if (earlier) {
+      if (earlier.paxId !== input.paxId || earlier.kind !== "progress" || !found) return no("That request was already used.");
+      // A retry after a dropped connection: answer with how things stand now.
+      const award = await liveAward(tx, input.paxId, found.a.id);
+      const rule = earlier.ruleId ? (await tx.select().from(activityRule).where(eq(activityRule.id, earlier.ruleId)))[0] : undefined;
+      return {
+        ok: true,
+        entry: earlier,
+        award: award?.e ?? null,
+        awarded: false,
+        soFar: await amountSoFar(tx, input.paxId, found.a.id),
+        target: rule?.target ?? 0,
+        unit: found.a.unit ?? "",
+        repeated: true,
+      };
+    }
+
+    if (!found || found.a.status !== "published") return no("Not open yet.");
+    const { a, s } = found;
+    if (a.kind !== "counter" || !a.unit) return no("Tap Log for this one.");
+    if (!Number.isFinite(input.amount) || input.amount <= 0) return no("Enter an amount above 0.");
+    const bad = entryProblem(a, s, input, now);
+    if (bad) return no(bad);
+
+    const rule = await ruleOn(tx, a.id, input.day);
+    if (!rule || rule.target === null) return no("This one has no points yet.");
+    if (input.amount > rule.target)
+      return no(`Enter at most ${amountText(rule.target)} ${a.unit} at a time.`);
+
+    const [entry] = await tx
+      .insert(ledgerEntry)
+      .values({
+        id: newId(),
+        seasonId: s.id,
+        paxId: input.paxId,
+        activityId: a.id,
+        ruleId: rule.id,
+        kind: "progress",
+        source: input.source,
+        activityDate: input.day,
+        quantity: input.amount,
+        points: 0,
+        note: input.note?.trim() || null,
+        actor: input.actor,
+        requestId: input.requestId,
+      })
+      .returning();
+
+    const soFar = await amountSoFar(tx, input.paxId, a.id);
+    const earlierAward = await liveAward(tx, input.paxId, a.id);
+    let award = earlierAward?.e ?? null;
+    let awarded = false;
+    // Paid once: never while an award is live, and never again after an
+    // organizer took it away. The unique claim index backs this up.
+    if (soFar >= rule.target && !award && !(await takenByOrganizer(tx, input.paxId, a.id))) {
+      [award] = await tx
+        .insert(ledgerEntry)
+        .values({
+          id: newId(),
+          seasonId: s.id,
+          paxId: input.paxId,
+          activityId: a.id,
+          ruleId: rule.id,
+          kind: "credit",
+          source: "evaluator",
+          activityDate: input.day,
+          points: rule.points,
+          claimKey: claimKey({ paxId: input.paxId, activityId: a.id, aoId: null, period: "season", day: input.day, slot: 0 }),
+          actor: EVALUATOR,
+          requestId: `award:${entry.id}`,
+        })
+        .returning();
+      awarded = true;
+    }
+    return { ok: true, entry, award, awarded, soFar, target: rule.target, unit: a.unit, repeated: false };
+  });
+}
+
+/**
+ * Pass to `voidEntry` as `then`. When the voided row was an amount and the sum
+ * is now below the target the award was paid at, voids the award too.
+ */
+export const settleProgress: AfterVoid = async (tx, voided) => {
+  if (voided.kind !== "progress" || !voided.activityId) return;
+  const award = await liveAward(tx, voided.paxId, voided.activityId);
+  if (!award || award.target === null) return;
+  if ((await amountSoFar(tx, voided.paxId, voided.activityId)) >= award.target) return;
+  await tx.insert(ledgerEntry).values({
+    id: newId(),
+    seasonId: award.e.seasonId, // the trigger copies the rest from the award
+    paxId: award.e.paxId,
+    kind: "void",
+    source: "evaluator",
+    activityDate: award.e.activityDate,
+    points: 0,
+    voidsId: award.e.id,
+    note: "Below the target after an undo",
+    actor: EVALUATOR,
+    requestId: `unaward:${voided.id}:${award.e.id}`,
+  });
+};

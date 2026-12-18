@@ -19,7 +19,7 @@ const { requireOrganizer } = await import("@/app/lib/auth");
 const actions = await import("@/app/organizer/(signed-in)/specials/actions");
 const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
-const { ALREADY_LOGGED, POINTS_MESSAGE } = await import("@/app/lib/special-checks");
+const { ALREADY_LOGGED, POINTS_MESSAGE, TARGET_MESSAGE, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
 const { loadSpecial, shownPrice } = await import("@/app/lib/specials-view");
 
@@ -472,6 +472,7 @@ describe("every specials action", () => {
       addRuleAction: { activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-10" },
       publishAction: { activityId: id },
       retireAction: { activityId: id },
+      setKindAction: { activityId: id, kind: "counter", unit: "miles" },
     } satisfies Record<keyof typeof actions, Record<string, string>>;
   };
 
@@ -521,6 +522,13 @@ describe("every specials action", () => {
     ["an empty times box", "addRuleAction", { capCount: "" }, "Enter how many times it counts, from 1 to 20."],
     ["a period that does not exist", "addRuleAction", { capPeriod: "year" }, "Pick how often it counts."],
     ["no name", "createSpecialAction", { name: "   " }, "Enter a name."],
+    ["a counter with an empty target box", "createSpecialAction", { kind: "counter", unit: "miles", target: "" }, TARGET_MESSAGE],
+    ["a counter with a target of 0", "createSpecialAction", { kind: "counter", unit: "miles", target: "0" }, TARGET_MESSAGE],
+    ["a counter with no unit", "createSpecialAction", { kind: "counter", unit: " ", target: "100" }, UNIT_MESSAGE],
+    ["a type that does not exist", "createSpecialAction", { kind: "award" }, "Pick how PAX log it."],
+    ["a type that does not exist for a change", "setKindAction", { kind: "award" }, "Pick how PAX log it."],
+    ["a unit with digits", "setKindAction", { unit: "10k" }, UNIT_MESSAGE],
+    ["a target of 1.5", "addRuleAction", { target: "1.5" }, TARGET_MESSAGE],
     ["a name that is too long", "updateDetailsAction", { name: "x".repeat(81) }, "Keep the name to 80 characters or fewer."],
     ["a rule that is too long", "updateDetailsAction", { hint: "x".repeat(301) }, "Keep the rule to 300 characters or fewer."],
   ] as const)("returns a message and writes nothing for %s", async (_what, name, change, reason) => {
@@ -551,6 +559,7 @@ describe("the price the specials list shows", () => {
     capPeriod: "day" as const,
     perAo: false,
     seasonCap: null,
+    target: null,
     effectiveFrom,
   });
 

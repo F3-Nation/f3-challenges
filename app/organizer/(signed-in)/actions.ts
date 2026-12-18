@@ -7,6 +7,7 @@ import { ADJUST_MAX, adjust } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { newId } from "@/app/lib/ids";
 import { credit, voidEntry } from "@/app/lib/ledger";
+import { settleProgress } from "@/app/lib/progress";
 import { reissueLink } from "@/app/lib/pax-session";
 import { NAME_MAX, ROSTER_MAX, importRoster } from "@/app/lib/roster";
 import { getDb } from "@/db/client";
@@ -87,6 +88,8 @@ export async function voidAction(_: unknown, form: FormData): Promise<Done> {
     note: input.data.reason,
     source: "organizer",
     actor,
+    // Voiding an amount that drops below the target takes the award back with it.
+    then: settleProgress,
   });
   if (!result.ok) return result;
   revalidatePath("/organizer", "layout");

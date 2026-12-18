@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season, user } from "@/db/schema";
 import { notVoided } from "./ledger";
+import { amountText } from "./log-lines";
 import { currentSeason } from "./season";
 
 /** The season organizers work in: the current one, else the latest. */
@@ -56,6 +57,14 @@ export type PaxHistoryRow = {
   canVoid: boolean;
 };
 
+/** What a row was, in words: "Correction", "Undo", or the challenge, with the amount for a counter. */
+function rowLabel(e: typeof ledgerEntry.$inferSelect, activityName: string | null, unit: string | null): string {
+  if (e.kind === "adjust") return "Correction";
+  if (e.kind === "void") return "Undo";
+  const name = activityName ?? "Entry";
+  return e.kind === "progress" ? `${name}, ${amountText(e.quantity)} ${unit ?? ""}`.trim() : name;
+}
+
 /** Who did it, in words an organizer can read. `actor` is "pax:<id>", "org:<user id>" or "system:<job>". */
 export const actorLabel = (actor: string, orgName: string | null) =>
   actor.startsWith("org:") ? (orgName ?? "an organizer") : actor.startsWith("pax:") ? "the PAX" : "the system";
@@ -67,6 +76,7 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
     .select({
       e: ledgerEntry,
       activityName: activity.name,
+      unit: activity.unit,
       aoName: ao.name,
       orgName: user.name,
       voidRow: v.id,
@@ -78,13 +88,12 @@ export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): P
     .leftJoin(v, eq(v.voidsId, ledgerEntry.id))
     .where(and(eq(ledgerEntry.paxId, paxId), eq(ledgerEntry.seasonId, seasonId)))
     .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt));
-  return rows.map(({ e, activityName, aoName, orgName, voidRow }) => ({
+  return rows.map(({ e, activityName, unit, aoName, orgName, voidRow }) => ({
     id: e.id,
     seasonId: e.seasonId,
     day: e.activityDate,
     kind: e.kind,
-    label:
-      e.kind === "adjust" ? "Correction" : e.kind === "void" ? "Undo" : (activityName ?? "Entry"),
+    label: rowLabel(e, activityName, unit),
     aoName,
     points: e.points,
     note: e.note,
@@ -131,7 +140,7 @@ export type ActivityRow = {
 /** The latest ledger rows across every PAX. */
 export async function loadLatestRows(db: Db, limit = 200): Promise<ActivityRow[]> {
   const rows = await db
-    .select({ e: ledgerEntry, paxName: pax.name, activityName: activity.name, aoName: ao.name, orgName: user.name })
+    .select({ e: ledgerEntry, paxName: pax.name, activityName: activity.name, unit: activity.unit, aoName: ao.name, orgName: user.name })
     .from(ledgerEntry)
     .innerJoin(pax, eq(pax.id, ledgerEntry.paxId))
     .leftJoin(activity, eq(activity.id, ledgerEntry.activityId))
@@ -139,12 +148,12 @@ export async function loadLatestRows(db: Db, limit = 200): Promise<ActivityRow[]
     .leftJoin(user, sql`'org:' || ${user.id} = ${ledgerEntry.actor}`)
     .orderBy(desc(ledgerEntry.createdAt))
     .limit(limit);
-  return rows.map(({ e, paxName, activityName, aoName, orgName }) => ({
+  return rows.map(({ e, paxName, activityName, unit, aoName, orgName }) => ({
     id: e.id,
     createdAt: e.createdAt,
     paxName,
     day: e.activityDate,
-    label: e.kind === "adjust" ? "Correction" : e.kind === "void" ? "Undo" : (activityName ?? "Entry"),
+    label: rowLabel(e, activityName, unit),
     aoName,
     points: e.points,
     note: e.note,

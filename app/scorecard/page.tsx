@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Medal } from "@phosphor-icons/react/dist/ssr";
-import { and, asc, eq, ne } from "drizzle-orm";
-import { capText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
+import { and, asc, eq } from "drizzle-orm";
+import { countText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
 import { localToday } from "@/app/lib/dates";
 import { currentSeason } from "@/app/lib/season";
 import { Nav } from "@/app/nav";
@@ -36,7 +36,7 @@ export default async function Scorecard() {
     db
       .select()
       .from(activity)
-      .where(and(eq(activity.seasonId, s.id), eq(activity.status, "published"), ne(activity.kind, "counter")))
+      .where(and(eq(activity.seasonId, s.id), eq(activity.status, "published")))
       .orderBy(asc(activity.sort), asc(activity.name)),
     db
       .select({ r: activityRule })
@@ -68,7 +68,7 @@ export default async function Scorecard() {
               <li key={a.id} className="flex items-start gap-3 rounded-xl border border-slate-300 bg-white p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.name}</p>
-                  <p className="text-sm text-slate-700">{capText(rule)}</p>
+                  <p className="text-sm text-slate-700">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
                   {lineHint(a) && <p className="text-sm text-slate-700">{lineHint(a)}</p>}
                 </div>
                 <p className="shrink-0 text-lg font-black">{rule.points}</p>

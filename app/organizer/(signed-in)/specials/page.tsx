@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { localToday } from "@/app/lib/dates";
-import { capText, longDay } from "@/app/lib/log-lines";
+import { countText, longDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { loadSpecials, shownPrice, type SpecialRow } from "@/app/lib/specials-view";
 import { getDb } from "@/db/client";
@@ -24,7 +24,7 @@ function summary(row: SpecialRow) {
   if (!rule) return "No points yet";
   const when = row.inForce ? "" : `, from ${longDay(rule.effectiveFrom)}`;
   // "Once per AO a day" reads "once per AO a day" mid-sentence: only the first letter drops.
-  const cap = capText(rule);
+  const cap = countText({ ...rule, kind: row.kind, unit: row.unit });
   return `${rule.points} point${rule.points === 1 ? "" : "s"}, ${cap[0].toLowerCase()}${cap.slice(1)}${when}`;
 }
 

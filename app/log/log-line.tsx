@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { capText, lineHint, type LogLine } from "@/app/lib/log-lines";
+import { countText, lineHint, progressText, type LogLine } from "@/app/lib/log-lines";
 
 // One line of the log page, without what it does when pressed. The organizer's
 // "PAX will see" preview draws the same parts, so the two cannot drift apart.
@@ -10,7 +10,10 @@ export const LOG_BUTTON =
 const TOGGLE_BUTTON =
   "min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900 disabled:border-slate-300 disabled:text-slate-700";
 
-type Words = Pick<LogLine, "name" | "hint" | "kind" | "points" | "capCount" | "capPeriod" | "perAo" | "seasonCap">;
+type Words = Pick<
+  LogLine,
+  "name" | "hint" | "kind" | "points" | "capCount" | "capPeriod" | "perAo" | "seasonCap" | "unit" | "target"
+>;
 
 export const pointsText = (points: number) => `${points} point${points === 1 ? "" : "s"}`;
 
@@ -28,7 +31,7 @@ export function LineHead({ line, detail, children }: { line: Words; detail?: str
       {/* A long name with no spaces breaks, so a phone never scrolls sideways. */}
       <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="font-semibold">{line.name}</p>
-        <p className="text-sm text-slate-700">{detail ?? `${pointsText(line.points)} · ${capText(line)}`}</p>
+        <p className="text-sm text-slate-700">{detail ?? `${pointsText(line.points)} · ${countText(line)}`}</p>
         {hint && <p className="text-sm text-slate-700">{hint}</p>}
       </div>
       {children}
@@ -51,5 +54,46 @@ export function OpenFormButton({ children = "Log", ...props }: Omit<ComponentPro
     <button type="button" {...props} className={TOGGLE_BUTTON}>
       {children}
     </button>
+  );
+}
+
+/** "37 of 100 miles" under a counter, and "Target reached" once it is. */
+export function CounterStatus({ line }: { line: Pick<LogLine, "soFar" | "target" | "unit"> }) {
+  const reached = line.target !== null && line.soFar >= line.target;
+  return (
+    <p className="mt-2 text-sm font-semibold text-slate-900">
+      {progressText(line)}
+      {reached ? ". Target reached." : ""}
+    </p>
+  );
+}
+
+/**
+ * A counter's amount box with its button beside it. The box is plain text with
+ * a decimal keypad, read on the server as the PAX typed it.
+ */
+export function AmountRow({
+  unit,
+  button,
+  inputProps,
+}: {
+  unit: string;
+  button: ReactNode;
+  inputProps?: Omit<ComponentProps<"input">, "className">;
+}) {
+  return (
+    <div className="mt-2 flex items-end gap-2">
+      <label className="block min-w-0 flex-1 text-sm font-semibold">
+        {unit.charAt(0).toUpperCase() + unit.slice(1)} to add
+        <input
+          name="amount"
+          inputMode="decimal"
+          autoComplete="off"
+          {...inputProps}
+          className="mt-1 h-11 w-full rounded-xl border border-slate-500 bg-white px-3 text-base"
+        />
+      </label>
+      <span className="shrink-0">{button}</span>
+    </div>
   );
 }

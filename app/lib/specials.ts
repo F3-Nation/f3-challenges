@@ -4,7 +4,19 @@ import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
 import { isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
 import { longDay } from "./log-lines";
-import { ALREADY_LOGGED, checkRule, HINT_MAX, NAME_MAX, ruleProblem, type RuleInput } from "./special-checks";
+import {
+  ALREADY_LOGGED,
+  checkRule,
+  HINT_MAX,
+  NAME_MAX,
+  NO_TARGET_ON_TAP,
+  ruleProblem,
+  TARGET_MESSAGE,
+  TYPE_LOCKED,
+  UNIT_MESSAGE,
+  unitProblem,
+  type RuleInput,
+} from "./special-checks";
 
 // What an organizer can do to a challenge: make one, price it, change its words
 // and dates, show it and hide it. None of these writes to the ledger, so no
@@ -58,6 +70,23 @@ function refusedBy(e: unknown): string | null {
 }
 const NAME_INDEX = "activity_name_unq";
 
+/**
+ * The database's own refusals, in words an organizer can act on, or null. The
+ * app checks these first; this covers a save that races another one.
+ */
+function plainRefusal(e: unknown): string | null {
+  for (const err of [e, (e as { cause?: unknown })?.cause] as { code?: string; constraint?: string; message?: string }[]) {
+    if (err?.code === "23514" && err.constraint === "activity_unit_ck") return UNIT_MESSAGE;
+    if (err?.code === "23514" && err.constraint === "rule_target_ck") return TARGET_MESSAGE;
+    if (err?.code !== "P0001") continue;
+    if (/type cannot change/.test(err.message ?? "")) return TYPE_LOCKED;
+    if (/needs a target/.test(err.message ?? "")) return TARGET_MESSAGE;
+    if (/only a counter/.test(err.message ?? "")) return NO_TARGET_ON_TAP;
+    if (/set points before/.test(err.message ?? "")) return "Set points before publishing.";
+  }
+  return null;
+}
+
 /** Locks the activity row, so two organizers cannot add the same version at once. */
 async function lockActivity(tx: Tx, activityId: string) {
   const [found] = await tx
@@ -109,6 +138,7 @@ async function insertRule(
 ): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
   const bad = ruleProblem(r, s);
   if (bad) return no(bad);
+  if (a.kind !== "counter" && (r.target ?? null) !== null) return no(NO_TARGET_ON_TAP);
   if (r.effectiveFrom <= localToday(s.timezone, now) && (await hasLedgerRows(tx, a.id))) return no(ALREADY_LOGGED);
 
   const [latest] = await tx
@@ -117,12 +147,20 @@ async function insertRule(
     .where(eq(activityRule.activityId, a.id))
     .orderBy(desc(activityRule.version))
     .limit(1);
+  // A counter pays once, when the sum reaches the target. Its target stays as
+  // the last version had it unless a new one is given.
+  const counter = a.kind === "counter";
+  const target = counter ? (r.target ?? latest?.target ?? null) : null;
+  if (counter && target === null) return no(TARGET_MESSAGE);
+  const capCount = counter ? 1 : r.capCount;
+  const capPeriod = counter ? "season" : r.capPeriod;
   if (latest) {
     // A press repeated after a dropped connection saves one version, not two.
     if (
       latest.points === r.points &&
-      latest.capCount === r.capCount &&
-      latest.capPeriod === r.capPeriod &&
+      latest.capCount === capCount &&
+      latest.capPeriod === capPeriod &&
+      latest.target === target &&
       latest.effectiveFrom === r.effectiveFrom
     )
       return { ok: true, ruleId: latest.id, repeated: true };
@@ -137,12 +175,12 @@ async function insertRule(
     activityId: a.id,
     version: (latest?.version ?? 0) + 1,
     points: r.points,
-    capCount: r.capCount,
-    capPeriod: r.capPeriod,
+    capCount,
+    capPeriod,
     // Where it counts and any season limit stay as the last version had them.
     perAo: latest?.perAo ?? false,
     seasonCap: latest?.seasonCap ?? null,
-    target: latest?.target ?? null,
+    target,
     effectiveFrom: r.effectiveFrom,
     createdBy: actor,
   });
@@ -156,6 +194,9 @@ export type NewActivity = {
   startsOn: string | null;
   endsOn: string | null;
   noteRequired: boolean;
+  /** "counter" adds up amounts in `unit` to the rule's target. Left out, a one-tap claim. */
+  kind?: "claim" | "counter";
+  unit?: string | null;
   /**
    * Left out, the activity is an unpriced draft, like the February placeholder.
    * With no start date the points count from the first day of its window.
@@ -177,6 +218,8 @@ async function madeBy(db: Db | Tx, requestId: string | undefined) {
 export async function createActivity(db: Db, input: NewActivity, now = new Date()): Promise<SpecialResult<{ id: string }>> {
   const name = input.name.trim();
   const hint = input.hint.trim();
+  const kind = input.kind ?? "claim";
+  const unit = kind === "counter" ? (input.unit ?? "").trim() : null;
   try {
     return await db.transaction(async (tx) => {
       // Before the name check: the first press already took this name.
@@ -184,7 +227,9 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
       if (earlier) return { ok: true, id: earlier.id };
       const [s] = await tx.select().from(season).where(eq(season.id, input.seasonId));
       if (!s) return no("That season is not here.");
-      const bad = checkDetails({ name, hint, startsOn: input.startsOn, endsOn: input.endsOn }, s);
+      const bad =
+        checkDetails({ name, hint, startsOn: input.startsOn, endsOn: input.endsOn }, s) ??
+        (unit === null ? null : unitProblem(unit));
       if (bad) return no(bad);
       if (await nameTaken(tx, s.id, name)) return no(NAME_TAKEN);
 
@@ -208,7 +253,8 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
           name,
           hint,
           section: "special",
-          kind: "claim",
+          kind,
+          unit,
           status: "draft",
           noteRequired: input.noteRequired,
           startsOn: input.startsOn,
@@ -229,6 +275,8 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
     });
   } catch (e) {
     if (e instanceof Refused) return no(e.message);
+    const plain = plainRefusal(e);
+    if (plain) return no(plain);
     const index = refusedBy(e);
     if (index === null) throw e;
     // The same press arrived twice at once, and the other one saved it.
@@ -247,11 +295,48 @@ export type RuleChange = RuleInput & { activityId: string; actor: string };
 export async function addRule(db: Db, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
   const bad = checkRule(input);
   if (bad) return no(bad);
-  return db.transaction(async (tx) => {
-    const found = await lockActivity(tx, input.activityId);
-    if (!found) return no("That challenge is not here.");
-    return insertRule(tx, found.a, found.s, input, input.actor, now);
-  });
+  try {
+    return await db.transaction(async (tx) => {
+      const found = await lockActivity(tx, input.activityId);
+      if (!found) return no("That challenge is not here.");
+      return insertRule(tx, found.a, found.s, input, input.actor, now);
+    });
+  } catch (e) {
+    const plain = plainRefusal(e);
+    if (plain) return no(plain);
+    throw e;
+  }
+}
+
+/**
+ * One tap, or adds up to a target in `unit`. The type can change only while
+ * the challenge has no points: after that the database refuses, and so does this.
+ */
+export async function setKind(
+  db: Db,
+  input: { activityId: string; kind: "claim" | "counter"; unit: string | null; actor: string },
+): Promise<SpecialResult> {
+  const unit = input.kind === "counter" ? (input.unit ?? "").trim() : null;
+  if (unit !== null) {
+    const bad = unitProblem(unit);
+    if (bad) return no(bad);
+  }
+  try {
+    return await db.transaction(async (tx) => {
+      const found = await lockActivity(tx, input.activityId);
+      if (!found) return no("That challenge is not here.");
+      if (found.a.kind === "award") return no(TYPE_LOCKED);
+      await tx
+        .update(activity)
+        .set({ kind: input.kind, unit, updatedBy: input.actor, updatedAt: new Date() })
+        .where(eq(activity.id, found.a.id));
+      return { ok: true };
+    });
+  } catch (e) {
+    const plain = plainRefusal(e);
+    if (plain) return no(plain);
+    throw e;
+  }
 }
 
 export type Details = {
