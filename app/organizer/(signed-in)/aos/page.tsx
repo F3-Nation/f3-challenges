@@ -1,6 +1,7 @@
 import { asc } from "drizzle-orm";
 import type { Metadata } from "next";
 import { requireOrganizer } from "@/app/lib/auth";
+import { GAUNTLET_LIST_RULE } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
 import { ao } from "@/db/schema";
 import { addAoAction, updateAoAction } from "../actions";
@@ -49,6 +50,11 @@ export default async function Aos() {
     <main>
       <h1 className="text-2xl font-black">AOs</h1>
       <p className="mt-1 text-slate-700">Turn an AO off to hide it from the log page. Points already earned there stay.</p>
+      <p className="mt-2 text-slate-700">
+        The Gauntlet and the Modified Gauntlet are worked out from posts at the AOs marked &ldquo;Counts for the Gauntlet&rdquo;.{" "}
+        <span className="font-semibold">{GAUNTLET_LIST_RULE}</span> Before the season opens it can change any day. Awards
+        already paid stay when the list changes.
+      </p>
       <ul className="mt-4 space-y-3">
         {rows.map((r) => (
           <li key={r.id} className="rounded-xl border border-slate-300 bg-white p-3">

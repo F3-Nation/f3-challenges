@@ -68,7 +68,7 @@ describe("scorecard data", () => {
     expect(SCORECARD_2027.filter((l) => l.noteRequired).map((l) => l.slug)).toEqual(["black-ops-q", "dr", "fng"]);
   });
 
-  it("awards gauntlet, gauntlet-modified and six-pack by hand", () => {
+  it("has three award lines, worked out from posts: gauntlet, gauntlet-modified and six-pack", () => {
     expect(SCORECARD_2027.filter((l) => l.kind === "award").map((l) => l.slug)).toEqual([
       "gauntlet",
       "gauntlet-modified",
@@ -126,9 +126,11 @@ describe("the scorecard page's rules", () => {
     expect(rulesOn(changed, "2027-02-01").get("post")?.version).toBe(2);
   });
 
-  it("says organizers award a line once", () => {
-    for (const l of SCORECARD_2027.filter((x) => x.kind === "award"))
-      expect(lineHint(l).match(/organizers award/gi)).toHaveLength(1);
+  it("says once who awards a line: worked out from posts, and organizers can still award it", () => {
+    for (const l of SCORECARD_2027.filter((x) => x.kind === "award")) {
+      expect(lineHint(l).match(/organizers/gi)).toHaveLength(1);
+      expect(lineHint(l)).toContain("Worked out from your posts. Organizers can still award it by hand.");
+    }
     expect(lineHint({ kind: "award", hint: "" })).toBe("Organizers award this one.");
     expect(lineHint({ kind: "claim", hint: "Bring a friend." })).toBe("Bring a friend.");
   });

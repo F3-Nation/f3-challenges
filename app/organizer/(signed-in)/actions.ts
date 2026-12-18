@@ -6,8 +6,10 @@ import { z } from "zod";
 import { ADJUST_MAX, adjust } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { newId } from "@/app/lib/ids";
+import { evaluateAwardsAfterLog, evaluateEveryone, GAUNTLET_LIST_RULE, gauntletListOpen, settleVoid } from "@/app/lib/awards";
 import { credit, voidEntry } from "@/app/lib/ledger";
-import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField } from "@/app/lib/progress";
+import { currentSeason } from "@/app/lib/season";
 import { reissueLink } from "@/app/lib/pax-session";
 import { NAME_MAX, ROSTER_MAX, importRoster } from "@/app/lib/roster";
 import { getDb } from "@/db/client";
@@ -88,8 +90,10 @@ export async function voidAction(_: unknown, form: FormData): Promise<Done> {
     note: input.data.reason,
     source: "organizer",
     actor,
-    // Voiding an amount that drops below the target takes the award back with it.
-    then: settleProgress,
+    // Voiding an amount that drops below the target, or a post a 6 Pack or
+    // Gauntlet used, takes that award back with it. An award voided here is
+    // never paid again by the evaluator.
+    then: settleVoid,
   });
   if (!result.ok) return result;
   revalidatePath("/organizer", "layout");
@@ -137,6 +141,7 @@ export async function logForPaxAction(_: unknown, form: FormData): Promise<Done>
       ? await credit(getDb(), { ...entry, aoId, source: "organizer", actor })
       : await addProgress(getDb(), { ...entry, amount, source: "organizer", actor });
   if (!result.ok) return result;
+  if (amount === undefined) await evaluateAwardsAfterLog(getDb(), entry.paxId, result.entry.seasonId);
   revalidatePath("/organizer", "layout");
   return { ok: true };
 }
@@ -191,14 +196,27 @@ export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
+  const db = getDb();
+  const s = await currentSeason(db);
+  if (input.data.inGauntlet && !gauntletListOpen(new Date(), s)) return { ok: false, reason: GAUNTLET_LIST_RULE };
   try {
-    await getDb().insert(ao).values({ id: newId(), ...input.data });
+    await db.insert(ao).values({ id: newId(), ...input.data });
   } catch (e) {
     if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };
     throw e;
   }
+  if (input.data.inGauntlet && s) await awardsForEveryone(s.id);
   revalidatePath("/organizer", "layout");
   return { ok: true };
+}
+
+/** After a Gauntlet list change. The daily run catches up if this fails. */
+async function awardsForEveryone(seasonId: string) {
+  try {
+    await evaluateEveryone(getDb(), seasonId);
+  } catch (e) {
+    console.error(`Awards after a Gauntlet list change: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 export async function updateAoAction(_: unknown, form: FormData): Promise<Done> {
@@ -209,13 +227,20 @@ export async function updateAoAction(_: unknown, form: FormData): Promise<Done> 
 
   await requireOrganizer();
   const { aoId, ...fields } = input.data;
+  const db = getDb();
+  const [was] = await db.select({ inGauntlet: ao.inGauntlet }).from(ao).where(eq(ao.id, aoId));
+  if (!was) return { ok: false, reason: "That AO is not here." };
+  const listChanged = was.inGauntlet !== fields.inGauntlet;
+  const s = await currentSeason(db);
+  if (listChanged && !gauntletListOpen(new Date(), s)) return { ok: false, reason: GAUNTLET_LIST_RULE };
   try {
-    const rows = await getDb().update(ao).set(fields).where(eq(ao.id, aoId)).returning({ id: ao.id });
+    const rows = await db.update(ao).set(fields).where(eq(ao.id, aoId)).returning({ id: ao.id });
     if (!rows.length) return { ok: false, reason: "That AO is not here." };
   } catch (e) {
     if (isRepeat(e)) return { ok: false, reason: AO_TAKEN };
     throw e;
   }
+  if (listChanged && s) await awardsForEveryone(s.id);
   revalidatePath("/organizer", "layout");
   return { ok: true };
 }

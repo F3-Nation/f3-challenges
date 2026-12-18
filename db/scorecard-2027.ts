@@ -80,6 +80,9 @@ const line = (
 
 const core = { section: "core" } as const;
 
+/** The award lines' hint: the evaluator pays them, organizers still may. */
+export const FROM_POSTS = "Worked out from your posts. Organizers can still award it by hand.";
+
 export const SCORECARD_2027: ScorecardLine[] = [
   line("post", "Post at an AO", once(1, "day", { perAo: true }), {
     ...core,
@@ -136,7 +139,7 @@ export const SCORECARD_2027: ScorecardLine[] = [
   line("freed-to-lead", "Read Freed to Lead", once(10, "season")),
   line("ruck-13", "13.1-mile ruck", once(10, "season"), { status: "draft" }),
   line("gauntlet", "Gauntlet, every AO in 1 month", once(10, "season"), {
-    hint: "Organizers award this one.",
+    hint: `A post at every Gauntlet AO in one calendar month. ${FROM_POSTS}`,
     kind: "award",
   }),
   line(
@@ -144,13 +147,13 @@ export const SCORECARD_2027: ScorecardLine[] = [
     "Modified Gauntlet, every AO in 3 months",
     once(5, "season"),
     {
-      hint: "Organizers award this one. Not paid on top of the Gauntlet.",
+      hint: `A post at every Gauntlet AO over the season. Not paid on top of the Gauntlet. ${FROM_POSTS}`,
       kind: "award",
     },
   ),
   line("q-source", "Q a Q-Source", once(5, "season")),
   line("six-pack", "6 Pack, all 6 days in a week", once(5, "week", { seasonCap: 2 }), {
-    hint: "A post on each of Monday to Saturday. Organizers award this one.",
+    hint: `A post on each of Monday to Saturday. A DR post counts. ${FROM_POSTS}`,
     kind: "award",
   }),
   line("feb-special", "February special", null, { status: "draft" }),

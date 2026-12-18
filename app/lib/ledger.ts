@@ -94,98 +94,109 @@ export async function credit(
   input: CreditInput,
   now = new Date(),
 ): Promise<Result> {
-  return db.transaction(async (tx) => {
-    await lockPax(tx, input.paxId);
+  return db.transaction((tx) => creditIn(tx, input, now));
+}
 
-    const [earlier] = await tx
-      .select()
-      .from(ledgerEntry)
-      .where(eq(ledgerEntry.requestId, input.requestId));
-    if (earlier) {
-      return earlier.paxId === input.paxId
-        ? { ok: true, entry: earlier, repeated: true }
-        : no("That request was already used.");
-    }
+/**
+ * `credit` inside a transaction the caller already holds, so the awards
+ * evaluator can read, decide and write under one PAX lock. Taking the lock
+ * again in the same transaction is harmless.
+ */
+export async function creditIn(
+  tx: Tx,
+  input: CreditInput,
+  now = new Date(),
+): Promise<Result> {
+  await lockPax(tx, input.paxId);
 
-    const [found] = await tx
-      .select({ a: activity, s: season })
-      .from(activity)
-      .innerJoin(season, eq(season.id, activity.seasonId))
-      .where(eq(activity.id, input.activityId));
-    if (!found || found.a.status !== "published") return no("Not open yet.");
-    const { a, s } = found;
-    if (a.kind === "counter") return no("Log an amount for this one.");
-    if (a.kind === "award" && input.source === "pax")
-      return no("Organizers award this one.");
+  const [earlier] = await tx
+    .select()
+    .from(ledgerEntry)
+    .where(eq(ledgerEntry.requestId, input.requestId));
+  if (earlier) {
+    return earlier.paxId === input.paxId
+      ? { ok: true, entry: earlier, repeated: true }
+      : no("That request was already used.");
+  }
 
-    const bad = entryProblem(a, s, input, now);
-    if (bad) return no(bad);
+  const [found] = await tx
+    .select({ a: activity, s: season })
+    .from(activity)
+    .innerJoin(season, eq(season.id, activity.seasonId))
+    .where(eq(activity.id, input.activityId));
+  if (!found || found.a.status !== "published") return no("Not open yet.");
+  const { a, s } = found;
+  if (a.kind === "counter") return no("Log an amount for this one.");
+  if (a.kind === "award" && input.source === "pax")
+    return no("Organizers award this one.");
 
-    if (a.aoKind) {
-      const [place] = input.aoId
-        ? await tx.select().from(ao).where(eq(ao.id, input.aoId))
-        : [];
-      if (!place) return no("Pick an AO.");
-      if ((a.aoKind === "outpost") !== (place.kind === "outpost"))
-        return no("Use the Outpost button for Outpost, and only for Outpost.");
-    }
+  const bad = entryProblem(a, s, input, now);
+  if (bad) return no(bad);
 
-    const rule = await ruleOn(tx, a.id, input.day);
-    if (!rule) return no("This one has no points yet.");
+  if (a.aoKind) {
+    const [place] = input.aoId
+      ? await tx.select().from(ao).where(eq(ao.id, input.aoId))
+      : [];
+    if (!place) return no("Pick an AO.");
+    if ((a.aoKind === "outpost") !== (place.kind === "outpost"))
+      return no("Use the Outpost button for Outpost, and only for Outpost.");
+  }
 
-    const live = await tx
-      .select({ key: ledgerEntry.claimKey })
-      .from(ledgerEntry)
-      .where(
-        and(
-          eq(ledgerEntry.paxId, input.paxId),
-          eq(ledgerEntry.activityId, a.id),
-          eq(ledgerEntry.kind, "credit"),
-          notVoided,
-        ),
-      );
-    if (rule.seasonCap !== null && live.length >= rule.seasonCap)
-      return no(`Limit reached: ${rule.seasonCap} this season.`);
+  const rule = await ruleOn(tx, a.id, input.day);
+  if (!rule) return no("This one has no points yet.");
 
-    const used = new Set(live.map((r) => r.key));
-    const keys = Array.from({ length: rule.capCount }, (_, slot) =>
-      claimKey({
-        paxId: input.paxId,
-        activityId: a.id,
-        aoId: rule.perAo ? (input.aoId ?? null) : null,
-        period: rule.capPeriod,
-        day: input.day,
-        slot,
-      }),
+  const live = await tx
+    .select({ key: ledgerEntry.claimKey })
+    .from(ledgerEntry)
+    .where(
+      and(
+        eq(ledgerEntry.paxId, input.paxId),
+        eq(ledgerEntry.activityId, a.id),
+        eq(ledgerEntry.kind, "credit"),
+        notVoided,
+      ),
     );
-    const key = keys.find((k) => !used.has(k));
-    if (!key) return no("Already logged.");
+  if (rule.seasonCap !== null && live.length >= rule.seasonCap)
+    return no(`Limit reached: ${rule.seasonCap} this season.`);
 
-    const [entry] = await tx
-      .insert(ledgerEntry)
-      .values({
-        id: newId(),
-        seasonId: s.id,
-        paxId: input.paxId,
-        activityId: a.id,
-        ruleId: rule.id,
-        aoId: input.aoId ?? null,
-        kind: "credit",
-        source: input.source,
-        activityDate: input.day,
-        points: rule.points,
-        claimKey: key,
-        eventInstanceId: input.eventInstanceId ?? null,
-        note: input.note?.trim() || null,
-        actor: input.actor,
-        requestId: input.requestId,
-      })
-      .onConflictDoNothing()
-      .returning();
-    return entry
-      ? { ok: true, entry, repeated: false }
-      : no("Already logged.");
-  });
+  const used = new Set(live.map((r) => r.key));
+  const keys = Array.from({ length: rule.capCount }, (_, slot) =>
+    claimKey({
+      paxId: input.paxId,
+      activityId: a.id,
+      aoId: rule.perAo ? (input.aoId ?? null) : null,
+      period: rule.capPeriod,
+      day: input.day,
+      slot,
+    }),
+  );
+  const key = keys.find((k) => !used.has(k));
+  if (!key) return no("Already logged.");
+
+  const [entry] = await tx
+    .insert(ledgerEntry)
+    .values({
+      id: newId(),
+      seasonId: s.id,
+      paxId: input.paxId,
+      activityId: a.id,
+      ruleId: rule.id,
+      aoId: input.aoId ?? null,
+      kind: "credit",
+      source: input.source,
+      activityDate: input.day,
+      points: rule.points,
+      claimKey: key,
+      eventInstanceId: input.eventInstanceId ?? null,
+      note: input.note?.trim() || null,
+      actor: input.actor,
+      requestId: input.requestId,
+    })
+    .onConflictDoNothing()
+    .returning();
+  return entry
+    ? { ok: true, entry, repeated: false }
+    : no("Already logged.");
 }
 
 /**

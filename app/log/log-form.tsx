@@ -37,6 +37,7 @@ type Notice =
       points: number;
       total: number;
       progress?: { text: string };
+      awards?: string;
     }
   | { kind: "undone"; total: number }
   | { kind: "newDay" }
@@ -207,6 +208,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
                   {notice.progress.text}
                 </p>
               )}
+              {notice.awards && <p className="font-semibold">{notice.awards}</p>}
               <div className="mt-2">
                 <UndoButton
                   key={notice.entryId}

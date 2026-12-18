@@ -169,6 +169,16 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 - On the organizer Attendance page: "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 
+## 6 Pack and Gauntlet awards
+
+They are worked out from live posts (post, Outpost and DR), with source `evaluator` and actor `system:awards`. They need no F3 Nation key.
+
+- When: after a PAX logs or undoes, after an organizer logs, voids or changes the Gauntlet list, and for everyone at the end of the daily cron, whatever the sync mode, off included. The cron answer adds `awards` with counts only. If the awards fail, the sync's own answer and heartbeat stay, and the cron answers 500.
+- 6 Pack: a post on each of Monday to Saturday, dated the Saturday, two a season. Gauntlet: a post at every AO marked "Counts for the Gauntlet" in one calendar month, dated the day the last one was covered. Modified Gauntlet: the same over the season. Only the best of the two pays: a Gauntlet replaces a Modified the evaluator paid.
+- The evaluator takes back its own award only when an undo or void took away a post the award used. It never voids an award given by hand, and never pays on top of one for the same week or season. An award an organizer voids is never paid again by the evaluator; to fix a mistake, add a correction.
+- If a Modified Gauntlet was given by hand and the PAX later finishes a Gauntlet month, the Gauntlet waits. The PAX's organizer page says so. Void the hand-made Modified there and the Gauntlet pays on its own.
+- The Gauntlet list changes on the first of a month only, the whole day in Central time, or any day before the season opens. The AO page refuses a change on any other day. Awards already paid stay when the list changes.
+
 ## Holiday cover, 12.30 to 1.2
 
 The user watches the organizer banner and Slack. They can merge a fix or a revert. They cannot change Vercel settings. The Vercel account owner's times away go here once known.

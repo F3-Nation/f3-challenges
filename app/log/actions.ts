@@ -7,10 +7,11 @@ import { credit, totals, voidEntry } from "@/app/lib/ledger";
 import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
-import { addProgress, amountField, settleProgress } from "@/app/lib/progress";
+import { addProgress, amountField } from "@/app/lib/progress";
+import { evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
 import { activity } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 // Not exported: a "use server" file may export only async functions.
 const id = (message: string) => z.string(message).regex(/^[\w-]{1,64}$/, message);
@@ -53,6 +54,8 @@ export type LogResult =
        * organizer removed the award.
        */
       progress?: { text: string; reached: boolean; removed: boolean };
+      /** Awards this log earned, such as "6 Pack, all 6 days in a week, +5." */
+      awards?: string;
     }
   | { ok: false; reason: string };
 export type UndoResult = { ok: true; total: number } | { ok: false; reason: string };
@@ -91,6 +94,8 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     actor: `pax:${pax.id}`,
   });
   if (!result.ok) return result;
+  // A post can finish a 6 Pack week or a Gauntlet.
+  const changes = await evaluateAwardsAfterLog(db, pax.id, result.entry.seasonId);
 
   const [named] = await db
     .select({ name: activity.name })
@@ -107,7 +112,18 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     points: result.entry.points,
     total: await totalFor(pax.id, result.entry.seasonId),
     repeated: result.repeated,
+    awards: await awardsText(changes?.paid ?? []),
   };
+}
+
+/** "Award: 6 Pack, all 6 days in a week, +5.", or undefined when none was paid. */
+async function awardsText(paid: { activityId: string | null; points: number }[]): Promise<string | undefined> {
+  const ids = paid.flatMap((p) => (p.activityId ? [p.activityId] : []));
+  if (!ids.length) return undefined;
+  const names = new Map(
+    (await getDb().select({ id: activity.id, name: activity.name }).from(activity).where(inArray(activity.id, ids))).map((a) => [a.id, a.name]),
+  );
+  return paid.map((p) => `Award: ${names.get(p.activityId ?? "") ?? "Award"}, +${p.points}.`).join(" ");
 }
 
 /** An amount for a counter. Reaching the target pays its points once. */
@@ -162,8 +178,9 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
     source: "pax",
     actor: `pax:${pax.id}`,
     onlyOwn: { paxId: pax.id },
-    // Undoing an amount that drops below the target takes the award back with it.
-    then: settleProgress,
+    // Undoing an amount that drops below the target, or a post a 6 Pack or
+    // Gauntlet used, takes that award back with it.
+    then: settleVoid,
   });
   if (!result.ok) return result;
 

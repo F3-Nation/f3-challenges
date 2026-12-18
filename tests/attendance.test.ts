@@ -19,6 +19,17 @@ vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 // and on other test files' seasons. Here it is this file's season.
 const current = vi.hoisted((): { season: unknown } => ({ season: undefined }));
 vi.mock("@/app/lib/season", () => ({ currentSeason: () => Promise.resolve(current.season) }));
+// The awards that run at the end of the cron. Their own tests are in
+// awards.test.ts. Here they can be made to fail.
+const awardsFail = vi.hoisted(() => ({ on: false }));
+vi.mock("@/app/lib/awards", async (load) => {
+  const real = await load<typeof import("@/app/lib/awards")>();
+  return {
+    ...real,
+    evaluateEveryone: (...args: Parameters<typeof real.evaluateEveryone>) =>
+      awardsFail.on ? Promise.reject(new Error("fake awards failure")) : real.evaluateEveryone(...args),
+  };
+});
 
 const { requireOrganizer } = await import("@/app/lib/auth");
 const { compare, keyTest, MAX_REMOVALS, removalHold, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
@@ -418,6 +429,7 @@ describe("GET /api/cron/attendance", () => {
   const call = (auth?: string) =>
     cron(new Request("http://localhost/api/cron/attendance", { headers: auth ? { authorization: auth } : {} }));
   const SECRET = "test-cron-secret-0123456789";
+  const NO_AWARDS = { pax: expect.any(Number) as number, paid: 0, voided: 0, held: 0, failed: 0 };
   let fake: ReturnType<typeof fakeF3>;
   const kept = { secret: process.env.CRON_SECRET, key: process.env.F3_NATION_API_KEY };
 
@@ -456,7 +468,8 @@ describe("GET /api/cron/attendance", () => {
     current.season = (await db.select().from(season).where(eq(season.id, SEASON)))[0];
     const off = await call(`Bearer ${SECRET}`);
     expect(off.status).toBe(200);
-    expect(await off.json()).toEqual({ ran: false, reason: "The attendance sync is off." });
+    // Awards still run with the sync off. This season has no award lines, so they pay nothing.
+    expect(await off.json()).toEqual({ ran: false, reason: "The attendance sync is off.", awards: NO_AWARDS });
 
     current.season = { ...(current.season as object), autopilot: "shadow" };
     delete process.env.F3_NATION_API_KEY;
@@ -470,12 +483,28 @@ describe("GET /api/cron/attendance", () => {
     const res = await call(`Bearer ${SECRET}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toEqual({ ran: true, mode: "shadow", workouts: 4, closed: 1, unknownAos: 1, rows: 5, added: 5, removed: 0, unlinked: 2 });
+    expect(body).toEqual({ ran: true, mode: "shadow", workouts: 4, closed: 1, unknownAos: 1, rows: 5, added: 5, removed: 0, unlinked: 2, awards: NO_AWARDS });
     expect(JSON.stringify(body)).not.toMatch(/Fake/);
     expect(await live()).toHaveLength(5);
     const [beat] = await db.select().from(heartbeat).where(eq(heartbeat.job, "attendance"));
     expect(beat.detail).toMatch(/^Shadow: 4 workouts, 5 rows/);
     expect(await ledgerCount()).toBe(ledger);
+  });
+
+  it("keeps the sync's answer and heartbeat when the awards fail after it, and answers 500", async () => {
+    awardsFail.on = true;
+    try {
+      const res = await call(`Bearer ${SECRET}`);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({
+        ran: true, mode: "shadow", workouts: 4, closed: 1, unknownAos: 1, rows: 5, added: 5, removed: 0, unlinked: 2,
+        awards: { error: "The awards did not run. The next daily run tries again." },
+      });
+      expect(await db.$count(heartbeat, eq(heartbeat.job, "attendance"))).toBe(1);
+      expect(logged()).toMatch(/Awards: fake awards failure/);
+    } finally {
+      awardsFail.on = false;
+    }
   });
 
   it("leaves the good-run heartbeat alone when the run fails, and records why in plain sentences", async () => {
