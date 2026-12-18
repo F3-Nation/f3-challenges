@@ -132,25 +132,37 @@ describe("a bad amount from a PAX", () => {
     expect(await rowsOf(me)).toBe(0);
   });
 
-  it("refuses more than the target at once, a one-tap line, a draft and a signed-out phone", async () => {
-    const me = await signedIn();
+  it("refuses more than the target in one amount", async () => {
+    const me = await newPax();
     const id = await counter({ target: 100 });
     expect(await add(me, id, 100.01)).toEqual({ ok: false, reason: "Enter at most 100 miles at a time." });
+    expect(await rowsOf(me)).toBe(0);
+  });
 
+  it("refuses an amount for a one-tap line", async () => {
+    const me = await newPax();
     const tap = must(await createActivity(db, {
       seasonId: SEASON, name: `Fake tap ${tag}`, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ORGANIZER,
       rule: { points: 1, capCount: 1, capPeriod: "day" },
     }, NOW)).id;
     must(await publish(db, { activityId: tap, actor: ORGANIZER }));
     expect(await add(me, tap, 5)).toEqual({ ok: false, reason: "Tap Log for this one." });
+    expect(await rowsOf(me)).toBe(0);
+  });
 
+  it("refuses an amount for a counter that is not published", async () => {
+    const me = await newPax();
     const draft = must(await createActivity(db, {
       seasonId: SEASON, name: `Fake draft miles ${tag}`, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ORGANIZER,
       kind: "counter", unit: "miles", rule: { points: 5, capCount: 1, capPeriod: "season", target: 10 },
     }, NOW)).id;
     expect(await add(me, draft, 5)).toEqual({ ok: false, reason: "Not open yet." });
     expect(await rowsOf(me)).toBe(0);
+  });
 
+  it("refuses an amount from a phone with no sign-in", async () => {
+    const me = await signedIn();
+    const id = await counter({ target: 100 });
     jar.clear();
     expect(
       await logProgress(null, form({ activityId: id, amount: "5", day: TODAY, requestId: randomUUID(), viewDay: TODAY })),
