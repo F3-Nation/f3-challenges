@@ -182,8 +182,9 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
     let awarded = false;
     // Paid once: never while an award is live, and never again after an
     // organizer took it away. The unique claim index backs this up. The target
-    // is the one in force on the amount's day; organizers can raise a target
-    // once PAX have logged, never lower it, so no one is left past it unpaid.
+    // is the one in force on the amount's day. It never goes down from one day
+    // to the next (targetDropProblem), so a sum below it stays below the target
+    // of every later day, and no one is left past a target unpaid.
     const removed = !award && (await takenByOrganizer(tx, input.paxId, a.id));
     if (soFar >= rule.target && !award && !removed) {
       [award] = await tx
@@ -212,8 +213,9 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
 /**
  * Pass to `voidEntry` as `then`. When the voided row was an amount and the sum
  * is now below the target the award was paid at, voids the award too. That
- * target, not a later one: a target only goes up once PAX have logged, so a
- * raise never takes back an award already earned.
+ * target, not a later one, so a raise never takes back an award already
+ * earned. The target never goes down from one day to the next, so a sum below
+ * it is below every later day's target too.
  */
 export const settleProgress: AfterVoid = async (tx, voided) => {
   if (voided.kind !== "progress" || !voided.activityId) return;

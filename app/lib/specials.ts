@@ -1,18 +1,18 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
-import { isRealDate, localToday } from "./dates";
+import { addDays, isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
 import { longDay } from "./log-lines";
 import {
   ALREADY_LOGGED,
   checkRule,
   HINT_MAX,
-  lowerTargetProblem,
   NAME_MAX,
   NO_TARGET_ON_TAP,
   ruleProblem,
   TARGET_MESSAGE,
+  targetDropProblem,
   TYPE_CHANGED,
   TYPE_LOCKED,
   UNIT_MESSAGE,
@@ -142,7 +142,8 @@ async function insertRule(
   if (bad) return no(bad);
   if (a.kind !== "counter" && (r.target ?? null) !== null) return no(NO_TARGET_ON_TAP);
   const logged = await hasLedgerRows(tx, a.id);
-  if (r.effectiveFrom <= localToday(s.timezone, now) && logged) return no(ALREADY_LOGGED);
+  const today = localToday(s.timezone, now);
+  if (r.effectiveFrom <= today && logged) return no(ALREADY_LOGGED);
 
   const versions = await tx
     .select()
@@ -154,9 +155,12 @@ async function insertRule(
   // the last version had it unless a new one is given.
   const counter = a.kind === "counter";
   const target = counter ? (r.target ?? latest?.target ?? null) : null;
-  if (counter && target === null) return no(TARGET_MESSAGE);
-  const lower = counter ? lowerTargetProblem(target, versions.map((v) => v.target), logged, a.unit) : null;
-  if (lower) return no(lower);
+  if (counter) {
+    if (target === null) return no(TARGET_MESSAGE);
+    const earliest = logged ? addDays(today, 1) : s.startsOn;
+    const drop = targetDropProblem(versions, { effectiveFrom: r.effectiveFrom, target }, s, earliest, a.unit);
+    if (drop) return no(drop);
+  }
   const capCount = counter ? 1 : r.capCount;
   const capPeriod = counter ? "season" : r.capPeriod;
   if (latest) {

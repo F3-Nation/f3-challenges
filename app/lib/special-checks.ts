@@ -1,8 +1,8 @@
 // The checks a new price must pass, with no database, so the editor can run
 // them in the browser before it asks to confirm. The server runs them too.
 import type { CapPeriod } from "./claim-key";
-import { isRealDate } from "./dates";
-import { amountWithUnit, longDay } from "./log-lines";
+import { addDays, isRealDate } from "./dates";
+import { amountWithUnit, longDay, rulesOn } from "./log-lines";
 
 export const NAME_MAX = 80;
 export const HINT_MAX = 300;
@@ -51,23 +51,59 @@ export function unitProblem(unit: string): string | null {
   return /^[A-Za-z][A-Za-z -]*$/.test(u) && u.length <= UNIT_MAX ? null : UNIT_MESSAGE;
 }
 
+/** A rule version, as far as its target goes. */
+type TargetVersion = { version: number; effectiveFrom: string; target: number | null };
+
+/** The version PAX are paid by on `day`: latest start on or before it, then highest version. */
+function inForceOn(versions: TargetVersion[], day: string): TargetVersion | undefined {
+  return rulesOn(versions.map((v) => ({ ...v, activityId: "" })), day).get("");
+}
+
+/** The first day of the season whose target in force is below the day before's, or null. */
+function firstDrop(versions: TargetVersion[], s: { startsOn: string; endsOn: string }) {
+  // Only a start can change the target in force, so only those days are compared.
+  const starts = [...new Set(versions.map((v) => v.effectiveFrom))].filter((d) => d > s.startsOn && d <= s.endsOn).sort();
+  let before = inForceOn(versions, s.startsOn)?.target ?? null;
+  for (const day of starts) {
+    const after = inForceOn(versions, day)?.target ?? null;
+    if (before !== null && after !== null && after < before) return { day, before, after };
+    before = after ?? before;
+  }
+  return null;
+}
+
 /**
- * Once PAX have logged a counter, a new target may stay the same or go up, but
- * never below the highest target it has had. Lowering it would leave a PAX
- * already past the new target unpaid until they log again, and an undo could
- * then take back an award they still earned. Voided amounts count as logged.
+ * A counter's target in force never goes down from one day to the next, before
+ * or after PAX log. A drop would leave a PAX already past the new target unpaid
+ * until they log again, and an undo could take back an award they still earned.
+ * Every day of the season is checked, so later changes to the counter's own
+ * days cannot uncover a drop. A version that replaces another from the same
+ * start may be lower, since no day uses the old one. `earliest` is the first
+ * day the new version may start.
  */
-export function lowerTargetProblem(
-  target: number | null,
-  earlier: (number | null)[],
-  logged: boolean,
+export function targetDropProblem(
+  versions: TargetVersion[],
+  added: { effectiveFrom: string; target: number },
+  s: { startsOn: string; endsOn: string },
+  earliest: string,
   unit: string | null,
 ): string | null {
-  if (!logged || target === null) return null;
-  const highest = Math.max(0, ...earlier.filter((t): t is number => t !== null));
-  return target < highest
-    ? `PAX have already logged this one, so the target can stay at ${amountWithUnit(highest, unit)} or go up, not down.`
-    : null;
+  const version = Math.max(0, ...versions.map((v) => v.version)) + 1;
+  const startingOn = (effectiveFrom: string) => [...versions, { version, effectiveFrom, target: added.target }];
+  const drop = firstDrop(startingOn(added.effectiveFrom), s);
+  if (!drop) return null;
+  const said = `That would lower the target on ${longDay(drop.day)}.`;
+  // Lower than the day before it starts: go no lower, or replace that version from its start.
+  // Higher than the next version: go no higher, or start with that one.
+  const fix =
+    drop.day === added.effectiveFrom
+      ? { bound: `at least ${amountWithUnit(drop.before, unit)}`, from: inForceOn(versions, addDays(drop.day, -1))?.effectiveFrom }
+      : inForceOn(startingOn(added.effectiveFrom), addDays(drop.day, -1))?.version === version
+        ? { bound: `at most ${amountWithUnit(drop.after, unit)}`, from: drop.day }
+        : null;
+  if (!fix) return said;
+  const from = fix.from && fix.from >= earliest && !firstDrop(startingOn(fix.from), s) ? `, or start it on ${longDay(fix.from)}` : "";
+  return `${said} Pick a target of ${fix.bound}${from}.`;
 }
 
 /** As checkRule, and the start must be a day of the season. Whether PAX have logged it is checked apart. */

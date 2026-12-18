@@ -25,7 +25,7 @@ const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { notVoided, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addProgress, settleProgress } = await import("@/app/lib/progress");
 const { addRule, createActivity, publish, setKind } = await import("@/app/lib/specials");
-const { lowerTargetProblem, NO_TARGET_ON_TAP, TARGET_MESSAGE, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
+const { NO_TARGET_ON_TAP, TARGET_MESSAGE, targetDropProblem, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
   "@/app/lib/special-checks"
 );
 const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
@@ -467,35 +467,91 @@ describe("what the PAX sees", () => {
   });
 });
 
-describe("a counter's target once PAX have logged", () => {
-  const price = (activityId: string, target: number, effectiveFrom = TOMORROW) =>
-    addRule(db, { activityId, points: 10, capCount: 1, capPeriod: "season", effectiveFrom, target, actor: ORGANIZER }, NOW);
-  const lowered = (to: string) => ({ ok: false, reason: `PAX have already logged this one, so the target can stay at ${to} or go up, not down.` });
+describe("a counter's target in force", () => {
+  const price = (activityId: string, target: number, effectiveFrom = TOMORROW, points = 10) =>
+    addRule(db, { activityId, points, capCount: 1, capPeriod: "season", effectiveFrom, target, actor: ORGANIZER }, NOW);
+  const refused = (reason: string) => ({ ok: false, reason });
+  const targets = async (id: string) =>
+    (await db.select().from(activityRule).where(eq(activityRule.activityId, id)).orderBy(activityRule.version)).map((x) => [x.target, x.effectiveFrom]);
+  // The counter starts at 100 on January 1, the season's first day.
+  const STAYS_AT_100 = "That would lower the target on February 21. Pick a target of at least 100 miles.";
 
-  it("may stay or go up, never down, and a voided amount counts as logged", async () => {
+  it("may go up once PAX have logged, never down, and a voided amount counts as logged", async () => {
     const id = await counter({ target: 100 });
-    // Before anyone logs, any target from any day.
-    must(await price(id, 80, TODAY));
-    must(await price(id, 100, TODAY));
-
     const me = await newPax();
-    const r = must(await add(me, id, 5));
-    must(await undo(me, r.entry.id));
-    expect(await price(id, 99)).toEqual(lowered("100 miles"));
-    expect(await price(id, 50)).toEqual(lowered("100 miles"));
+    must(await undo(me, must(await add(me, id, 5)).entry.id));
+    expect(await price(id, 99)).toEqual(refused(STAYS_AT_100));
     must(await price(id, 100));
     must(await price(id, 150));
-    // The highest it has had, not only the newest.
-    expect(await price(id, 120, "2034-02-25")).toEqual(lowered("150 miles"));
-    const targets = (await db.select().from(activityRule).where(eq(activityRule.activityId, id)).orderBy(activityRule.version)).map((x) => x.target);
-    expect(targets).toEqual([100, 80, 100, 100, 150]);
+    expect(await targets(id)).toEqual([[100, "2034-01-01"], [100, TOMORROW], [150, TOMORROW]]);
+  });
+
+  it("refuses a raise that a price scheduled later would undo, once PAX have logged", async () => {
+    const id = await counter({ target: 100 });
+    must(await add(await newPax(), id, 5));
+    must(await price(id, 150, "2034-03-01"));
+    // From tomorrow 200, then 150 on March 1: a PAX at 160 would not be paid, and one paid at 200 would lose it at 190.
+    expect(await price(id, 200)).toEqual(
+      refused("That would lower the target on March 1. Pick a target of at most 150 miles, or start it on March 1."),
+    );
+    must(await price(id, 150));
+    must(await price(id, 200, "2034-03-01"));
+    expect(await targets(id)).toEqual([[100, "2034-01-01"], [150, "2034-03-01"], [150, TOMORROW], [200, "2034-03-01"]]);
+  });
+
+  it("refuses a lower target scheduled after a raise, and offers to replace the raise before it starts", async () => {
+    const id = await counter({ target: 100 });
+    must(await add(await newPax(), id, 5));
+    must(await price(id, 150));
+    expect(await price(id, 120, "2034-02-25")).toEqual(
+      refused("That would lower the target on February 25. Pick a target of at least 150 miles, or start it on February 21."),
+    );
+    // Starting on the raise's own day replaces it, so no day goes down.
+    must(await price(id, 120));
+  });
+
+  it("refuses a lower target from tomorrow before anyone logs, and offers the first day instead", async () => {
+    const id = await counter({ points: 10, target: 100 });
+    // From tomorrow 50: a PAX at 80 would not be paid until they log again,
+    // and an award paid at 100 would be voided by an undo that leaves 80.
+    expect(await price(id, 50)).toEqual(
+      refused("That would lower the target on February 21. Pick a target of at least 100 miles, or start it on January 1."),
+    );
+    // Replaced from the first day, 50 is the target every day, and the amount that reaches it pays.
+    must(await price(id, 50, "2034-01-01"));
+    const me = await newPax();
+    expect(await add(me, id, 30, { day: OLDEST })).toMatchObject({ ok: true, awarded: false, soFar: 30, target: 50 });
+    expect(await add(me, id, 50)).toMatchObject({ ok: true, awarded: true, soFar: 80, target: 50 });
+    expect(await total(me)).toBe(10);
+  });
+
+  it("measures a later price against the target that replaced the first one, not the one it replaced", async () => {
+    const id = await counter({ points: 10, target: 100 });
+    // Before launch the organizer replaces 100 with 50 from the first day.
+    must(await price(id, 50, "2034-01-01"));
+    must(await add(await newPax(), id, 5));
+    // New points at the same 50 from tomorrow: 100 is used on no day, so it does not count.
+    must(await price(id, 50, TOMORROW, 12));
+    expect(await price(id, 40, "2034-03-01")).toEqual(
+      refused("That would lower the target on March 1. Pick a target of at least 50 miles."),
+    );
   });
 
   it("says the same in the editor's own check, before anything is sent", () => {
-    expect(lowerTargetProblem(50, [100, null, 150], true, "miles")).toBe(lowered("150 miles").reason);
-    expect(lowerTargetProblem(150, [100, 150], true, "miles")).toBeNull();
-    expect(lowerTargetProblem(50, [100], false, "miles")).toBeNull();
-    expect(lowerTargetProblem(null, [100], true, "miles")).toBeNull();
+    const versions = [
+      { version: 1, effectiveFrom: "2034-01-01", target: 100 },
+      { version: 2, effectiveFrom: "2034-03-01", target: 150 },
+    ];
+    const season = { startsOn: "2034-01-01", endsOn: "2034-03-31" };
+    expect(targetDropProblem(versions, { effectiveFrom: TOMORROW, target: 200 }, season, TOMORROW, "miles")).toBe(
+      "That would lower the target on March 1. Pick a target of at most 150 miles, or start it on March 1.",
+    );
+    expect(targetDropProblem(versions, { effectiveFrom: TOMORROW, target: 50 }, season, TOMORROW, "miles")).toBe(STAYS_AT_100);
+    expect(targetDropProblem(versions, { effectiveFrom: TOMORROW, target: 50 }, season, "2034-01-01", "miles")).toBe(
+      "That would lower the target on February 21. Pick a target of at least 100 miles, or start it on January 1.",
+    );
+    expect(targetDropProblem(versions, { effectiveFrom: TOMORROW, target: 120 }, season, TOMORROW, "miles")).toBeNull();
+    expect(targetDropProblem(versions, { effectiveFrom: "2034-01-01", target: 50 }, season, "2034-01-01", "miles")).toBeNull();
   });
 
   it("is refused through the editor's action too", async () => {
@@ -503,7 +559,7 @@ describe("a counter's target once PAX have logged", () => {
     must(await add(await newPax(), id, 5));
     const send = (target: string) =>
       addRuleAction(null, form({ activityId: id, points: "10", capCount: "1", capPeriod: "season", effectiveFrom: TOMORROW, target, kind: "counter" }));
-    expect(await send("60")).toEqual(lowered("100 miles"));
+    expect(await send("60")).toEqual(refused(STAYS_AT_100));
     expect(await send("120")).toEqual({ ok: true });
   });
 

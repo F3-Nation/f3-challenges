@@ -8,11 +8,11 @@ import { countText, longDay, lowerFirst, rulesOn } from "@/app/lib/log-lines";
 import {
   ALREADY_LOGGED,
   CAP_COUNT_MAX,
-  lowerTargetProblem,
   POINTS_MAX,
   ruleProblem,
   TARGET_MAX,
   TARGET_MESSAGE,
+  targetDropProblem,
   TYPE_UNSAVED,
   unitProblem,
 } from "@/app/lib/special-checks";
@@ -515,10 +515,13 @@ export function SpecialEditor({
       },
       season,
     );
-    const newTarget = counter ? targetOf(text("target")) : null;
-    const noTarget = counter && newTarget === null ? TARGET_MESSAGE : null;
-    const lower = counter ? lowerTargetProblem(newTarget, special.rules.map((r) => r.target), logged, special.unit) : null;
-    return bad ?? noTarget ?? (logged && effectiveFrom < tomorrow ? ALREADY_LOGGED : null) ?? lower;
+    if (bad) return bad;
+    if (logged && effectiveFrom < tomorrow) return ALREADY_LOGGED;
+    if (!counter) return null;
+    const newTarget = targetOf(text("target"));
+    if (newTarget === null) return TARGET_MESSAGE;
+    const earliest = logged ? tomorrow : season.startsOn;
+    return targetDropProblem(special.rules, { effectiveFrom, target: newTarget }, season, earliest, special.unit);
   };
   // The unit is checked in the browser too, so a bad one is named before the save.
   const kindCheck = (form: FormData) => {

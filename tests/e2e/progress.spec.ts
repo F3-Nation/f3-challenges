@@ -181,13 +181,13 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   await expect(line).toContainText("1,005.5 of 1,000 merkins. Target reached.");
   await phone.close();
 
-  // Logged, the target can go up but not down. The editor says so before it asks to confirm.
+  // Logged, the target can go up but not down from tomorrow. The editor says so before it asks to confirm.
   await page.goto(`/organizer/specials/${id}`);
   await page.getByLabel("Target in merkins, a whole number").fill("999");
   const asked = dialogs.length;
   await page.getByRole("button", { name: "Save new points" }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "PAX have already logged this one, so the target can stay at 1,000 merkins or go up, not down." }),
+    page.getByRole("alert").filter({ hasText: /That would lower the target on [A-Z][a-z]+ \d+\. Pick a target of at least 1,000 merkins\./ }),
   ).toBeVisible();
   expect(dialogs).toHaveLength(asked);
 
