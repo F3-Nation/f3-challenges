@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { addDays } from "@/app/lib/dates";
+import attendanceFixture from "../fixtures/f3-attendance.json";
+import eventsFixture from "../fixtures/f3-events.json";
 
 // A stand-in for F3 Nation's API, built from the invented fixtures in
 // tests/fixtures. No test ever calls the real API.
@@ -10,7 +12,10 @@ export type FakeEvent = Row & { id: number; orgId: number; startDate: string };
 export type FakeAttendance = Row & { userId: number; isPlanned: boolean; attendanceType: string };
 export type FakeState = { events: FakeEvent[]; attendance: Record<number, FakeAttendance[]> };
 
-const fixture = (name: string) => JSON.parse(readFileSync(join(import.meta.dirname, "../fixtures", name), "utf8")) as Record<string, unknown>;
+// Imported, not read from disk, so the browser tests' loader (no import.meta)
+// can use this file too. Copied on every call, so a test can change its copy.
+const FIXTURES = { "f3-events.json": eventsFixture, "f3-attendance.json": attendanceFixture };
+const fixture = (name: keyof typeof FIXTURES) => structuredClone(FIXTURES[name]) as Record<string, unknown>;
 
 /** The last day the fixtures use. */
 export const FIXTURE_LAST_DAY = "2033-02-12";
@@ -70,4 +75,27 @@ export function fakeF3(state: FakeState, override?: (url: URL, call: number) => 
     return Promise.resolve(answer({ method, url, headers }));
   };
   return { fetch, calls, answer };
+}
+
+/**
+ * The same fake on a local port, for a real server to call through
+ * F3_NATION_API_URL (the browser tests). It listens on 127.0.0.1 only.
+ */
+export async function serveFakeF3(state: FakeState): Promise<{ url: string; close: () => Promise<void> }> {
+  const { answer } = fakeF3(state);
+  const server = createServer((req, res) => {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers)) if (typeof value === "string") headers.set(name, value);
+    const reply = answer({ method: req.method ?? "GET", url: new URL(req.url ?? "/", "http://127.0.0.1"), headers });
+    void reply.arrayBuffer().then((body) => {
+      res.writeHead(reply.status, Object.fromEntries(reply.headers));
+      res.end(Buffer.from(body));
+    });
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((done) => server.close(() => done())),
+  };
 }

@@ -1,12 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { recordRun, syncAttendance, syncRange, syncSummary } from "@/app/lib/attendance";
+import { recordFailure, recordRun, syncAttendance, syncRange, syncSummary } from "@/app/lib/attendance";
 import { localToday } from "@/app/lib/dates";
 import { f3FromEnv } from "@/app/lib/f3-nation";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 
-// Vercel's cron calls this once a day (vercel.json), with CRON_SECRET as the
-// bearer token. It reads F3 Nation and, in shadow mode, writes attendance rows
+// Vercel's cron calls this once a day (vercel.json: 02:00 UTC, about 8 pm
+// Central, 9 pm in daylight time), with CRON_SECRET as the bearer token. It reads F3 Nation and, in shadow mode, writes attendance rows
 // and the heartbeat only: never the ledger. The answer holds counts, never a PAX.
 export const dynamic = "force-dynamic";
 
@@ -34,8 +34,10 @@ export async function GET(req: Request) {
 
   const result = await syncAttendance(db, api, syncRange(localToday(s.timezone)));
   if (!result.ok) {
-    // The heartbeat is left alone, so the organizer banner turns red if this keeps failing.
+    // The good-run heartbeat is left alone, so the organizer banner turns red
+    // if this keeps failing. The reason, in plain words, shows on the attendance page.
     console.error(`Attendance sync: ${result.reason}`);
+    await recordFailure(db, result.reason);
     return reply(502, { ran: false, error: result.reason });
   }
   await recordRun(db, syncSummary(s.autopilot, result));

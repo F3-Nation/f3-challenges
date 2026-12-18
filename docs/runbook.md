@@ -161,9 +161,11 @@ If logging moves to the Google Form (the app is down, or the fallback is used), 
 
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
-- Vercel's cron calls `/api/cron/attendance` once a day, about 8 pm Central (`vercel.json`). The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
+- Vercel's cron calls `/api/cron/attendance` once a day at 02:00 UTC (`vercel.json`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
 - It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key goes in Vercel's production settings as `F3_NATION_API_KEY`, never in this repo, Slack or a chat. It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
-- If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The organizer banner turns red when the sync is on and has not reported for 26 hours.
+- If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
+- More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next daily run removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
+- The organizer banner turns red when the mode is shadow or on and no run has worked for 26 hours, counted from the last good run or from when the mode was switched, whichever is later. So it also turns red when no run has ever worked, for example while `CRON_SECRET` is missing. It is grey when the mode is off.
 - On the organizer Attendance page: "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { localToday } from "@/app/lib/dates";
-import { AHEAD, dbUrl, MAIN, OPENS, rebuild } from "./db";
+import { AHEAD, dbUrl, F3, MAIN, OPENS, rebuild } from "./db";
 
 /** Rebuilds a fake database, seeds it, and returns the personal link token. */
 async function fresh(name: string, seedArgs: string[]): Promise<string> {
@@ -21,4 +21,5 @@ export default async function setup() {
   // A season that opens tomorrow for a zone behind UTC, which is today ahead of it.
   const starts = localToday(AHEAD);
   process.env.E2E_TOKEN_OPENS = await fresh(OPENS, ["--starts", starts]);
+  await fresh(F3, []);
 }

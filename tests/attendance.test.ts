@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
-import { activity, activityRule, ao, eventAttendance, heartbeat, ledgerEntry, pax, season } from "@/db/schema";
+import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, season } from "@/db/schema";
 import { fakeF3, fixtureState, type FakeAttendance, type FakeState } from "./helpers/fake-f3";
 
 // requireOrganizer reads the session cookie, which only exists inside a
@@ -21,7 +21,7 @@ const current = vi.hoisted((): { season: unknown } => ({ season: undefined }));
 vi.mock("@/app/lib/season", () => ({ currentSeason: () => Promise.resolve(current.season) }));
 
 const { requireOrganizer } = await import("@/app/lib/auth");
-const { compare, keyTest, MAX_REMOVALS, syncAttendance, syncBanner, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
+const { compare, keyTest, MAX_REMOVALS, removalHold, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
 const { GET: cron } = await import("@/app/api/cron/attendance/route");
@@ -98,8 +98,13 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.delete(eventAttendance);
+  await db.delete(attendanceHold);
   auth.signedIn = true;
+  // The F3 path and status go to the server log. Kept quiet here, and checked where it matters.
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
+afterEach(() => vi.mocked(console.error).mockRestore());
+const logged = () => vi.mocked(console.error).mock.calls.map((c) => c.join(" ")).join("\n");
 
 describe("syncAttendance", () => {
   it("stores linked PAX at matched AOs, skips closed workouts, and lists the AO it does not know", async () => {
@@ -231,18 +236,22 @@ describe("syncAttendance", () => {
 
     it("an empty list changes nothing", async () => {
       expect.hasAssertions();
-      await unchanged(() => sync({ ...fixtureState(), events: [] }), /^F3 Nation listed no workouts from 2033-02-01 to 2033-02-14\. Nothing was changed\.$/);
+      await unchanged(
+        () => sync({ ...fixtureState(), events: [] }),
+        /^F3 Nation listed no workouts from Tue, Feb 1 to Mon, Feb 14\. Nothing was changed\. The next daily run tries again\.$/,
+      );
     });
 
-    it("a failed call changes nothing", async () => {
+    it("a failed call changes nothing, and says so in plain sentences with the path and status only in the log", async () => {
       expect.hasAssertions();
       await unchanged(
         () => sync(fixtureState(), (url) => (url.pathname.endsWith("/820005") ? new Response(null, { status: 502 }) : undefined)),
-        /F3 Nation answered 502 .* Nothing was changed\./,
+        /^F3 Nation is busy or down\. Nothing was changed\. The next daily run tries again\.$/,
       );
+      expect(logged()).toContain("F3 Nation answered 502 for /v1/attendance/event-instance/820005");
       await unchanged(
         () => sync(fixtureState(), (url) => (url.pathname.endsWith("/820001") ? new Response(null, { status: 401 }) : undefined)),
-        /F3 Nation answered 401/,
+        /^F3 Nation did not accept the key\. Nothing was changed\. Check that F3_NATION_API_KEY in Vercel's settings is right and has not expired\.$/,
       );
     });
 
@@ -250,7 +259,11 @@ describe("syncAttendance", () => {
       expect.hasAssertions();
       const broken = fixtureState();
       Reflect.deleteProperty(broken.attendance[820002][0], "userId");
-      await unchanged(() => sync(broken), /changed shape at attendance\.0\.userId/);
+      await unchanged(
+        () => sync(broken),
+        /^F3 Nation sent an answer this app cannot read\. Nothing was changed\. Ask the app's maintainer to check the server log\.$/,
+      );
+      expect(logged()).toMatch(/changed shape at attendance\.0\.userId/);
     });
 
     it("more than 10 removals changes nothing", async () => {
@@ -274,6 +287,96 @@ describe("syncAttendance", () => {
       const { result } = await sync(fewer);
       expect(result).toMatchObject({ ok: true, removed: MAX_REMOVALS });
     });
+  });
+});
+
+describe("removals held for an organizer to accept once", () => {
+  const form = (fields: Record<string, string>) => {
+    const f = new FormData();
+    Object.entries(fields).forEach(([k, v]) => f.set(k, v));
+    f.set("requestId", randomUUID());
+    return f;
+  };
+  const accept = (fingerprint: string) => actions.acceptRemovalsAction(null, form({ fingerprint }));
+  /** Alpha and Bravo as in the fixtures, plus the crowd at 820001. */
+  const crowded = () => {
+    const state = fixtureState();
+    state.attendance[820001] = [...state.attendance[820001], ...CROWD.map((p) => row(p.userId))];
+    return state;
+  };
+  const CROWD_GONE = /^11 attendance rows would be removed in one run, more than 10\. Nothing was changed\. An organizer can check the workouts and accept the removals on the attendance page\.$/;
+
+  it("refuses, shows the set by AO and day, applies it once after an accept, and needs a new accept for a new set", async () => {
+    expect((await sync(crowded())).result).toMatchObject({ ok: true, added: FIRST_RUN.length + CROWD.length });
+    const all = await live();
+
+    // Refused: nothing changes, and the set is held with no PAX in it.
+    const refused = await sync(fixtureState());
+    expect(refused.result).toEqual({ ok: false, reason: expect.stringMatching(CROWD_GONE) as string });
+    expect(await live()).toEqual(all);
+    const held = await removalHold(db);
+    expect(held).toMatchObject({ rows: 11, accepted: false, workouts: [{ aoName: `Att North ${tag}`, day: "2033-02-10", rows: 11 }] });
+    expect(JSON.stringify(held)).not.toMatch(/att-crowd|Fake/);
+
+    // Refused again while no one has accepted it, and still the same set.
+    expect((await sync(fixtureState())).result.ok).toBe(false);
+    expect(await removalHold(db)).toMatchObject({ fingerprint: held!.fingerprint, accepted: false });
+    expect(await live()).toEqual(all);
+
+    // Accepted, then applied by the next run, once.
+    expect(await accept(held!.fingerprint)).toEqual({ ok: true });
+    expect(await accept(held!.fingerprint)).toEqual({ ok: true }); // a second press
+    expect(await removalHold(db)).toMatchObject({ accepted: true });
+    const [by] = await db.select({ by: attendanceHold.acceptedBy }).from(attendanceHold);
+    expect(by.by).toBe("org:att-organizer");
+    expect((await sync(fixtureState())).result).toMatchObject({ ok: true, removed: 11 });
+    expect(await live()).toEqual(FIRST_RUN);
+    expect(await removalHold(db)).toBeNull();
+
+    // The crowd comes back and goes again: the spent accept does not cover it.
+    await sync(crowded());
+    expect((await sync(fixtureState())).result).toEqual({ ok: false, reason: expect.stringMatching(CROWD_GONE) as string });
+    expect(await removalHold(db)).toMatchObject({ accepted: false });
+    expect(await live()).toEqual(all);
+  });
+
+  it("refuses again and shows the new set when the accepted one has changed", async () => {
+    await sync(crowded());
+    const all = await live();
+    await sync(fixtureState());
+    const first = (await removalHold(db))!;
+    expect(await accept(first.fingerprint)).toEqual({ ok: true });
+
+    // Bravo's row at 820001 goes too, so 12 rows: not the set accepted.
+    const more = fixtureState();
+    more.attendance[820001] = more.attendance[820001].filter((r) => r.userId !== BRAVO.userId);
+    const { result } = await sync(more);
+    expect(result).toEqual({ ok: false, reason: expect.stringMatching(/^12 attendance rows would be removed/) as string });
+    expect(await live()).toEqual(all);
+    const second = (await removalHold(db))!;
+    expect(second).toMatchObject({ rows: 12, accepted: false });
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(await db.$count(attendanceHold)).toBe(1);
+
+    // The old accept no longer counts for anything.
+    expect(await accept(first.fingerprint)).toEqual({
+      ok: false,
+      reason: "That list has changed since this page loaded. Reload the page to see the new one.",
+    });
+    expect((await sync(more)).result.ok).toBe(false);
+
+    expect(await accept(second.fingerprint)).toEqual({ ok: true });
+    expect((await sync(more)).result).toMatchObject({ ok: true, removed: 12 });
+    expect(await live()).toEqual(FIRST_RUN.filter((r) => r !== "820001 att-bravo pax"));
+  });
+
+  it("a run under the limit clears a held set that no longer applies", async () => {
+    await sync(crowded());
+    await sync(fixtureState());
+    expect(await removalHold(db)).not.toBeNull();
+    // F3 Nation put the crowd back: nothing to remove, so nothing waits.
+    expect((await sync(crowded())).result).toMatchObject({ ok: true, removed: 0 });
+    expect(await removalHold(db)).toBeNull();
   });
 });
 
@@ -308,7 +411,7 @@ describe("GET /api/cron/attendance", () => {
     process.env.F3_NATION_API_KEY = KEY;
     await db.update(season).set({ autopilot: "shadow" }).where(eq(season.id, SEASON));
     current.season = (await db.select().from(season).where(eq(season.id, SEASON)))[0];
-    await db.delete(heartbeat).where(eq(heartbeat.job, "attendance"));
+    await db.delete(heartbeat).where(inArray(heartbeat.job, ["attendance", "attendance-failed"]));
     fake = fakeF3(fixtureState(localToday("America/Chicago")));
     vi.stubGlobal("fetch", fake.fetch);
   });
@@ -360,27 +463,77 @@ describe("GET /api/cron/attendance", () => {
     expect(await ledgerCount()).toBe(ledger);
   });
 
-  it("leaves the heartbeat alone when the run fails", async () => {
+  it("leaves the good-run heartbeat alone when the run fails, and records why in plain sentences", async () => {
     vi.stubGlobal("fetch", fakeF3({ ...fixtureState(), events: [] }).fetch);
     const res = await call(`Bearer ${SECRET}`);
     expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ ran: false, error: expect.stringMatching(/no workouts/) as string });
+    expect(await res.json()).toMatchObject({ ran: false, error: expect.stringMatching(/no workouts .*\. Nothing was changed\. The next daily run tries again\.$/) as string });
     expect(await db.$count(heartbeat, eq(heartbeat.job, "attendance"))).toBe(0);
+    const status = await syncStatus(db, current.season as { autopilot: "shadow"; autopilotSince: Date });
+    expect(status.failed?.detail).toMatch(/^F3 Nation listed no workouts/);
+    expect(status.lastRun).toBeNull();
+  });
+
+  it("answers a failed F3 call with plain sentences, and no path or status", async () => {
+    await call(`Bearer ${SECRET}`);
+    vi.stubGlobal("fetch", fakeF3(fixtureState(localToday("America/Chicago")), () => new Response(null, { status: 503 })).fetch);
+    const res = await call(`Bearer ${SECRET}`);
+    expect(res.status).toBe(502);
+    const { error } = (await res.json()) as { error: string };
+    expect(error).toBe("F3 Nation is busy or down. Nothing was changed. The next daily run tries again.");
+    expect(logged()).toMatch(/F3 Nation answered 503 for \/v1\/event-instance/);
+    const status = await syncStatus(db, current.season as { autopilot: "shadow"; autopilotSince: Date });
+    expect(status.failed?.detail).toBe(error);
+    expect(status.lastRun?.detail).toMatch(/^Shadow: /);
+    // A good run after it hides the failure again.
+    vi.stubGlobal("fetch", fakeF3(fixtureState(localToday("America/Chicago"))).fetch);
+    expect((await call(`Bearer ${SECRET}`)).status).toBe(200);
+    expect((await syncStatus(db, current.season as { autopilot: "shadow"; autopilotSince: Date })).failed).toBeNull();
   });
 });
 
 describe("the organizer banner line", () => {
   const now = new Date("2033-02-12T12:00:00Z");
-  const hoursAgo = (h: number) => ({ at: new Date(now.getTime() - h * 3_600_000), detail: null });
+  const ago = (h: number) => new Date(now.getTime() - h * 3_600_000);
+  const NOT_YET = "No attendance sync has run yet. It runs once a day, about 8 pm Central, 9 pm in daylight time.";
+  // Mode, hours since it was switched, hours since the last good run (or none).
   it.each([
-    ["off", undefined, "Attendance sync is off.", false],
-    ["shadow", undefined, "No attendance sync has run yet. It runs once a day, about 8 pm Central.", false],
-    ["shadow", hoursAgo(0.5), "Last attendance sync: under an hour ago.", false],
-    ["shadow", hoursAgo(1), "Last attendance sync: 1 hour ago.", false],
-    ["shadow", hoursAgo(26), "Last attendance sync: 26 hours ago.", false],
-    ["shadow", hoursAgo(27), "Last attendance sync: 27 hours ago. Check the attendance page.", true],
-  ] as const)("%s, %o", (mode, beat, text, red) => {
-    expect(syncBanner(syncStatusOf(mode, beat, now))).toEqual({ text, red });
+    ["off", 1, null, "Attendance sync is off.", false],
+    ["off", 240, null, "Attendance sync is off.", false],
+    ["off", 240, 100, "Attendance sync is off.", false],
+    ["shadow", 1, null, NOT_YET, false],
+    ["shadow", 26, null, NOT_YET, false],
+    ["shadow", 27, null, "No attendance sync has worked in the 27 hours since it was switched to shadow. Check the attendance page.", true],
+    // Ten days in shadow with the cron refused every time.
+    ["shadow", 240, null, "No attendance sync has worked in the 240 hours since it was switched to shadow. Check the attendance page.", true],
+    ["on", 30, null, "No attendance sync has worked in the 30 hours since it was switched on. Check the attendance page.", true],
+    ["shadow", 240, 0.5, "Last attendance sync: under an hour ago.", false],
+    ["shadow", 240, 1, "Last attendance sync: 1 hour ago.", false],
+    ["shadow", 240, 26, "Last attendance sync: 26 hours ago.", false],
+    ["shadow", 240, 27, "Last attendance sync: 27 hours ago. Check the attendance page.", true],
+    // A good run from before the switch does not count: the clock starts at the switch.
+    ["shadow", 2, 400, NOT_YET, false],
+    ["shadow", 30, 400, "No attendance sync has worked in the 30 hours since it was switched to shadow. Check the attendance page.", true],
+  ] as const)("%s, switched %d h ago, last run %o h ago", (mode, since, run, text, red) => {
+    const status = syncStatusOf(
+      { autopilot: mode, autopilotSince: ago(since) },
+      { run: run === null ? undefined : { at: ago(run), detail: null } },
+      now,
+    );
+    expect(syncBanner(status)).toEqual({ text, red });
+  });
+
+  it("is grey and off with no season, and red when the status cannot be read", () => {
+    expect(syncBanner(null)).toEqual({ text: "Attendance sync is off.", red: false });
+    expect(syncBanner("unreadable")).toMatchObject({ red: true });
+  });
+
+  it("shows a failure only when it came after the last good run", () => {
+    const season = { autopilot: "shadow" as const, autopilotSince: ago(100) };
+    const failed = { at: ago(2), detail: "F3 Nation did not answer." };
+    expect(syncStatusOf(season, { run: { at: ago(20), detail: "ok" }, failed }, now).failed).toEqual(failed);
+    expect(syncStatusOf(season, { run: { at: ago(1), detail: "ok" }, failed }, now).failed).toBeNull();
+    expect(syncStatusOf(season, { failed }, now).failed).toEqual(failed);
   });
 });
 
@@ -433,6 +586,8 @@ describe("organizer actions", () => {
     ["setModeAction", { seasonId: "../x", mode: "off" }, "That season is not here."],
     ["keyTestAction", { requestId: "" }, "Reload the page and try again."],
     ["findF3NamesAction", { requestId: "x y" }, "Reload the page and try again."],
+    ["acceptRemovalsAction", { fingerprint: "not-a-hash" }, "Reload the page and try again."],
+    ["acceptRemovalsAction", { fingerprint: "a".repeat(64), requestId: "" }, "Reload the page and try again."],
   ] as const)("%s refuses %o before anything else", async (name, fields, reason) => {
     const calls = vi.mocked(requireOrganizer).mock.calls.length;
     const before = await links();
@@ -450,6 +605,7 @@ describe("organizer actions", () => {
       setModeAction: { seasonId: SEASON, mode: "shadow" },
       keyTestAction: {},
       findF3NamesAction: {},
+      acceptRemovalsAction: { fingerprint: "a".repeat(64) },
     } as const;
     const [mode] = await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON));
     for (const [name, fields] of Object.entries(valid)) {
@@ -459,6 +615,7 @@ describe("organizer actions", () => {
     }
     expect(await links()).toEqual({ [LINKER.id]: null, [OTHER.id]: null });
     expect((await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON)))[0]).toEqual(mode);
+    expect(await db.$count(attendanceHold)).toBe(0);
   });
 
   it("links a PAX once an organizer confirms, and refuses a second PAX for the same F3 user", async () => {
@@ -482,10 +639,16 @@ describe("organizer actions", () => {
     expect(await actions.unlinkPaxAction(null, form({ paxId: "att-nobody", ...rid() }))).toEqual({ ok: false, reason: "That PAX is not here." });
   });
 
-  it("switches the season between off and shadow", async () => {
+  it("switches the season between off and shadow, and keeps when it switched through a save that changes nothing", async () => {
     const mode = async () => (await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON)))[0].m;
+    const since = async () => (await db.select({ at: season.autopilotSince }).from(season).where(eq(season.id, SEASON)))[0].at;
+    await db.update(season).set({ autopilot: "off", autopilotSince: new Date("2033-01-01T00:00:00Z") }).where(eq(season.id, SEASON));
     expect(await actions.setModeAction(null, form({ seasonId: SEASON, mode: "shadow", ...rid() }))).toEqual({ ok: true });
     expect(await mode()).toBe("shadow");
+    const switched = await since();
+    expect(Date.now() - switched.getTime()).toBeLessThan(60_000);
+    expect(await actions.setModeAction(null, form({ seasonId: SEASON, mode: "shadow", ...rid() }))).toEqual({ ok: true });
+    expect(await since()).toEqual(switched);
     expect(await actions.setModeAction(null, form({ seasonId: SEASON, mode: "off", ...rid() }))).toEqual({ ok: true });
     expect(await mode()).toBe("off");
     expect(await actions.setModeAction(null, form({ seasonId: "att-none", mode: "off", ...rid() }))).toEqual({ ok: false, reason: "That season is not here." });

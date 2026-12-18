@@ -36,6 +36,9 @@ export const season = pgTable(
     autopilot: text({ enum: ["off", "shadow", "on"] })
       .notNull()
       .default("off"),
+    // When the mode last changed. The organizer banner counts a missing run
+    // from here when no run has worked since.
+    autopilotSince: at().notNull().defaultNow(),
   },
   (t) => [
     check("season_autopilot_ck", sql`${t.autopilot} in ('off','shadow','on')`),
@@ -334,3 +337,19 @@ export const eventAttendance = pgTable(
     check("event_attendance_role_ck", sql`${t.role} in ('pax','q','co_q')`),
   ],
 );
+
+export type HeldWorkout = { aoName: string; day: string; rows: number };
+
+// Removals the sync refused because there were more than it removes in one
+// run (app/lib/attendance.ts). At most one row: the latest refused set, by a
+// hash of its keys. An organizer who checks the workouts accepts it once, and
+// the next run that finds exactly that set removes it and deletes this row.
+// It names workouts by AO and day, never a PAX.
+export const attendanceHold = pgTable("attendance_hold", {
+  fingerprint: text().primaryKey(),
+  rows: integer().notNull(),
+  workouts: jsonb().$type<HeldWorkout[]>().notNull(),
+  heldAt: at().notNull().defaultNow(),
+  acceptedAt: at(),
+  acceptedBy: text(),
+});

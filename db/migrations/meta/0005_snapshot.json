@@ -1,5 +1,5 @@
 {
-  "id": "e298c12c-e4c6-4e70-9a75-3254a1500127",
+  "id": "58454e8c-59cb-4607-9bbd-f5a49e529359",
   "prevId": "f09bd9d4-cad7-4dae-bfe3-215af6c4749b",
   "version": "7",
   "dialect": "postgresql",
@@ -543,6 +543,56 @@
           "value": "\"ao\".\"kind\" in ('regular','black_ops','outpost')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.attendance_hold": {
+      "name": "attendance_hold",
+      "schema": "",
+      "columns": {
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "rows": {
+          "name": "rows",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workouts": {
+          "name": "workouts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "held_at": {
+          "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accepted_by": {
+          "name": "accepted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.event_attendance": {
@@ -1291,6 +1341,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'off'"
+        },
+        "autopilot_since": {
+          "name": "autopilot_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},

@@ -79,7 +79,11 @@ describe("the F3 Nation client", () => {
     expect(once.calls).toHaveLength(2);
 
     const twice = fakeF3(fixtureState(), () => new Response(null, { status }));
-    await expect(api(twice).attendance(820001)).rejects.toThrow(`F3 Nation answered ${status}`);
+    await expect(api(twice).attendance(820001)).rejects.toMatchObject({
+      message: "F3 Nation is busy or down.",
+      next: null,
+      detail: `F3 Nation answered ${status} for /v1/attendance/event-instance/820001`,
+    });
     expect(twice.calls).toHaveLength(2);
   });
 
@@ -87,13 +91,23 @@ describe("the F3 Nation client", () => {
     const fake = fakeF3(fixtureState(), () => Response.json({ message: "Unauthorized" }, { status: 401 }));
     const error = await api(fake).attendance(820001).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(F3Error);
+    expect(error).toMatchObject({ message: "F3 Nation did not accept the key.", detail: "F3 Nation answered 401 for /v1/attendance/event-instance/820001" });
     expect(String(error)).not.toContain(KEY);
     expect(fake.calls).toHaveLength(1);
 
     const down = f3Nation({ key: KEY, fetch: () => Promise.reject(new Error(`boom ${KEY}`)), retryAfterMs: 1 });
-    const failed = await down.events(FROM, TO).catch((e: unknown) => e);
-    expect(String(failed)).toMatch(/did not answer/);
-    expect(String(failed)).not.toContain(KEY);
+    const failed = (await down.events(FROM, TO).catch((e: unknown) => e)) as F3Error;
+    expect(failed).toMatchObject({ message: "F3 Nation did not answer.", next: null });
+    expect(failed.detail).toMatch(/^F3 Nation did not answer \/v1\/event-instance/);
+    expect(`${String(failed)} ${failed.detail}`).not.toContain(KEY);
+  });
+
+  it("tells an organizer what happened in plain words, never a path or a status", async () => {
+    for (const status of [400, 401, 403, 404, 429, 500, 503]) {
+      const error = (await api(fakeF3(fixtureState(), () => new Response(null, { status }))).events(FROM, TO).catch((e: unknown) => e)) as F3Error;
+      expect(error.message).toMatch(/^F3 Nation [a-z ]+\.$/);
+      expect(`${error.message} ${error.next ?? ""}`).not.toMatch(/\/v1|\d{3}/);
+    }
   });
 
   it("accepts a field it does not know", async () => {
@@ -118,14 +132,14 @@ describe("the F3 Nation client", () => {
     change(state);
     const client = api(fakeF3(state));
     const run = call === "events" ? client.events(FROM, TO) : client.attendance(820001);
-    await expect(run).rejects.toMatchObject({ name: "F3Error", shape: true });
+    await expect(run).rejects.toMatchObject({ name: "F3Error", shape: true, message: "F3 Nation sent an answer this app cannot read." });
   });
 
   it("refuses a path that is not one of the two, before sending anything", async () => {
     const fake = fakeF3(fixtureState());
     // An id that is not a whole number cannot make another path.
-    await expect(api(fake).attendance(Number.NaN)).rejects.toThrow("Not an allowed F3 Nation path");
-    await expect(api(fake).attendance(-1)).rejects.toThrow("Not an allowed F3 Nation path");
+    await expect(api(fake).attendance(Number.NaN)).rejects.toMatchObject({ detail: expect.stringContaining("Not an allowed F3 Nation path") as string });
+    await expect(api(fake).attendance(-1)).rejects.toMatchObject({ detail: expect.stringContaining("Not an allowed F3 Nation path") as string });
     expect(fake.calls).toHaveLength(0);
   });
 

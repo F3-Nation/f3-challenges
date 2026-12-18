@@ -1,13 +1,13 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { compare, syncRange, syncStatus } from "@/app/lib/attendance";
+import { compare, removalHold, RUNS_AT, syncRange, syncStatus } from "@/app/lib/attendance";
 import { requireOrganizer } from "@/app/lib/auth";
-import { localToday } from "@/app/lib/dates";
+import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
-import { KeyTestForm, LinkFinder, ModeForm, Unlink } from "./attendance-forms";
+import { AcceptRemovals, KeyTestForm, LinkedList, LinkFinder, ModeForm } from "./attendance-forms";
 
 export const metadata: Metadata = {
   title: "Attendance | Iron Clad 2027",
@@ -40,7 +40,8 @@ export default async function Attendance() {
     );
   }
 
-  const status = await syncStatus(db, s.autopilot);
+  const status = await syncStatus(db, s);
+  const hold = await removalHold(db);
   const today = localToday(s.timezone);
   const window = syncRange(today);
   const range = { from: window.from > s.startsOn ? window.from : s.startsOn, to: window.to };
@@ -51,7 +52,7 @@ export default async function Attendance() {
       <section>
         <h1 className="text-2xl font-black">Attendance</h1>
         <p className="mt-1 text-slate-700">
-          Once a day, about 8 pm Central, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
+          Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
           only records who was at each workout, for linked PAX. No points change.
         </p>
         {!hasKey && (
@@ -59,8 +60,40 @@ export default async function Attendance() {
             No F3 Nation key is set yet. The sync, the key test and Find F3 names wait for it.
           </p>
         )}
-        {status.detail && <p className="mt-2 text-sm text-slate-700">Last run: {status.detail}</p>}
+        {status.failed && (
+          <p className="mt-2 text-sm font-semibold text-red-800">
+            Last run failed: {localTime(status.failed.at)}. {status.failed.detail}
+          </p>
+        )}
+        {status.lastRun && (
+          <p className="mt-2 text-sm text-slate-700">
+            {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at)}. {status.lastRun.detail}
+          </p>
+        )}
       </section>
+
+      {hold && (
+        <section>
+          <h2 className="text-lg font-bold">Removals waiting</h2>
+          <p className="mt-1 text-sm text-slate-700">
+            On {localTime(hold.heldAt)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
+            once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
+            these workouts on F3 Nation:
+          </p>
+          <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+            {hold.workouts.map((w) => (
+              <li key={`${w.day} ${w.aoName}`} className="px-3 py-2 wrap-anywhere">
+                {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
+              </li>
+            ))}
+          </ul>
+          <p className="mb-2 mt-2 text-sm text-slate-700">
+            If they are right, accept them. The next daily run then removes exactly these rows, once. If the list has
+            changed by then, it changes nothing again and shows the new list here.
+          </p>
+          <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} />
+        </section>
+      )}
 
       <section>
         <h2 className="text-lg font-bold">Mode for {s.name}</h2>
@@ -88,19 +121,7 @@ export default async function Attendance() {
           are sure of, then press Link. Names that are not linked are not saved.
         </p>
         <LinkFinder roster={roster} />
-        <h3 className="mt-6 font-bold">Linked ({linked.length})</h3>
-        <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
-          {linked.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{p.name}</span>
-                <span className="block text-sm text-slate-700">F3 user {p.f3UserId}</span>
-              </span>
-              <Unlink paxId={p.id} name={p.name} />
-            </li>
-          ))}
-          {linked.length === 0 && <li className="p-3">No PAX is linked yet.</li>}
-        </ul>
+        <LinkedList linked={linked.map((p) => ({ ...p, f3UserId: p.f3UserId! }))} />
       </section>
 
       <section>

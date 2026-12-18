@@ -3,7 +3,7 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
+import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
 import { CENTRAL, localToday } from "@/app/lib/dates";
@@ -23,6 +23,7 @@ const f3UserId = z
   .regex(/^[1-9]\d{0,9}$/, "That F3 user is not here.")
   .transform(Number)
   .refine((n) => n <= 2_147_483_647, "That F3 user is not here.");
+const fingerprint = z.string("Reload the page and try again.").regex(/^[0-9a-f]{64}$/, "Reload the page and try again.");
 // Phase 11 adds "on". Until then only these two can be picked.
 const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
 
@@ -43,7 +44,11 @@ export async function setModeAction(_: unknown, form: FormData): Promise<Done> {
   await requireOrganizer();
   const rows = await getDb()
     .update(season)
-    .set({ autopilot: input.data.mode })
+    // The banner counts a missing run from a real switch, not from a save that changed nothing.
+    .set({
+      autopilot: input.data.mode,
+      autopilotSince: sql`case when ${season.autopilot} = ${input.data.mode} then ${season.autopilotSince} else now() end`,
+    })
     // A season already crediting is changed only by the Phase 11 switch.
     .where(and(eq(season.id, input.data.seasonId), ne(season.autopilot, "on")))
     .returning({ id: season.id });
@@ -124,6 +129,21 @@ export async function unlinkPaxAction(_: unknown, form: FormData): Promise<Done>
     return true;
   });
   if (!found) return { ok: false, reason: "That PAX is not here." };
+  revalidatePath("/organizer", "layout");
+  return { ok: true };
+}
+
+/**
+ * Accepts the held removals an organizer was shown, once. The next daily run
+ * removes exactly that set. If the set has changed by then, it holds the new one.
+ */
+export async function acceptRemovalsAction(_: unknown, form: FormData): Promise<Done> {
+  const input = z.object({ fingerprint, requestId }).safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  const { actor } = await requireOrganizer();
+  if (!(await acceptRemovals(getDb(), input.data.fingerprint, actor)))
+    return { ok: false, reason: "That list has changed since this page loaded. Reload the page to see the new one." };
   revalidatePath("/organizer", "layout");
   return { ok: true };
 }

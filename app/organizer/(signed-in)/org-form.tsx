@@ -41,7 +41,8 @@ export function OrgForm<R extends Outcome>({
    */
   check?: (form: FormData) => string | null;
   clearOnSave?: boolean;
-  onSaved?: () => void;
+  /** Runs after a save, with what came back. */
+  onSaved?: (result: Extract<R, { ok: true }>) => void;
 }) {
   const request = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -56,7 +57,7 @@ export function OrgForm<R extends Outcome>({
       if (result.ok) {
         request.current = null;
         if (clearOnSave) formRef.current?.reset();
-        onSaved?.();
+        onSaved?.(result as Extract<R, { ok: true }>);
       }
       return result;
     } catch {
@@ -110,7 +111,7 @@ export function OrgForm<R extends Outcome>({
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 rounded-xl bg-orange-700 px-5 font-semibold text-white disabled:opacity-60"
+        className="min-h-11 max-w-full rounded-xl bg-orange-700 px-5 font-semibold text-white wrap-anywhere disabled:opacity-60"
       >
         {pending ? "Saving" : label}
       </button>

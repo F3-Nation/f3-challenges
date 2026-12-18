@@ -49,15 +49,38 @@ const AttendanceList = z.object({
 export type F3Event = Omit<z.infer<typeof EventList>["eventInstances"][number], "startDate"> & { day: string };
 export type F3Attendance = z.infer<typeof AttendanceList>["attendance"][number];
 
-/** Any failure talking to F3 Nation. The message never holds the key. */
+const UNREADABLE = "F3 Nation sent an answer this app cannot read.";
+const MAINTAINER = "Ask the app's maintainer to check the server log.";
+
+/**
+ * Any failure talking to F3 Nation. `message` says what happened in plain words
+ * for an organizer, and `next` what to do, or null when trying again later is
+ * the step. `detail` is for the server log only: it may name the path and the
+ * status. None of them ever holds the key.
+ */
 export class F3Error extends Error {
-  constructor(
-    message: string,
-    readonly shape = false,
-  ) {
+  readonly detail: string;
+  readonly next: string | null;
+  readonly shape: boolean;
+  constructor(message: string, { detail, next = MAINTAINER, shape = false }: { detail: string; next?: string | null; shape?: boolean }) {
     super(message);
     this.name = "F3Error";
+    this.detail = detail;
+    this.next = next;
+    this.shape = shape;
   }
+}
+
+/** What an organizer reads for a refused or failed call, by status. */
+function refusal(status: number, path: string): F3Error {
+  const detail = `F3 Nation answered ${status} for ${path}`;
+  if (status === 429 || status >= 500) return new F3Error("F3 Nation is busy or down.", { detail, next: null });
+  if (status === 401 || status === 403)
+    return new F3Error("F3 Nation did not accept the key.", {
+      detail,
+      next: "Check that F3_NATION_API_KEY in Vercel's settings is right and has not expired.",
+    });
+  return new F3Error("F3 Nation refused the request.", { detail });
 }
 
 export type F3Api = {
@@ -111,7 +134,8 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
 
   /** GET only, to the two allowed paths only. One retry after a 429 or a 5xx. */
   async function get(path: string, query: Record<string, string>): Promise<unknown> {
-    if (!PATHS.some((p) => p.test(path))) throw new F3Error(`Not an allowed F3 Nation path: ${path}`);
+    if (!PATHS.some((p) => p.test(path)))
+      throw new F3Error("This app asked F3 Nation for something it must not.", { detail: `Not an allowed F3 Nation path: ${path}` });
     const url = new URL(path, base);
     url.search = new URLSearchParams(query).toString();
     const once = () =>
@@ -126,8 +150,9 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
     const call = async () => {
       try {
         return await once();
-      } catch {
-        throw new F3Error(`F3 Nation did not answer ${path}`);
+      } catch (e) {
+        // The error's name only: its message could echo the request.
+        throw new F3Error("F3 Nation did not answer.", { detail: `F3 Nation did not answer ${path} (${(e as Error)?.name})`, next: null });
       }
     };
     let res = await call();
@@ -135,11 +160,11 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
       await new Promise((r) => setTimeout(r, retryAfterMs));
       res = await call();
     }
-    if (!res.ok) throw new F3Error(`F3 Nation answered ${res.status} for ${path}`);
+    if (!res.ok) throw refusal(res.status, path);
     try {
       return await res.json();
     } catch {
-      throw new F3Error(`F3 Nation sent something that is not JSON for ${path}`, true);
+      throw new F3Error(UNREADABLE, { detail: `F3 Nation sent something that is not JSON for ${path}`, shape: true });
     }
   }
 
@@ -147,7 +172,10 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
     const parsed = schema.safeParse(body);
     if (parsed.success) return parsed.data;
     const issue = parsed.error.issues[0];
-    throw new F3Error(`F3 Nation's ${what} changed shape at ${issue.path.join(".") || "the top"}: ${issue.message}`, true);
+    throw new F3Error(UNREADABLE, {
+      detail: `F3 Nation's ${what} changed shape at ${issue.path.join(".") || "the top"}: ${issue.message}`,
+      shape: true,
+    });
   }
 
   return {
@@ -165,7 +193,9 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
         for (const { startDate, ...e } of page.eventInstances) found.push({ ...e, day: startDate.slice(0, 10) });
         if (page.eventInstances.length === 0 || (index + 1) * PAGE_SIZE >= page.totalCount) return found;
       }
-      throw new F3Error(`F3 Nation listed more than ${MAX_PAGES * PAGE_SIZE} workouts`);
+      throw new F3Error("F3 Nation listed more workouts than this app reads in one go.", {
+        detail: `F3 Nation listed more than ${MAX_PAGES * PAGE_SIZE} workouts`,
+      });
     },
     async attendance(eventId) {
       const body = await get(`/v1/attendance/event-instance/${eventId}`, { isPlanned: "false" });

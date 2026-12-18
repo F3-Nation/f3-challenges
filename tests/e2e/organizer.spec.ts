@@ -60,7 +60,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await mode.selectOption("shadow");
   await page.getByRole("button", { name: "Save mode" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-  await expect(banner).toHaveText("No attendance sync has run yet. It runs once a day, about 8 pm Central.");
+  await expect(banner).toHaveText("No attendance sync has run yet. It runs once a day, about 8 pm Central, 9 pm in daylight time.");
   await page.getByRole("button", { name: "Run key test" }).click();
   await expect(alert("No F3 Nation key is set yet.")).toBeVisible();
   await mode.selectOption("off");

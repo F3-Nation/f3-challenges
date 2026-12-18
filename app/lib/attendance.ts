@@ -1,8 +1,10 @@
-import { and, between, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, between, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { ao, eventAttendance, heartbeat, pax } from "@/db/schema";
+import { ao, attendanceHold, eventAttendance, heartbeat, pax, type HeldWorkout } from "@/db/schema";
 import type { Candidate, KeyTest } from "./attendance-checks";
 import { addDays } from "./dates";
+import { shortDay } from "./log-lines";
 import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-nation";
 
 // The attendance sync in shadow mode. It reads F3 Nation and writes only to
@@ -13,9 +15,14 @@ import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-natio
 export const SYNC_DAYS = 14;
 /** Days the key test covers. */
 export const KEY_TEST_DAYS = 30;
-/** More removals than this in one run looks like F3 Nation broke, not like edits. */
+/**
+ * More removals than this in one run looks like F3 Nation broke, not like edits.
+ * Such a run changes nothing and holds the set for an organizer to accept once.
+ */
 export const MAX_REMOVALS = 10;
 export const HEARTBEAT_JOB = "attendance";
+/** The heartbeat row for the latest failed run: when, and why in plain words. */
+export const FAILED_JOB = "attendance-failed";
 
 export type Role = F3Attendance["attendanceType"];
 type Failed = { ok: false; reason: string };
@@ -36,7 +43,20 @@ export type SyncReport = {
 export type SyncResult = ({ ok: true } & SyncReport) | Failed;
 
 const live = (e: F3Event) => e.isActive && e.seriesException !== "closed";
-const reasonOf = (e: unknown) => (e instanceof F3Error ? e.message : "The call to F3 Nation failed.");
+
+/** Next steps when trying again later is the step, for an organizer and for the daily run. */
+export const LATER = { action: "Try again in a few minutes.", run: "The next daily run tries again." } as const;
+
+/**
+ * A failure in plain words: what happened, then `changed` (if any), then the
+ * next step. The path and status go to the server log, never to the page.
+ */
+function reasonOf(e: unknown, later: string, changed = ""): string {
+  const what = e instanceof F3Error ? e.message : "The call to F3 Nation failed.";
+  const next = e instanceof F3Error ? (e.next ?? later) : later;
+  console.error(`F3 Nation: ${e instanceof F3Error ? e.detail : String((e as Error)?.name ?? e)}`);
+  return [what, changed, next].filter(Boolean).join(" ");
+}
 
 /** Every listed workout's actual attendance, at most five calls at once. Planned rows are dropped. */
 async function attendanceFor(api: F3Api, events: F3Event[]) {
@@ -49,10 +69,12 @@ const keyOf = (r: Key) => `${r.eventInstanceId}|${r.paxId}|${r.role}`;
 
 /**
  * Brings event_attendance in line with F3 Nation for `from` to `to`. Everything
- * is read first. If the list is empty, any call fails, a response changed shape,
- * or more than MAX_REMOVALS rows would go, nothing is written and the reason
- * comes back. A row is matched on workout, PAX and role, never on F3's
- * attendance id, which a backblast edit replaces.
+ * is read first. If the list is empty, any call fails, or a response changed
+ * shape, nothing is written and the reason comes back. If more than
+ * MAX_REMOVALS rows would go, nothing is written either, unless an organizer
+ * accepted exactly that set (see holdRemovals): the set is held for them
+ * instead. A row is matched on workout, PAX and role, never on F3's attendance
+ * id, which a backblast edit replaces.
  */
 export async function syncAttendance(db: Db, api: F3Api, range: { from: string; to: string }): Promise<SyncResult> {
   let events: F3Event[];
@@ -60,10 +82,13 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
   try {
     events = (await api.events(range.from, range.to)).filter((e) => e.day >= range.from && e.day <= range.to);
     if (events.length === 0)
-      return { ok: false, reason: `F3 Nation listed no workouts from ${range.from} to ${range.to}. Nothing was changed.` };
+      return {
+        ok: false,
+        reason: `F3 Nation listed no workouts from ${shortDay(range.from)} to ${shortDay(range.to)}. Nothing was changed. ${LATER.run}`,
+      };
     found = await attendanceFor(api, events.filter(live));
   } catch (e) {
-    return { ok: false, reason: `${reasonOf(e)} Nothing was changed.` };
+    return { ok: false, reason: reasonOf(e, LATER.run, "Nothing was changed.") };
   }
 
   return db.transaction(async (tx): Promise<SyncResult> => {
@@ -110,11 +135,13 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
     const gone = stored.filter(
       (r) => !seen.has(keyOf(r)) && (looked.has(r.eventInstanceId) || !listedLive.has(r.eventInstanceId)),
     );
-    if (gone.length > MAX_REMOVALS)
+    if (gone.length > MAX_REMOVALS && !(await accepted(tx, gone))) {
+      await holdRemovals(tx, gone);
       return {
         ok: false,
-        reason: `${gone.length} attendance rows would be removed in one run, more than ${MAX_REMOVALS}. Nothing was changed. Check the backblasts on F3 Nation.`,
+        reason: `${gone.length} attendance rows would be removed in one run, more than ${MAX_REMOVALS}. Nothing was changed. An organizer can check the workouts and accept the removals on the attendance page.`,
       };
+    }
 
     let added = 0;
     if (seen.size) {
@@ -147,6 +174,8 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
           ),
         );
     }
+    // An accepted set is spent, and a held one that no longer applies is stale.
+    await tx.delete(attendanceHold);
 
     return {
       ok: true,
@@ -161,12 +190,72 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
   });
 }
 
+// ---------------------------------------------------------------------------
+// Removals held for an organizer. A Q who files a backblast on the wrong
+// workout and then deletes it can take more than MAX_REMOVALS rows with it, and
+// no fix on F3 Nation brings them back. An organizer checks the workouts and
+// accepts the set once. Only a run that finds exactly that set removes it.
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Gone = Key & { aoId: string; eventDate: string };
+
+/** The same set of rows gives the same hash, in any order. */
+export const fingerprintOf = (rows: Key[]) =>
+  createHash("sha256").update(rows.map(keyOf).sort().join("\n")).digest("hex");
+
+async function accepted(tx: Tx, gone: Key[]): Promise<boolean> {
+  const [held] = await tx.select({ at: attendanceHold.acceptedAt }).from(attendanceHold).where(eq(attendanceHold.fingerprint, fingerprintOf(gone)));
+  return Boolean(held?.at);
+}
+
+/** Keeps the latest refused set, by AO and day. A set seen again keeps its acceptance, if any. */
+async function holdRemovals(tx: Tx, gone: Gone[]) {
+  const fingerprint = fingerprintOf(gone);
+  const names = new Map(
+    (await tx.select({ id: ao.id, name: ao.name }).from(ao).where(inArray(ao.id, [...new Set(gone.map((r) => r.aoId))]))).map((a) => [a.id, a.name]),
+  );
+  const byWorkout = new Map<number, HeldWorkout>();
+  for (const r of gone) {
+    const w = byWorkout.get(r.eventInstanceId) ?? { aoName: names.get(r.aoId) ?? "An AO", day: r.eventDate, rows: 0 };
+    w.rows++;
+    byWorkout.set(r.eventInstanceId, w);
+  }
+  const workouts = [...byWorkout.values()].sort((a, b) => a.day.localeCompare(b.day) || a.aoName.localeCompare(b.aoName));
+  await tx.delete(attendanceHold).where(sql`${attendanceHold.fingerprint} <> ${fingerprint}`);
+  await tx
+    .insert(attendanceHold)
+    .values({ fingerprint, rows: gone.length, workouts })
+    .onConflictDoUpdate({ target: attendanceHold.fingerprint, set: { heldAt: sql`now()` } });
+}
+
+export type Hold = { fingerprint: string; rows: number; workouts: HeldWorkout[]; heldAt: Date; accepted: boolean };
+
+/** The held set, for the attendance page. */
+export async function removalHold(db: Db): Promise<Hold | null> {
+  const [row] = await db.select().from(attendanceHold).limit(1);
+  if (!row) return null;
+  return { fingerprint: row.fingerprint, rows: row.rows, workouts: row.workouts, heldAt: row.heldAt, accepted: row.acceptedAt !== null };
+}
+
+/**
+ * An organizer accepts the set they were shown. A second press finds it done.
+ * A set that has changed since is not accepted: the page shows the new one.
+ */
+export async function acceptRemovals(db: Db, fingerprint: string, actor: string): Promise<boolean> {
+  const rows = await db
+    .update(attendanceHold)
+    .set({ acceptedAt: sql`coalesce(${attendanceHold.acceptedAt}, now())`, acceptedBy: sql`coalesce(${attendanceHold.acceptedBy}, ${actor})` })
+    .where(eq(attendanceHold.fingerprint, fingerprint))
+    .returning({ fingerprint: attendanceHold.fingerprint });
+  return rows.length > 0;
+}
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What the heartbeat row says about a run: counts and AO names, never a PAX. */
-const MODE_NAME: Record<SyncStatus["mode"], string> = { off: "Off", shadow: "Shadow", on: "On" };
+const MODE_NAME: Record<Mode, string> = { off: "Off", shadow: "Shadow", on: "On" };
 
-export function syncSummary(mode: SyncStatus["mode"], r: SyncReport): string {
+export function syncSummary(mode: Mode, r: SyncReport): string {
   const parts = [
     `${MODE_NAME[mode]}: ${plural(r.workouts, "workout", "workouts")}`,
     `${plural(r.rows, "row", "rows")} for linked PAX (${r.added} new)`,
@@ -181,12 +270,15 @@ export function syncSummary(mode: SyncStatus["mode"], r: SyncReport): string {
   return text.length > 600 ? `${text.slice(0, 597)}...` : text;
 }
 
-export async function recordRun(db: Db, detail: string) {
-  await db
+const beat = (db: Db, job: string, detail: string) =>
+  db
     .insert(heartbeat)
-    .values({ job: HEARTBEAT_JOB, detail })
+    .values({ job, detail })
     .onConflictDoUpdate({ target: heartbeat.job, set: { at: sql`now()`, detail } });
-}
+
+export const recordRun = (db: Db, detail: string) => beat(db, HEARTBEAT_JOB, detail);
+/** The reason is plain words with no key and no PAX, as syncAttendance gives it. */
+export const recordFailure = (db: Db, reason: string) => beat(db, FAILED_JOB, reason);
 
 // ---------------------------------------------------------------------------
 // The key test, run by an organizer before shadow mode starts. The go or no-go
@@ -229,8 +321,11 @@ export async function keyTest(api: F3Api, range: { from: string; to: string }): 
     const nameConflicts = [...ids.values()].filter((s) => s.size > 1).length;
     return { ok: true, counted: events.length, withRows, medianRatio: median(ratios), oneQ, nameConflicts, shapeOk: true };
   } catch (e) {
-    if (e instanceof F3Error && e.shape) return { ok: true, ...none, shapeOk: false };
-    return { ok: false, reason: reasonOf(e) };
+    if (e instanceof F3Error && e.shape) {
+      console.error(`F3 Nation: ${e.detail}`);
+      return { ok: true, ...none, shapeOk: false };
+    }
+    return { ok: false, reason: reasonOf(e, LATER.action) };
   }
 }
 
@@ -265,7 +360,7 @@ export async function unlinkedUsers(
     const candidates = [...byUser.values()].sort((a, b) => a.f3Name.localeCompare(b.f3Name));
     return { ok: true, candidates };
   } catch (e) {
-    return { ok: false, reason: reasonOf(e) };
+    return { ok: false, reason: reasonOf(e, LATER.action) };
   }
 }
 
@@ -313,30 +408,68 @@ export const keyTestRange = (today: string) => ({ from: addDays(today, 1 - KEY_T
 
 /** A daily job is late after this many hours. Vercel runs it once a day, give or take an hour. */
 const STALE_HOURS = 26;
+/** When the daily run happens. vercel.json says 02:00 UTC. */
+export const RUNS_AT = "about 8 pm Central, 9 pm in daylight time";
 
-export type SyncStatus = { mode: "off" | "shadow" | "on"; ageHours: number | null; stale: boolean; detail: string | null };
+type Mode = "off" | "shadow" | "on";
+type Beat = { at: Date; detail: string | null };
 
+export type SyncStatus = {
+  mode: Mode;
+  /** The last good run, at any time. */
+  lastRun: Beat | null;
+  /** The latest failed run, only when it came after the last good one. */
+  failed: Beat | null;
+  /** Hours since the last good run, or since the mode was switched, whichever is later. */
+  quietHours: number;
+  /** No good run since the mode was switched. */
+  none: boolean;
+  /** Not off, and quiet for more than STALE_HOURS. */
+  stale: boolean;
+};
+
+/**
+ * Red after STALE_HOURS without a good run, counted from the last good run or
+ * from when the mode was switched, whichever is later, so a sync that never
+ * worked turns red too. Never red when off.
+ */
 export function syncStatusOf(
-  mode: SyncStatus["mode"],
-  row: { at: Date; detail: string | null } | undefined,
+  season: { autopilot: Mode; autopilotSince: Date },
+  rows: { run?: Beat; failed?: Beat },
   now: Date,
 ): SyncStatus {
-  if (!row) return { mode, ageHours: null, stale: false, detail: null };
-  const hours = Math.max(0, (now.getTime() - row.at.getTime()) / 3_600_000);
-  return { mode, ageHours: Math.floor(hours), stale: hours > STALE_HOURS, detail: row.detail };
+  const run = rows.run ?? null;
+  const none = !run || run.at < season.autopilotSince;
+  const from = none ? season.autopilotSince : run.at;
+  const quiet = Math.max(0, (now.getTime() - from.getTime()) / 3_600_000);
+  const failed = rows.failed && (!run || rows.failed.at > run.at) ? rows.failed : null;
+  return { mode: season.autopilot, lastRun: run, failed, quietHours: Math.floor(quiet), none, stale: season.autopilot !== "off" && quiet > STALE_HOURS };
 }
 
-export async function syncStatus(db: Db, mode: SyncStatus["mode"], now = new Date()): Promise<SyncStatus> {
-  const [row] = await db.select().from(heartbeat).where(eq(heartbeat.job, HEARTBEAT_JOB));
-  return syncStatusOf(mode, row, now);
+export async function syncStatus(db: Db, season: { autopilot: Mode; autopilotSince: Date }, now = new Date()): Promise<SyncStatus> {
+  const rows = await db.select().from(heartbeat).where(inArray(heartbeat.job, [HEARTBEAT_JOB, FAILED_JOB]));
+  const find = (job: string) => rows.find((r) => r.job === job);
+  return syncStatusOf(season, { run: find(HEARTBEAT_JOB), failed: find(FAILED_JOB) }, now);
 }
 
-/** One sentence for the organizer banner. Red only when a run that should have happened did not. */
-export function syncBanner(s: SyncStatus | "unreadable"): { text: string; red: boolean } {
+const SWITCHED: Record<Mode, string> = { off: "off", shadow: "to shadow", on: "on" };
+const hoursText = (h: number) => (h === 0 ? "under an hour" : plural(h, "hour", "hours"));
+
+/**
+ * One sentence for the organizer banner. Red only when a run that should have
+ * happened did not. Null is no season, which has nothing to sync.
+ */
+export function syncBanner(s: SyncStatus | "unreadable" | null): { text: string; red: boolean } {
   if (s === "unreadable") return { text: "The attendance sync status could not be read.", red: true };
-  if (s.mode === "off") return { text: "Attendance sync is off.", red: false };
-  if (s.ageHours === null) return { text: "No attendance sync has run yet. It runs once a day, about 8 pm Central.", red: false };
-  const ago = s.ageHours === 0 ? "under an hour ago" : `${plural(s.ageHours, "hour", "hours")} ago`;
+  if (!s || s.mode === "off") return { text: "Attendance sync is off.", red: false };
+  if (s.none)
+    return s.stale
+      ? {
+          text: `No attendance sync has worked in the ${hoursText(s.quietHours)} since it was switched ${SWITCHED[s.mode]}. Check the attendance page.`,
+          red: true,
+        }
+      : { text: `No attendance sync has run yet. It runs once a day, ${RUNS_AT}.`, red: false };
+  const ago = `${hoursText(s.quietHours)} ago`;
   return s.stale
     ? { text: `Last attendance sync: ${ago}. Check the attendance page.`, red: true }
     : { text: `Last attendance sync: ${ago}.`, red: false };
