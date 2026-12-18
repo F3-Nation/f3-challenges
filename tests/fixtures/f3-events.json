@@ -1,0 +1,10 @@
+{
+  "_note": "Invented. The shape of GET /v1/event-instance on F3 Nation's API. No real workout, AO or person.",
+  "eventInstances": [
+    { "id": 820001, "orgId": 910001, "aoName": "Fake AO North", "name": "Fake beatdown", "startDate": "2033-02-10", "startTime": "0530", "seriesId": 5001, "seriesException": null, "isActive": true, "isPrivate": false, "paxCount": 3, "fngCount": 0, "meta": null },
+    { "id": 820002, "orgId": 910002, "aoName": "Fake AO South", "name": "Fake beatdown", "startDate": "2033-02-10", "startTime": "0600", "seriesId": 5002, "seriesException": null, "isActive": true, "isPrivate": false, "paxCount": 2, "fngCount": 0, "meta": null },
+    { "id": 820003, "orgId": 910001, "aoName": "Fake AO North", "name": "Fake beatdown", "startDate": "2033-02-11", "startTime": "0530", "seriesId": 5001, "seriesException": "closed", "isActive": true, "isPrivate": false, "paxCount": null, "fngCount": null, "meta": null },
+    { "id": 820004, "orgId": 910003, "aoName": "Fake AO Elsewhere", "name": "Fake beatdown", "startDate": "2033-02-11", "startTime": "0530", "seriesId": 5003, "seriesException": null, "isActive": true, "isPrivate": false, "paxCount": 4, "fngCount": 1, "meta": null },
+    { "id": 820005, "orgId": 910002, "aoName": "Fake AO South", "name": "Fake beatdown", "startDate": "2033-02-12", "startTime": "0600", "seriesId": 5002, "seriesException": null, "isActive": true, "isPrivate": false, "paxCount": 2, "fngCount": 0, "meta": null, "someFieldF3AddsLater": { "anything": true } }
+  ]
+}

@@ -36,6 +36,13 @@
       "when": 1797566110598,
       "tag": "0004_heartbeat",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797604044625,
+      "tag": "0005_attendance_shadow",
+      "breakpoints": true
     }
   ]
 }

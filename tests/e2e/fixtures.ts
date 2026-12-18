@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { test as base, expect, type Page } from "@playwright/test";
+import { CENTRAL, localToday } from "@/app/lib/dates";
+import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
 import { dbUrl, MAIN } from "./db";
 
 const PORT = Number(process.env.E2E_PORT ?? 3217);
@@ -22,15 +24,35 @@ async function waitUntilUp(url: string, server: ChildProcess) {
   throw new Error(`next start did not answer at ${url}`);
 }
 
+/** An invented F3 name with no spaces, long enough to overflow a phone. */
+export const LONG_F3_NAME = `Fake${"verylongnamewithoutanyspaces".repeat(3)}`;
+
+/**
+ * The fixtures with their newest workout today, plus one unlinked F3 user with
+ * a long name. Served on a local port: the real F3 Nation API is never called.
+ */
+async function fakeF3Api() {
+  const state = fixtureState(localToday(CENTRAL));
+  const [newest] = state.events.slice(-1);
+  state.attendance[newest.id] = [
+    ...state.attendance[newest.id],
+    { id: 99, userId: 730077, eventInstanceId: newest.id, isPlanned: false, attendanceType: "pax", user: { id: 730077, f3Name: LONG_F3_NAME } },
+  ];
+  return serveFakeF3(state);
+}
+
 /**
  * Each worker runs `next start` on the fake database its tests ask for, so the
- * two databases never need two servers at once.
+ * two databases never need two servers at once. With `fakeF3`, the server has
+ * a made-up key and reads a fake F3 Nation API on this machine.
  */
-export const test = base.extend<object, { database: string; server: string }>({
+export const test = base.extend<object, { database: string; fakeF3: boolean; server: string }>({
   database: [MAIN, { option: true, scope: "worker" }],
+  fakeF3: [false, { option: true, scope: "worker" }],
   server: [
-    async ({ database }, provide) => {
+    async ({ database, fakeF3 }, provide) => {
       const url = `http://localhost:${PORT}`;
+      const f3 = fakeF3 ? await fakeF3Api() : null;
       const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], {
         env: {
           ...process.env,
@@ -39,6 +61,8 @@ export const test = base.extend<object, { database: string; server: string }>({
           // refuses Better Auth's built-in secret. Both are for tests only.
           BETTER_AUTH_URL: url,
           BETTER_AUTH_SECRET: "e2e-only-better-auth-secret-not-used-anywhere-else",
+          // apiBase obeys F3_NATION_API_URL only for localhost off Vercel.
+          ...(f3 ? { F3_NATION_API_KEY: "e2e-fake-f3-key-not-a-real-one", F3_NATION_API_URL: f3.url } : {}),
         },
         stdio: ["ignore", "pipe", "inherit"],
       });
@@ -51,6 +75,7 @@ export const test = base.extend<object, { database: string; server: string }>({
           server.kill();
           await once(server, "exit");
         }
+        await f3?.close();
       }
     },
     { scope: "worker", timeout: 60_000 },

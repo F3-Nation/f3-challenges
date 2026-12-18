@@ -1,0 +1,21 @@
+{
+  "_note": "Invented. Keyed by workout id, each the shape of GET /v1/attendance/event-instance/{id}. No real person.",
+  "820001": [
+    { "id": 1, "userId": 730001, "eventInstanceId": 820001, "isPlanned": false, "meta": null, "created": "2033-02-10T12:00:00Z", "attendanceType": "q", "user": { "id": 730001, "f3Name": "Fake Alpha" } },
+    { "id": 2, "userId": 730002, "eventInstanceId": 820001, "isPlanned": false, "meta": null, "created": "2033-02-10T12:00:00Z", "attendanceType": "pax", "user": { "id": 730002, "f3Name": "Fake Bravo" } },
+    { "id": 3, "userId": 730003, "eventInstanceId": 820001, "isPlanned": false, "meta": null, "created": "2033-02-10T12:00:00Z", "attendanceType": "pax", "user": { "id": 730003, "f3Name": "Fake Charlie" } },
+    { "id": 4, "userId": 730004, "eventInstanceId": 820001, "isPlanned": true, "meta": null, "created": "2033-02-09T20:00:00Z", "attendanceType": "pax", "user": { "id": 730004, "f3Name": "Fake Delta" } }
+  ],
+  "820002": [
+    { "id": 5, "userId": 730001, "eventInstanceId": 820002, "isPlanned": false, "meta": null, "created": "2033-02-10T13:00:00Z", "attendanceType": "pax", "user": { "id": 730001, "f3Name": "Fake Alpha" } },
+    { "id": 6, "userId": 730002, "eventInstanceId": 820002, "isPlanned": false, "meta": null, "created": "2033-02-10T13:00:00Z", "attendanceType": "q", "user": { "id": 730002, "f3Name": "Fake Bravo" } }
+  ],
+  "820003": [],
+  "820004": [
+    { "id": 7, "userId": 730001, "eventInstanceId": 820004, "isPlanned": false, "meta": null, "created": "2033-02-11T12:00:00Z", "attendanceType": "pax", "user": { "id": 730001, "f3Name": "Fake Alpha" } }
+  ],
+  "820005": [
+    { "id": 8, "userId": 730002, "eventInstanceId": 820005, "isPlanned": false, "meta": null, "created": "2033-02-12T12:00:00Z", "attendanceType": "q", "user": { "id": 730002, "f3Name": "Fake Bravo" } },
+    { "id": 9, "userId": 730005, "eventInstanceId": 820005, "isPlanned": false, "meta": null, "created": "2033-02-12T12:00:00Z", "attendanceType": "pax", "user": { "id": 730005, "f3Name": "Fake Echo" } }
+  ]
+}

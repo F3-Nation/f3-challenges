@@ -10,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -19,16 +20,30 @@ const at = () => timestamp({ withTimezone: true });
 
 export type Tier = { name: string; points: number };
 
-export const season = pgTable("season", {
-  id: text().primaryKey(), // "2027", or "pilot"
-  name: text().notNull(),
-  startsOn: date().notNull(),
-  endsOn: date().notNull(),
-  timezone: text().notNull().default("America/Chicago"),
-  backfillDays: integer().notNull().default(7),
-  tiers: jsonb().$type<Tier[]>().notNull(),
-  isPublic: boolean().notNull().default(true), // the pilot season is false
-});
+export const season = pgTable(
+  "season",
+  {
+    id: text().primaryKey(), // "2027", or "pilot"
+    name: text().notNull(),
+    startsOn: date().notNull(),
+    endsOn: date().notNull(),
+    timezone: text().notNull().default("America/Chicago"),
+    backfillDays: integer().notNull().default(7),
+    tiers: jsonb().$type<Tier[]>().notNull(),
+    isPublic: boolean().notNull().default(true), // the pilot season is false
+    // The F3 Nation attendance sync. off: it does nothing. shadow: it records
+    // who was at each workout and never touches the ledger. on: Phase 11.
+    autopilot: text({ enum: ["off", "shadow", "on"] })
+      .notNull()
+      .default("off"),
+    // When the mode last changed. The organizer banner counts a missing run
+    // from here when no run has worked since.
+    autopilotSince: at().notNull().defaultNow(),
+  },
+  (t) => [
+    check("season_autopilot_ck", sql`${t.autopilot} in ('off','shadow','on')`),
+  ],
+);
 
 export const pax = pgTable(
   "pax",
@@ -294,4 +309,47 @@ export const heartbeat = pgTable("heartbeat", {
   job: text().primaryKey(),
   at: at().notNull().defaultNow(),
   detail: text(),
+});
+
+// Who F3 Nation's backblasts say was at each workout, for linked PAX only. The
+// daily sync (app/lib/attendance.ts) keeps it. A backblast edit deletes and
+// reinserts F3's own rows, so a row is keyed on the workout and the PAX, never
+// on F3's attendance id. Nothing here moves points: Phase 11 reads it to credit.
+export const eventAttendance = pgTable(
+  "event_attendance",
+  {
+    eventInstanceId: integer().notNull(),
+    paxId: text()
+      .notNull()
+      .references(() => pax.id),
+    aoId: text()
+      .notNull()
+      .references(() => ao.id),
+    eventDate: date().notNull(),
+    role: text({ enum: ["pax", "q", "co_q"] }).notNull(),
+    firstSeenAt: at().notNull().defaultNow(),
+    lastSeenAt: at().notNull().defaultNow(),
+    removedAt: at(), // set when the row or its workout is gone from F3 Nation
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventInstanceId, t.paxId, t.role] }),
+    index("event_attendance_date_idx").on(t.eventDate),
+    check("event_attendance_role_ck", sql`${t.role} in ('pax','q','co_q')`),
+  ],
+);
+
+export type HeldWorkout = { aoName: string; day: string; rows: number };
+
+// Removals the sync refused because there were more than it removes in one
+// run (app/lib/attendance.ts). At most one row: the latest refused set, by a
+// hash of its keys. An organizer who checks the workouts accepts it once, and
+// the next run that finds exactly that set removes it and deletes this row.
+// It names workouts by AO and day, never a PAX.
+export const attendanceHold = pgTable("attendance_hold", {
+  fingerprint: text().primaryKey(),
+  rows: integer().notNull(),
+  workouts: jsonb().$type<HeldWorkout[]>().notNull(),
+  heldAt: at().notNull().defaultNow(),
+  acceptedAt: at(),
+  acceptedBy: text(),
 });

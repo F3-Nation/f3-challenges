@@ -6,6 +6,8 @@ import { Client } from "pg";
 // f3_challenges_test. Each run drops and rebuilds them.
 export const MAIN = "f3_challenges_e2e";
 export const OPENS = "f3_challenges_e2e_opens";
+/** For the attendance page with a fake F3 Nation API and key. Its own sign-in limits. */
+export const F3 = "f3_challenges_e2e_f3";
 /** Missing at first, so every page fails, then made, so they work again. */
 export const DOWN = "f3_challenges_e2e_down";
 
@@ -121,3 +123,6 @@ export async function addPlaceholder(name: string, title: string): Promise<strin
   if (!row) throw new Error(`${title} is already there`);
   return row.id;
 }
+
+/** Runs one statement on a fake database, and returns its rows. */
+export const run = <T = Record<string, unknown>>(name: string, sql: string, params: unknown[] = []) => query<T>(name, sql, params);
