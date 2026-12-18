@@ -47,8 +47,7 @@ export default async function Me() {
                           {r.name}
                           {r.aoName ? `, ${r.aoName}` : ""}
                           <span className="ml-2 font-normal">
-                            {r.points >= 0 ? "+" : ""}
-                            {r.points}
+                            {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
                           </span>
                         </p>
                         {r.note && <p className="text-sm text-slate-700">Note: {r.note}</p>}

@@ -13,6 +13,8 @@ export type RuleVersion = {
   capPeriod: CapPeriod;
   perAo: boolean;
   seasonCap: number | null;
+  /** What a counter adds up to. Null for the rest. */
+  target: number | null;
   effectiveFrom: string;
 };
 
@@ -26,6 +28,8 @@ export type SpecialRow = {
   /** Whether the log page asks for an AO, and which kind. */
   aoKind: "any_post" | "outpost" | null;
   noteRequired: boolean;
+  /** What a counter is counted in, such as "miles". Null for the rest. */
+  unit: string | null;
   startsOn: string | null;
   endsOn: string | null;
   /** Every version, oldest first. Empty means unpriced. */
@@ -41,6 +45,7 @@ const toVersion = (r: typeof activityRule.$inferSelect): RuleVersion => ({
   capPeriod: r.capPeriod,
   perAo: r.perAo,
   seasonCap: r.seasonCap,
+  target: r.target,
   effectiveFrom: r.effectiveFrom,
 });
 
@@ -83,6 +88,7 @@ export async function loadSpecials(db: Db, seasonId: string, today: string): Pro
       status: a.status,
       aoKind: a.aoKind,
       noteRequired: a.noteRequired,
+      unit: a.unit,
       startsOn: a.startsOn,
       endsOn: a.endsOn,
       rules: rules.filter((x) => x.r.activityId === a.id).map((x) => toVersion(x.r)),

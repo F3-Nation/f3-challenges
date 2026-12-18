@@ -1,6 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
@@ -14,13 +23,21 @@ import {
 } from "@/app/lib/log-lines";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
-import { logActivity } from "./actions";
-import { LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm } from "./log-line";
+import { logActivity, logProgress } from "./actions";
+import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm } from "./log-line";
 import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
 import { NOT_SAVED, UndoButton } from "./undo-button";
 
 type Notice =
-  | { kind: "logged"; entryId: string; name: string; day: string; points: number; total: number }
+  | {
+      kind: "logged";
+      entryId: string;
+      name: string;
+      day: string;
+      points: number;
+      total: number;
+      progress?: { text: string };
+    }
   | { kind: "undone"; total: number }
   | { kind: "newDay" }
   // An error belongs to the day it happened on, and goes when the day turns.
@@ -109,14 +126,15 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
-  async function submit(form: FormData) {
+  /** True when it saved. */
+  async function submit(form: FormData): Promise<boolean> {
     // The clock may have passed midnight since the last check.
     if (view.turned()) {
       setNotice({ kind: "newDay" });
-      return;
+      return false;
     }
     form.set("viewDay", view.viewDay);
-    const key = ["activityId", "aoId", "day", "note"].map((k) => {
+    const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => {
       const v = form.get(k);
       return typeof v === "string" ? v : "";
     }).join("|");
@@ -124,11 +142,13 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     attempt.current = { key, id };
     form.set("requestId", id);
     try {
-      const result = await logActivity(null, form);
+      // A counter's form sends an amount; every other line is one tap.
+      const result = form.has("amount") ? await logProgress(null, form) : await logActivity(null, form);
       if (result.ok) {
         attempt.current = null;
         setOpenId(null);
         setNotice({ kind: "logged", ...result });
+        return true;
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
         view.newDay();
@@ -139,14 +159,24 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
     } catch {
       setNotice({ kind: "error", reason: NOT_SAVED, viewDay: view.viewDay });
     }
+    return false;
   }
   // Every form shares this action, so isPending marks all the buttons busy from
   // the tap until the answer. A flag set inside the action would not show until
   // the action ends.
-  const [, act, saving] = useActionState(async (_: null, form: FormData) => {
-    await submit(form);
+  const [, act, saving] = useActionState(async (_: null, sent: { form: FormData; el: HTMLFormElement }) => {
+    // Emptied only after a save. A refused amount or note stays, to fix and send again.
+    if (await submit(sent.form)) sent.el.reset();
     return null;
   }, null);
+  // Sent from onSubmit, not a form action: React empties a form after every
+  // action run, which would clear a refused amount.
+  const send = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const form = new FormData(el);
+    startTransition(() => act({ form, el }));
+  };
   const busy = saving || view.locked;
 
   const aoName = aos.find((a) => a.id === aoId)?.name;
@@ -172,6 +202,11 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
                 Logged: {notice.name} for {shortDay(notice.day)}. {notice.points > 0 ? `+${notice.points}. ` : ""}
                 Total {notice.total}.
               </p>
+              {notice.progress && (
+                <p>
+                  {notice.progress.text}
+                </p>
+              )}
               <div className="mt-2">
                 <UndoButton
                   key={notice.entryId}
@@ -212,7 +247,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
       </div>
 
       {post && (
-        <form action={act} autoComplete="off" className="mt-4">
+        <form onSubmit={send} autoComplete="off" className="mt-4">
           <input type="hidden" name="activityId" value={post.id} />
           <input type="hidden" name="aoId" value={aoId} />
           <input type="hidden" name="day" value={day} />
@@ -246,7 +281,7 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
             saving={saving}
             open={openId === line.id}
             onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-            submit={act}
+            submit={send}
           />
         ))}
       </ul>
@@ -279,13 +314,55 @@ function LineRow({
   saving: boolean;
   open: boolean;
   onToggle: () => void;
-  submit: (form: FormData) => void;
+  submit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   const choices = aosFor(line, aos);
   const needsForm = opensForm(line);
   const award = line.kind === "award";
   // Award lines have no control: their hint says organizers award them.
   const status = logged ? "Logged" : outside ? "Not open that day" : null;
+
+  if (line.kind === "counter") {
+    return (
+      <li className="rounded-xl border border-slate-300 bg-white p-3">
+        <LineHead line={line}>
+          {status && (
+            <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-900">
+              {status}
+            </span>
+          )}
+        </LineHead>
+        <CounterStatus line={line} />
+        {!status && (
+          <form onSubmit={submit} autoComplete="off" className="space-y-3">
+            <input type="hidden" name="activityId" value={line.id} />
+            <input type="hidden" name="day" value={day} />
+            {line.noteRequired && (
+              <label className="mt-2 block text-sm font-semibold">
+                Note
+                <textarea
+                  name="note"
+                  required
+                  maxLength={500}
+                  rows={2}
+                  className="mt-1 w-full rounded-xl border border-slate-500 bg-white p-3 text-base"
+                />
+              </label>
+            )}
+            <AmountRow
+              unit={line.unit ?? "amount"}
+              inputProps={{ required: true }}
+              button={
+                <button disabled={busy} className={LOG_BUTTON}>
+                  {saving ? "Saving" : "Log"}
+                </button>
+              }
+            />
+          </form>
+        )}
+      </li>
+    );
+  }
 
   return (
     <li className="rounded-xl border border-slate-300 bg-white p-3">
@@ -299,7 +376,7 @@ function LineRow({
             {open ? "Close" : "Log"}
           </OpenFormButton>
         ) : (
-          <form action={submit} autoComplete="off" className="shrink-0">
+          <form onSubmit={submit} autoComplete="off" className="shrink-0">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
             <LogButton disabled={busy} />
@@ -307,7 +384,7 @@ function LineRow({
         )}
       </LineHead>
       {open && !award && !status && needsForm && (
-        <form action={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+        <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
           <input type="hidden" name="activityId" value={line.id} />
           <input type="hidden" name="day" value={day} />
           {line.aoKind && (

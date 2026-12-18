@@ -4,16 +4,27 @@ import Link from "next/link";
 import { useState } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import type { CapPeriod } from "@/app/lib/claim-key";
-import { capText, longDay, rulesOn } from "@/app/lib/log-lines";
-import { ALREADY_LOGGED, CAP_COUNT_MAX, POINTS_MAX, ruleProblem } from "@/app/lib/special-checks";
+import { countText, longDay, lowerFirst, rulesOn } from "@/app/lib/log-lines";
+import {
+  ALREADY_LOGGED,
+  CAP_COUNT_MAX,
+  POINTS_MAX,
+  ruleProblem,
+  TARGET_MAX,
+  TARGET_MESSAGE,
+  targetDropProblem,
+  TYPE_UNSAVED,
+  unitProblem,
+} from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
-import { LineHead, LogButton, OpenFormButton, opensForm, pointsText } from "@/app/log/log-line";
+import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm, pointsText } from "@/app/log/log-line";
 import { OrgForm, field, labelClass } from "../org-form";
 import {
   addRuleAction,
   createSpecialAction,
   publishAction,
   retireAction,
+  setKindAction,
   updateDetailsAction,
 } from "./actions";
 
@@ -33,6 +44,9 @@ const whole = (text: string, digits: number, min: number, max: number) => {
 };
 const pointsOf = (text: string) => whole(text, 3, 0, POINTS_MAX);
 const capCountOf = (text: string) => whole(text, 2, 1, CAP_COUNT_MAX);
+const targetOf = (text: string) => whole(text, 6, 1, TARGET_MAX);
+
+type Kind = "claim" | "counter";
 
 /**
  * The line as the log page draws it, from what is typed so far, with the same
@@ -49,23 +63,34 @@ function Preview(p: {
   seasonCap?: number | null;
   kind?: SpecialRow["kind"];
   aoKind?: SpecialRow["aoKind"];
+  /** For a counter: what it is counted in, and the target as typed. */
+  unit?: string;
+  target?: string;
   noteRequired: boolean;
   from: string;
   to: string;
 }) {
   const pts = pointsOf(p.points);
   const count = capCountOf(p.capCount);
+  const counter = p.kind === "counter";
+  const target = counter ? targetOf(p.target ?? "") : null;
+  const unit = counter ? (p.unit ?? "").trim() || "units" : null;
   const line = {
     name: p.name.trim() || "Name",
     hint: p.hint.trim(),
-    kind: p.kind === "award" ? ("award" as const) : ("claim" as const),
+    kind: p.kind ?? ("claim" as const),
     points: pts ?? 0,
     capCount: count ?? 1,
     capPeriod: p.capPeriod,
     perAo: p.perAo ?? false,
     seasonCap: p.seasonCap ?? null,
+    unit,
+    target,
+    soFar: 0,
+    awardRemoved: false,
   };
-  const detail = pts === null ? "No points yet" : count === null ? pointsText(pts) : undefined;
+  const detail =
+    pts === null ? "No points yet" : (counter ? target === null : count === null) ? pointsText(pts) : undefined;
   // Only a picture: hidden from screen readers and out of the tab order.
   const picture = { "aria-hidden": true, tabIndex: -1 } as const;
   return (
@@ -73,7 +98,7 @@ function Preview(p: {
       <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">PAX will see</h2>
       <div data-testid="preview-line" className="mt-2 rounded-xl border border-slate-300 bg-white p-3">
         <LineHead line={line} detail={detail}>
-          {line.kind === "award" || detail !== undefined ? null : opensForm({ aoKind: p.aoKind ?? null, noteRequired: p.noteRequired }) ? (
+          {line.kind === "award" || counter || detail !== undefined ? null : opensForm({ aoKind: p.aoKind ?? null, noteRequired: p.noteRequired }) ? (
             <OpenFormButton {...picture} />
           ) : (
             <span className="shrink-0">
@@ -81,6 +106,20 @@ function Preview(p: {
             </span>
           )}
         </LineHead>
+        {counter && detail === undefined && (
+          <div aria-hidden>
+            <CounterStatus line={line} />
+            <AmountRow
+              unit={line.unit ?? "units"}
+              inputProps={{ name: undefined, tabIndex: -1, readOnly: true }}
+              button={
+                <button type="button" tabIndex={-1} className={LOG_BUTTON}>
+                  Log
+                </button>
+              }
+            />
+          </div>
+        )}
       </div>
       <p className="mt-2 text-sm text-slate-700">
         {p.from || p.to
@@ -151,11 +190,11 @@ function CapFields({
   );
 }
 
-function PointsField({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
+function PointsField({ id, value, set, counter = false }: { id: string; value: string; set: (v: string) => void; counter?: boolean }) {
   return (
     <>
       <label htmlFor={`${id}-points`} className={labelClass}>
-        Points, from 0 to 100
+        {counter ? "Points when the target is reached, from 0 to 100" : "Points, from 0 to 100"}
       </label>
       <input
         id={`${id}-points`}
@@ -166,6 +205,72 @@ function PointsField({ id, value, set }: { id: string; value: string; set: (v: s
         className={field}
       />
     </>
+  );
+}
+
+/** A counter pays once. Its how-often is fixed, so the form sends it as given. */
+function OncePerSeason() {
+  return (
+    <>
+      <input type="hidden" name="capCount" value="1" />
+      <input type="hidden" name="capPeriod" value="season" />
+    </>
+  );
+}
+
+function TargetField({ id, value, set, unit }: { id: string; value: string; set: (v: string) => void; unit: string }) {
+  return (
+    <>
+      <label htmlFor={`${id}-target`} className={labelClass}>
+        Target{unit.trim() ? ` in ${unit.trim()}` : ""}, a whole number
+      </label>
+      <input
+        id={`${id}-target`}
+        name="target"
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        className={field}
+      />
+    </>
+  );
+}
+
+function UnitField({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
+  return (
+    <>
+      <label htmlFor={`${id}-unit`} className={labelClass}>
+        Counted in (a word like miles or merkins)
+      </label>
+      <input id={`${id}-unit`} name="unit" value={value} onChange={(e) => set(e.target.value)} className={field} />
+    </>
+  );
+}
+
+/** One tap, or add up to a target. Two radio buttons, each a full 44 px row. */
+function KindField({ id, value, set }: { id: string; value: Kind; set: (v: Kind) => void }) {
+  const options: { value: Kind; label: string }[] = [
+    { value: "claim", label: "One tap" },
+    { value: "counter", label: "Add up to a target" },
+  ];
+  return (
+    <fieldset>
+      <legend className={labelClass}>How PAX log it</legend>
+      {options.map((o) => (
+        <label key={o.value} className="flex min-h-11 items-center gap-2 font-semibold">
+          <input
+            type="radio"
+            id={`${id}-kind-${o.value}`}
+            name="kind"
+            value={o.value}
+            checked={value === o.value}
+            onChange={() => set(o.value)}
+            className="size-6"
+          />
+          {o.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -275,6 +380,9 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
   const [capPeriod, setCapPeriod] = useState<CapPeriod>("season");
   const [startsOn, setStartsOn] = useState(blank.startsOn);
   const [endsOn, setEndsOn] = useState(blank.endsOn);
+  const [kind, setKind] = useState<Kind>("claim");
+  const [unit, setUnit] = useState("");
+  const [target, setTarget] = useState("");
 
   return (
     <div className="mt-2 space-y-4">
@@ -284,6 +392,9 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
         points={points}
         capCount={capCount}
         capPeriod={capPeriod}
+        kind={kind}
+        unit={unit}
+        target={target}
         noteRequired={noteRequired}
         from={startsOn}
         to={endsOn}
@@ -301,6 +412,9 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
           setCapPeriod("season");
           setStartsOn(blank.startsOn);
           setEndsOn(blank.endsOn);
+          setKind("claim");
+          setUnit("");
+          setTarget("");
         }}
         done={(r) => (
           <p role="status" className="font-semibold text-green-900">
@@ -321,8 +435,14 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
           noteRequired={noteRequired}
           setNoteRequired={setNoteRequired}
         />
-        <PointsField id="new" value={points} set={setPoints} />
-        <CapFields id="new" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
+        <KindField id="new" value={kind} set={setKind} />
+        {kind === "counter" && <UnitField id="new" value={unit} set={setUnit} />}
+        <PointsField id="new" value={points} set={setPoints} counter={kind === "counter"} />
+        {kind === "counter" ? (
+          <TargetField id="new" value={target} set={setTarget} unit={unit} />
+        ) : (
+          <CapFields id="new" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
+        )}
         <DayFields id="new" startsOn={startsOn} setStartsOn={setStartsOn} endsOn={endsOn} setEndsOn={setEndsOn} season={season} />
       </OrgForm>
     </div>
@@ -365,7 +485,17 @@ export function SpecialEditor({
   const [points, setPoints] = useState(shown ? String(shown.points) : "");
   const [capCount, setCapCount] = useState(String(shown?.capCount ?? 1));
   const [capPeriod, setCapPeriod] = useState<CapPeriod>(shown?.capPeriod ?? "season");
+  const [target, setTarget] = useState(String(shown?.target ?? ""));
+  const [kind, setKind] = useState<Kind>(special.kind === "counter" ? "counter" : "claim");
+  const [unit, setUnit] = useState(special.unit ?? "");
   const [from, setFrom] = useState(defaultFrom);
+  // The saved type decides the points form. The type form may be mid-change,
+  // and then points wait for Save type, so a picked type is never lost.
+  const counter = special.kind === "counter";
+  const typeUnsaved =
+    !newest &&
+    special.kind !== "award" &&
+    (kind !== (counter ? "counter" : "claim") || (kind === "counter" && unit.trim() !== (special.unit ?? "")));
   const isReal = /^\d{4}-\d{2}-\d{2}$/.test(from);
   const notice = isReal ? `This changes points from ${longDay(from)} on. Points already earned stay the same.` : "";
 
@@ -385,7 +515,18 @@ export function SpecialEditor({
       },
       season,
     );
-    return bad ?? (logged && effectiveFrom < tomorrow ? ALREADY_LOGGED : null);
+    if (bad) return bad;
+    if (logged && effectiveFrom < tomorrow) return ALREADY_LOGGED;
+    if (!counter) return null;
+    const newTarget = targetOf(text("target"));
+    if (newTarget === null) return TARGET_MESSAGE;
+    const earliest = logged ? tomorrow : season.startsOn;
+    return targetDropProblem(special.rules, { effectiveFrom, target: newTarget }, season, earliest, special.unit);
+  };
+  // The unit is checked in the browser too, so a bad one is named before the save.
+  const kindCheck = (form: FormData) => {
+    const u = form.get("unit");
+    return form.get("kind") === "counter" ? unitProblem(typeof u === "string" ? u : "") : null;
   };
 
   return (
@@ -398,8 +539,10 @@ export function SpecialEditor({
         capPeriod={capPeriod}
         perAo={shown?.perAo}
         seasonCap={shown?.seasonCap}
-        kind={special.kind}
+        kind={special.kind === "award" ? "award" : kind}
         aoKind={special.aoKind}
+        unit={unit}
+        target={target}
         noteRequired={noteRequired}
         from={startsOn}
         to={endsOn}
@@ -432,6 +575,25 @@ export function SpecialEditor({
         )}
       </section>
 
+      {special.kind !== "award" && (
+        <section aria-labelledby="kind-form">
+          <h2 id="kind-form" className="text-lg font-bold">
+            Type
+          </h2>
+          {newest ? (
+            <p data-kind={special.kind}>
+              {counter ? `Adds up to a target, counted in ${special.unit}.` : "One tap."} The type cannot change once points are set.
+            </p>
+          ) : (
+            <OrgForm action={setKindAction} label="Save type" className="space-y-3" check={kindCheck}>
+              <input type="hidden" name="activityId" value={special.id} />
+              <KindField id="type" value={kind} set={setKind} />
+              {kind === "counter" && <UnitField id="type" value={unit} set={setUnit} />}
+            </OrgForm>
+          )}
+        </section>
+      )}
+
       <section aria-labelledby="points-form">
         <h2 id="points-form" className="text-lg font-bold">
           Points
@@ -440,41 +602,54 @@ export function SpecialEditor({
           <ul className="mb-2 text-sm text-slate-700">
             {special.rules.map((r) => (
               <li key={r.version}>
-                {r.points} point{r.points === 1 ? "" : "s"}, {capText({ ...r })}, from {longDay(r.effectiveFrom)}
+                {r.points} point{r.points === 1 ? "" : "s"}, {lowerFirst(countText({ ...r, kind: special.kind, unit: special.unit }))}, from{" "}
+                {longDay(r.effectiveFrom)}
               </li>
             ))}
           </ul>
         ) : (
           <p className="mb-2 text-slate-700">No points set yet.</p>
         )}
-        <OrgForm
-          action={addRuleAction}
-          label={newest ? "Save new points" : "Set points"}
-          className="space-y-3"
-          check={ruleCheck}
-          confirm={notice || undefined}
-        >
-          <input type="hidden" name="activityId" value={special.id} />
-          <PointsField id="rule" value={points} set={setPoints} />
-          <CapFields id="rule" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
-          <label htmlFor="rule-from" className={labelClass}>
-            Points count from
-          </label>
-          <input
-            id="rule-from"
-            name="effectiveFrom"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className={field}
-          />
-          <p className="text-sm text-slate-700">
-            {logged
-              ? `PAX have logged this one, so the earliest start is tomorrow, ${longDay(tomorrow)}.`
-              : `No one has logged this one, so it can start on any day of the season, even a day that has passed.`}
-          </p>
-          {notice && <p className="font-semibold">{notice}</p>}
-        </OrgForm>
+        {typeUnsaved ? (
+          <p className="font-semibold">{TYPE_UNSAVED}</p>
+        ) : (
+          <OrgForm
+            action={addRuleAction}
+            label={newest ? "Save new points" : "Set points"}
+            className="space-y-3"
+            check={ruleCheck}
+            confirm={notice || undefined}
+          >
+            <input type="hidden" name="activityId" value={special.id} />
+            {special.kind !== "award" && <input type="hidden" name="kind" value={special.kind} />}
+            <PointsField id="rule" value={points} set={setPoints} counter={counter} />
+            {counter ? (
+              <>
+                <TargetField id="rule" value={target} set={setTarget} unit={special.unit ?? ""} />
+                <OncePerSeason />
+              </>
+            ) : (
+              <CapFields id="rule" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
+            )}
+            <label htmlFor="rule-from" className={labelClass}>
+              Points count from
+            </label>
+            <input
+              id="rule-from"
+              name="effectiveFrom"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className={field}
+            />
+            <p className="text-sm text-slate-700">
+              {logged
+                ? `PAX have logged this one, so the earliest start is tomorrow, ${longDay(tomorrow)}.`
+                : `No one has logged this one, so it can start on any day of the season, even a day that has passed.`}
+            </p>
+            {notice && <p className="font-semibold">{notice}</p>}
+          </OrgForm>
+        )}
       </section>
 
       <section aria-labelledby="details-form">

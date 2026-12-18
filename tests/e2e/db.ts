@@ -105,3 +105,19 @@ export async function addOrganizer(name: string, email: string) {
     [email],
   );
 }
+
+/** A hidden, unpriced one-tap special in the newest season, like the seeded placeholders. Returns its id. */
+export async function addPlaceholder(name: string, title: string): Promise<string> {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const [row] = await query<{ id: string }>(
+    name,
+    `insert into activity (id, season_id, slug, name, hint, section, kind, status, sort, updated_by)
+     select s.id || '-' || $1, s.id, $1, $2, '', 'special', 'claim', 'draft', 990, 'e2e'
+     from season s order by s.starts_on desc limit 1
+     on conflict do nothing
+     returning id`,
+    [slug, title],
+  );
+  if (!row) throw new Error(`${title} is already there`);
+  return row.id;
+}

@@ -15,6 +15,19 @@ const no = (reason: string): Result => ({ ok: false, reason });
 
 export const notVoided = sql`not exists (select 1 from ledger_entry v where v.voids_id = ${ledgerEntry.id})`;
 
+/**
+ * Newest first, in a stable order. A counter's award, and the void that takes
+ * it back, are written by the evaluator in the same transaction as the amount
+ * or undo that caused them, so they share its created_at. They count as just
+ * after it: in a newest-first list the award sits right above the amount that
+ * earned it. The id settles any other tie, so a reload never reorders rows.
+ */
+export const newestFirst = [
+  desc(ledgerEntry.createdAt),
+  sql`${ledgerEntry.source} = 'evaluator' desc`,
+  desc(ledgerEntry.id),
+];
+
 /** One writer per PAX at a time, so cap checks cannot race. */
 export async function lockPax(tx: Tx, paxId: string): Promise<void> {
   await tx.execute(
@@ -36,6 +49,32 @@ export async function ruleOn(tx: Tx | Db, activityId: string, day: string) {
     .orderBy(desc(activityRule.effectiveFrom), desc(activityRule.version))
     .limit(1);
   return rule;
+}
+
+type ActivityRow = typeof activity.$inferSelect;
+type SeasonRow = typeof season.$inferSelect;
+
+/**
+ * Why a row for this activity cannot be written on `day`, or null: a date that
+ * is not real or is in the future, outside the activity's days, older than a
+ * PAX may log, or a missing note.
+ */
+export function entryProblem(
+  a: Pick<ActivityRow, "startsOn" | "endsOn" | "noteRequired">,
+  s: SeasonRow,
+  input: { day: string; source: Source; note?: string },
+  now: Date,
+): string | null {
+  const today = localToday(s.timezone, now);
+  if (!isRealDate(input.day) || input.day > today) return "Pick a date.";
+  const from = a.startsOn ?? s.startsOn;
+  const to = a.endsOn ?? s.endsOn;
+  if (input.day < from || input.day > to)
+    return "That date is outside this challenge.";
+  if (input.source === "pax" && input.day < editableWindow(s, today).from)
+    return `You can log the last ${s.backfillDays} days. Ask an organizer for older dates.`;
+  if (a.noteRequired && !input.note?.trim()) return "Add a short note.";
+  return null;
 }
 
 export type CreditInput = {
@@ -79,17 +118,8 @@ export async function credit(
     if (a.kind === "award" && input.source === "pax")
       return no("Organizers award this one.");
 
-    const today = localToday(s.timezone, now);
-    if (!isRealDate(input.day) || input.day > today) return no("Pick a date.");
-    const from = a.startsOn ?? s.startsOn;
-    const to = a.endsOn ?? s.endsOn;
-    if (input.day < from || input.day > to)
-      return no("That date is outside this challenge.");
-    if (input.source === "pax" && input.day < editableWindow(s, today).from)
-      return no(
-        `You can log the last ${s.backfillDays} days. Ask an organizer for older dates.`,
-      );
-    if (a.noteRequired && !input.note?.trim()) return no("Add a short note.");
+    const bad = entryProblem(a, s, input, now);
+    if (bad) return no(bad);
 
     if (a.aoKind) {
       const [place] = input.aoId
@@ -159,8 +189,15 @@ export async function credit(
 }
 
 /**
+ * Runs inside the void's transaction, after the void is written, with the PAX
+ * still locked. What it writes lands with the void or not at all.
+ */
+export type AfterVoid = (tx: Tx, voided: LedgerRow) => Promise<void>;
+
+/**
  * Cancels one row by adding its opposite. `onlyOwn` is the PAX undo: their own
- * taps, while the date is still inside the log window.
+ * taps, while the date is still inside the log window. `then` runs only when a
+ * void was written.
  */
 export async function voidEntry(
   db: Db,
@@ -171,6 +208,7 @@ export async function voidEntry(
     requestId: string;
     note?: string;
     onlyOwn?: { paxId: string };
+    then?: AfterVoid;
   },
   now = new Date(),
 ): Promise<Result> {
@@ -206,9 +244,9 @@ export async function voidEntry(
       })
       .onConflictDoNothing()
       .returning();
-    return entry
-      ? { ok: true, entry, repeated: false }
-      : no("Already undone.");
+    if (!entry) return no("Already undone.");
+    await input.then?.(tx, row.e);
+    return { ok: true, entry, repeated: false };
   });
 }
 
