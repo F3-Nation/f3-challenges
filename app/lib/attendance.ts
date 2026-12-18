@@ -3,7 +3,7 @@ import { and, between, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { ao, attendanceHold, eventAttendance, heartbeat, pax, type HeldWorkout } from "@/db/schema";
 import type { Candidate, KeyTest } from "./attendance-checks";
-import { addDays } from "./dates";
+import { addDays, localTime } from "./dates";
 import { shortDay } from "./log-lines";
 import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-nation";
 
@@ -293,9 +293,11 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Reads F3 Nation only. Returns totals, never a name. */
+/**
+ * Reads F3 Nation only. Returns totals, never a name. An answer this app cannot
+ * read fails the whole test, as Find F3 names does: there are no totals to show.
+ */
 export async function keyTest(api: F3Api, range: { from: string; to: string }): Promise<KeyTestResult> {
-  const none = { counted: 0, withRows: 0, medianRatio: null, oneQ: 0, nameConflicts: 0 };
   try {
     const events = (await api.events(range.from, range.to)).filter(
       (e) => live(e) && e.paxCount !== null && e.paxCount > 0,
@@ -319,12 +321,8 @@ export async function keyTest(api: F3Api, range: { from: string; to: string }): 
       }
     }
     const nameConflicts = [...ids.values()].filter((s) => s.size > 1).length;
-    return { ok: true, counted: events.length, withRows, medianRatio: median(ratios), oneQ, nameConflicts, shapeOk: true };
+    return { ok: true, counted: events.length, withRows, medianRatio: median(ratios), oneQ, nameConflicts };
   } catch (e) {
-    if (e instanceof F3Error && e.shape) {
-      console.error(`F3 Nation: ${e.detail}`);
-      return { ok: true, ...none, shapeOk: false };
-    }
     return { ok: false, reason: reasonOf(e, LATER.action) };
   }
 }
@@ -416,6 +414,8 @@ type Beat = { at: Date; detail: string | null };
 
 export type SyncStatus = {
   mode: Mode;
+  /** When the mode was last switched. */
+  since: Date;
   /** The last good run, at any time. */
   lastRun: Beat | null;
   /** The latest failed run, only when it came after the last good one. */
@@ -443,7 +443,15 @@ export function syncStatusOf(
   const from = none ? season.autopilotSince : run.at;
   const quiet = Math.max(0, (now.getTime() - from.getTime()) / 3_600_000);
   const failed = rows.failed && (!run || rows.failed.at > run.at) ? rows.failed : null;
-  return { mode: season.autopilot, lastRun: run, failed, quietHours: Math.floor(quiet), none, stale: season.autopilot !== "off" && quiet > STALE_HOURS };
+  return {
+    mode: season.autopilot,
+    since: season.autopilotSince,
+    lastRun: run,
+    failed,
+    quietHours: Math.floor(quiet),
+    none,
+    stale: season.autopilot !== "off" && quiet > STALE_HOURS,
+  };
 }
 
 export async function syncStatus(db: Db, season: { autopilot: Mode; autopilotSince: Date }, now = new Date()): Promise<SyncStatus> {
@@ -457,18 +465,20 @@ const hoursText = (h: number) => (h === 0 ? "under an hour" : plural(h, "hour", 
 
 /**
  * One sentence for the organizer banner. Red only when a run that should have
- * happened did not. Null is no season, which has nothing to sync.
+ * happened did not. Null is no season, which has nothing to sync. A good run
+ * from before the last switch is not denied: the page still shows it.
  */
 export function syncBanner(s: SyncStatus | "unreadable" | null): { text: string; red: boolean } {
   if (s === "unreadable") return { text: "The attendance sync status could not be read.", red: true };
   if (!s || s.mode === "off") return { text: "Attendance sync is off.", red: false };
-  if (s.none)
-    return s.stale
-      ? {
-          text: `No attendance sync has worked in the ${hoursText(s.quietHours)} since it was switched ${SWITCHED[s.mode]}. Check the attendance page.`,
-          red: true,
-        }
-      : { text: `No attendance sync has run yet. It runs once a day, ${RUNS_AT}.`, red: false };
+  if (s.none && s.stale)
+    return {
+      text: `No attendance sync has worked in the ${hoursText(s.quietHours)} since it was switched ${SWITCHED[s.mode]}. Check the attendance page.`,
+      red: true,
+    };
+  if (s.none && s.lastRun)
+    return { text: `Attendance sync was switched ${SWITCHED[s.mode]} ${localTime(s.since)}. The next run is ${RUNS_AT}.`, red: false };
+  if (s.none) return { text: `No attendance sync has run yet. It runs once a day, ${RUNS_AT}.`, red: false };
   const ago = `${hoursText(s.quietHours)} ago`;
   return s.stale
     ? { text: `Last attendance sync: ${ago}. Check the attendance page.`, red: true }

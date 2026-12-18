@@ -132,7 +132,7 @@ describe("the F3 Nation client", () => {
     change(state);
     const client = api(fakeF3(state));
     const run = call === "events" ? client.events(FROM, TO) : client.attendance(820001);
-    await expect(run).rejects.toMatchObject({ name: "F3Error", shape: true, message: "F3 Nation sent an answer this app cannot read." });
+    await expect(run).rejects.toMatchObject({ name: "F3Error", next: "Ask the app's maintainer to check the server log.", message: "F3 Nation sent an answer this app cannot read." });
   });
 
   it("refuses a path that is not one of the two, before sending anything", async () => {

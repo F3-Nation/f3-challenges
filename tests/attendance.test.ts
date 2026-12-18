@@ -384,18 +384,33 @@ describe("the key test", () => {
   it("returns totals only, from actual attendance", async () => {
     const { client } = api(fixtureState());
     const result = await keyTest(client, RANGE);
-    expect(result).toEqual({ ok: true, counted: 4, withRows: 4, medianRatio: 1, oneQ: 3, nameConflicts: 0, shapeOk: true });
+    expect(result).toEqual({ ok: true, counted: 4, withRows: 4, medianRatio: 1, oneQ: 3, nameConflicts: 0 });
     expect(JSON.stringify(result)).not.toMatch(/Fake/);
   });
 
-  it("counts an F3 name that changes user id, and fails the shape line on a changed response", async () => {
+  it("counts an F3 name that changes user id", async () => {
     const state = fixtureState();
     state.attendance[820005][1] = { ...state.attendance[820005][1], userId: 730099, user: { id: 730099, f3Name: "fake alpha" } };
     expect(await keyTest(api(state).client, RANGE)).toMatchObject({ ok: true, nameConflicts: 1 });
+  });
 
+  // No zero totals and no shape line: the plain failure Find F3 names gives, with the next step.
+  const UNREADABLE = {
+    ok: false,
+    reason: "F3 Nation sent an answer this app cannot read. Ask the app's maintainer to check the server log.",
+  };
+
+  it("fails with a next step on a changed response, and logs where it changed", async () => {
     const broken = fixtureState();
     Reflect.deleteProperty(broken.events[0], "paxCount");
-    expect(await keyTest(api(broken).client, RANGE)).toMatchObject({ ok: true, shapeOk: false });
+    expect(await keyTest(api(broken).client, RANGE)).toEqual(UNREADABLE);
+    expect(logged()).toMatch(/changed shape at eventInstances\.0\.paxCount/);
+  });
+
+  it("fails with a next step on an answer that is not JSON", async () => {
+    const html = () => new Response("<html><body>Down for maintenance</body></html>", { headers: { "content-type": "text/html" } });
+    expect(await keyTest(api(fixtureState(), html).client, RANGE)).toEqual(UNREADABLE);
+    expect(logged()).toMatch(/not JSON for \/v1\/event-instance/);
   });
 });
 
@@ -495,7 +510,8 @@ describe("GET /api/cron/attendance", () => {
 describe("the organizer banner line", () => {
   const now = new Date("2033-02-12T12:00:00Z");
   const ago = (h: number) => new Date(now.getTime() - h * 3_600_000);
-  const NOT_YET = "No attendance sync has run yet. It runs once a day, about 8 pm Central, 9 pm in daylight time.";
+  const RUNS = "about 8 pm Central, 9 pm in daylight time";
+  const NOT_YET = `No attendance sync has run yet. It runs once a day, ${RUNS}.`;
   // Mode, hours since it was switched, hours since the last good run (or none).
   it.each([
     ["off", 1, null, "Attendance sync is off.", false],
@@ -512,7 +528,10 @@ describe("the organizer banner line", () => {
     ["shadow", 240, 26, "Last attendance sync: 26 hours ago.", false],
     ["shadow", 240, 27, "Last attendance sync: 27 hours ago. Check the attendance page.", true],
     // A good run from before the switch does not count: the clock starts at the switch.
-    ["shadow", 2, 400, NOT_YET, false],
+    // The grey line names the switch and does not deny that run, which the page still shows.
+    ["shadow", 2, 400, `Attendance sync was switched to shadow Feb 12, 4:00 AM CST. The next run is ${RUNS}.`, false],
+    ["shadow", 26, 400, `Attendance sync was switched to shadow Feb 11, 4:00 AM CST. The next run is ${RUNS}.`, false],
+    ["on", 3, 50, `Attendance sync was switched on Feb 12, 3:00 AM CST. The next run is ${RUNS}.`, false],
     ["shadow", 30, 400, "No attendance sync has worked in the 30 hours since it was switched to shadow. Check the attendance page.", true],
   ] as const)("%s, switched %d h ago, last run %o h ago", (mode, since, run, text, red) => {
     const status = syncStatusOf(
@@ -668,7 +687,7 @@ describe("organizer actions", () => {
       const fake = fakeF3(fixtureState(localToday("America/Chicago")));
       vi.stubGlobal("fetch", fake.fetch);
       const test = await actions.keyTestAction(null, form(rid()));
-      expect(test).toMatchObject({ ok: true, counted: 4, withRows: 4, medianRatio: 1, oneQ: 3, nameConflicts: 0, shapeOk: true });
+      expect(test).toMatchObject({ ok: true, counted: 4, withRows: 4, medianRatio: 1, oneQ: 3, nameConflicts: 0 });
       expect(JSON.stringify(test)).not.toMatch(/Fake/);
       const found = await actions.findF3NamesAction(null, form(rid()));
       expect(found).toEqual({

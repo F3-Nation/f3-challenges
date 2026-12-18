@@ -61,13 +61,11 @@ const MAINTAINER = "Ask the app's maintainer to check the server log.";
 export class F3Error extends Error {
   readonly detail: string;
   readonly next: string | null;
-  readonly shape: boolean;
-  constructor(message: string, { detail, next = MAINTAINER, shape = false }: { detail: string; next?: string | null; shape?: boolean }) {
+  constructor(message: string, { detail, next = MAINTAINER }: { detail: string; next?: string | null }) {
     super(message);
     this.name = "F3Error";
     this.detail = detail;
     this.next = next;
-    this.shape = shape;
   }
 }
 
@@ -164,7 +162,7 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
     try {
       return await res.json();
     } catch {
-      throw new F3Error(UNREADABLE, { detail: `F3 Nation sent something that is not JSON for ${path}`, shape: true });
+      throw new F3Error(UNREADABLE, { detail: `F3 Nation sent something that is not JSON for ${path}` });
     }
   }
 
@@ -174,7 +172,6 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
     const issue = parsed.error.issues[0];
     throw new F3Error(UNREADABLE, {
       detail: `F3 Nation's ${what} changed shape at ${issue.path.join(".") || "the top"}: ${issue.message}`,
-      shape: true,
     });
   }
 
