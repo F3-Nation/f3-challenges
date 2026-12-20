@@ -1,0 +1,13 @@
+{
+  "_note": "Invented. The shape of GET /v1/event on F3 Nation's API, with only some of its fields. No real AO, workout or person.",
+  "totalCount": 7,
+  "events": [
+    { "id": 930001, "name": "Fake beatdown", "isActive": true, "dayOfWeek": "monday", "startTime": "0530", "parents": [{ "parentId": 950001, "parentName": "Fake AO North" }] },
+    { "id": 930002, "name": "Fake second beatdown", "isActive": true, "dayOfWeek": "thursday", "startTime": "0530", "parents": [{ "parentId": 950001, "parentName": "Fake AO North" }] },
+    { "id": 930003, "name": "Fake beatdown", "isActive": true, "dayOfWeek": "tuesday", "startTime": "0600", "parents": [{ "parentId": 950002, "parentName": "Fake AO South" }] },
+    { "id": 930004, "name": "Fake sunday beatdown", "isActive": true, "dayOfWeek": "sunday", "startTime": "0700", "parents": [{ "parentId": 950003, "parentName": "Fake AO Elsewhere" }] },
+    { "id": 930005, "name": "Fake beatdown with no day", "isActive": true, "dayOfWeek": null, "startTime": "0530", "parents": [{ "parentId": 950004, "parentName": "Fake AO Nowhere" }] },
+    { "id": 930006, "name": "Fake beatdown on a day no one knows", "isActive": true, "dayOfWeek": "someday", "startTime": "0530", "parents": [{ "parentId": 950005, "parentName": "Fake AO Anywhere" }] },
+    { "id": 930007, "name": "Fake beatdown at an AO this region has not loaded", "isActive": true, "dayOfWeek": "saturday", "startTime": "0630", "parents": [{ "parentId": 950099, "parentName": "Fake AO Missing" }], "someFieldF3AddsLater": { "anything": true } }
+  ]
+}

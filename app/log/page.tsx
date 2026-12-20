@@ -37,7 +37,7 @@ export default async function Log() {
             <LogForm
               lines={view.lines}
               aos={view.aos}
-              defaultAoId={view.defaultAoId}
+              recentAoIds={view.recentAoIds}
               days={view.days}
               today={view.today}
               live={view.live}

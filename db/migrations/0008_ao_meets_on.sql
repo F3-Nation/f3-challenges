@@ -1,0 +1,2 @@
+ALTER TABLE "ao" ADD COLUMN "meets_on" integer[];--> statement-breakpoint
+ALTER TABLE "ao" ADD CONSTRAINT "ao_meets_on_ck" CHECK ("ao"."meets_on" is null or (cardinality("ao"."meets_on") between 1 and 7 and "ao"."meets_on" <@ array[0,1,2,3,4,5,6]));

@@ -13,7 +13,7 @@ npm ci
 npm run db:local:up      # Postgres 16 on localhost:5432, from docker-compose.yml
 npm run db:migrate       # apply db/migrations
 npm run seed:scorecard   # the 2027 season, scorecard lines and rules
-npm run import:aos       # AO names from F3 Nation's public workout list
+npm run import:aos       # AO names and meeting days from F3 Nation's public lists
 npm run dev
 ```
 
@@ -41,7 +41,7 @@ DATABASE_URL=$FAKE npm run dev
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
-| `npm run import:aos` | Add AOs from the public workout list (no key needed). |
+| `npm run import:aos` | Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set (no key needed). Run it again any time: it never changes days an organizer set. |
 | `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
 | `npm run import:form -- /path/to/rows.csv` | Credit the rows of a Google Form export as source `form`. The file must be outside the repo. A second run adds nothing, and rows it cannot match are printed. See `docs/runbook.md`. |
 | `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |

@@ -19,7 +19,17 @@ const NAMES = [
   "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",
   "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima",
 ];
-const AOS = ["North", "South", "East"];
+// The first three have no meeting days set, so they are offered every day, and
+// the browser tests pick South and East on whatever day it is. The last two
+// meet on set days, to try the log page's AO filter (they never get a post here).
+const AOS: { name: string; meetsOn: number[] | null }[] = [
+  { name: "North", meetsOn: null },
+  { name: "South", meetsOn: null },
+  { name: "East", meetsOn: null },
+  { name: "West", meetsOn: [1, 3, 5] },
+  { name: "Central", meetsOn: [2, 4, 6] },
+];
+const POST_AOS = AOS.filter((a) => a.meetsOn === null).length;
 
 async function main() {
   const given = dateFlag("starts", readFlags(["starts"], USAGE).starts);
@@ -67,7 +77,7 @@ async function main() {
     .onConflictDoNothing();
   await db
     .insert(ao)
-    .values(AOS.map((n, i) => ({ id: `fake-ao-${i + 1}`, name: `Fake AO ${n}` })))
+    .values(AOS.map((a, i) => ({ id: `fake-ao-${i + 1}`, name: `Fake AO ${a.name}`, meetsOn: a.meetsOn })))
     .onConflictDoNothing();
 
   // A personal link for one fake PAX, to try the sign-in. Each run replaces the last.
@@ -86,7 +96,7 @@ async function main() {
       const base = { paxId: `fake-pax-${p + 1}`, day, source: "pax" as const, actor: `pax:fake-pax-${p + 1}` };
       const result = await credit(
         db,
-        { ...base, activityId: `${plan.id}-post`, aoId: `fake-ao-${(p % AOS.length) + 1}`, requestId: `${plan.id}-post-${p}-${day}` },
+        { ...base, activityId: `${plan.id}-post`, aoId: `fake-ao-${(p % POST_AOS) + 1}`, requestId: `${plan.id}-post-${p}-${day}` },
         now,
       );
       if (result.ok && !result.repeated) logged++;

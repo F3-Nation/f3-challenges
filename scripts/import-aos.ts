@@ -1,4 +1,6 @@
+import { isNull } from "drizzle-orm";
 import { z } from "zod";
+import { fillMeetingDays, meetingDays, SeriesEvent } from "../db/ao-schedule";
 import { getDb } from "../db/client";
 import { confirmTarget } from "../db/non-prod-guard";
 import { ao } from "../db/schema";
@@ -9,6 +11,9 @@ import { readFlags } from "./flags";
 const REGION = 35838;
 const PAGE = 100;
 const MAX_PAGES = 20;
+
+// GET /v1/event lists each recurring event with its weekday. The list sits under "events".
+const SeriesPage = z.object({ totalCount: z.number(), events: z.array(SeriesEvent) });
 
 const Page = z.object({
   totalCount: z.number(),
@@ -33,6 +38,19 @@ async function fetchPage(from: string, to: string, index: number) {
   const res = await fetch(url, { headers: { Client: "iron-clad" } });
   if (!res.ok) throw new Error(`F3 Nation answered ${res.status}`);
   return Page.parse(await res.json());
+}
+
+async function fetchSeries(index: number) {
+  const url = new URL("https://api.f3nation.com/v1/event");
+  url.search = new URLSearchParams({
+    regionIds: String(REGION),
+    statuses: "active",
+    pageSize: String(PAGE),
+    pageIndex: String(index),
+  }).toString();
+  const res = await fetch(url, { headers: { Client: "iron-clad" } });
+  if (!res.ok) throw new Error(`F3 Nation answered ${res.status}`);
+  return SeriesPage.parse(await res.json());
 }
 
 async function main() {
@@ -63,6 +81,20 @@ async function main() {
     added += rows.length;
   }
   console.log(`Found ${found.size} AOs. Added ${added}, skipped ${found.size - added} already here by F3 id or by name in any letter case.`);
+
+  // Meeting days fill only where an AO has none yet, so an organizer's choice stays.
+  const series = [];
+  for (let index = 0; index < MAX_PAGES; index++) {
+    const page = await fetchSeries(index);
+    series.push(...page.events);
+    if ((index + 1) * PAGE >= page.totalCount) break;
+  }
+  const { filled, kept, notFound } = await fillMeetingDays(db, meetingDays(series));
+  const unset = await db.$count(ao, isNull(ao.meetsOn));
+  // A high unmatched count means the region filter was ignored and the list is not this region's.
+  console.log(
+    `Meeting days: filled ${filled}, kept ${kept} already set, ${notFound} matched no AO here, ${unset} AOs with no fixed day.`,
+  );
 }
 
 main().then(

@@ -44,8 +44,8 @@ export type LogView = {
       tiers: Tier[];
       lines: LogLine[];
       aos: AoChoice[];
-      /** The AO on the PAX's latest live post, if it was not an Outpost. */
-      defaultAoId: string | null;
+      /** The AOs of the PAX's live credits, newest first, no repeats, never an Outpost. */
+      recentAoIds: string[];
       days: DayChoice[];
       live: LiveCredit[];
     }
@@ -186,7 +186,9 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   const live = credits.flatMap((c) =>
     c.activityId ? [{ activityId: c.activityId, aoId: c.aoId, day: c.day }] : [],
   );
-  const latest = credits.find((c) => c.aoId && c.aoKind && c.aoKind !== "outpost");
+  const recentAoIds = [
+    ...new Set(credits.flatMap((c) => (c.aoId && c.aoKind && c.aoKind !== "outpost" ? [c.aoId] : []))),
+  ];
 
   return {
     state: "open",
@@ -196,8 +198,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
     lines,
-    aos: aoRows.map((a) => ({ id: a.id, name: a.name, kind: a.kind })),
-    defaultAoId: latest?.aoId ?? null,
+    aos: aoRows.map((a) => ({ id: a.id, name: a.name, kind: a.kind, meetsOn: a.meetsOn })),
+    recentAoIds,
     days: dayChoices(window.from, window.to, today),
     live,
   };
