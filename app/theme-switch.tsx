@@ -77,7 +77,7 @@ export function ThemeSwitch() {
             data-theme-choice={value}
             aria-pressed={current === null ? undefined : current === value}
             onClick={() => choose(value)}
-            className="min-h-11 rounded-xl border border-line-strong px-3 font-semibold"
+            className="min-h-11 rounded-xl border border-line-strong px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {label}
           </button>

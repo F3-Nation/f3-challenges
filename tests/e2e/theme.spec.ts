@@ -13,6 +13,9 @@ const LIGHT_PAGE = rgb(BAR.light);
 const pageColor = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
 const attr = (page: Page) => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
 const choice = (page: Page, which: "system" | "light" | "dark") => page.locator(`[data-theme-choice="${which}"]`);
+// Every theme-color meta in the head; Safari uses the first whose media matches.
+const bars = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")));
 
 test("the theme script is in the server HTML, before the body", async ({ request }) => {
   const html = await (await request.get("/install")).text();
@@ -21,7 +24,7 @@ test("the theme script is in the server HTML, before the body", async ({ request
   expect(at).toBeLessThan(html.indexOf("<body"));
 });
 
-test("Dark on My page sets the attribute, survives a reload, and paints dark right after load", async ({ page }) => {
+test("Dark on My page sets the attribute, paints dark right after load elsewhere, and survives client navigation", async ({ page }) => {
   await signIn(page, process.env.E2E_TOKEN_MAIN);
   await page.goto("/me");
   await expect(choice(page, "system")).toHaveAttribute("aria-pressed", "true");
@@ -35,9 +38,19 @@ test("Dark on My page sets the attribute, survives a reload, and paints dark rig
   expect(await pageColor(page)).toBe(DARK_PAGE);
 
   await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(choice(page, "dark")).toHaveAttribute("aria-pressed", "true");
+
+  // A page with no switch, so only the head script can have set these.
+  await page.goto("/install", { waitUntil: "domcontentloaded" });
   expect(await attr(page)).toBe("dark");
   expect(await pageColor(page)).toBe(DARK_PAGE);
-  await expect(choice(page, "dark")).toHaveAttribute("aria-pressed", "true");
+  await page.waitForLoadState("load");
+  expect(new Set(await bars(page))).toEqual(new Set([BAR.dark]));
+
+  // Client navigation renders the server's metas again; they still follow Dark.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My page" }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect.poll(async () => new Set(await bars(page))).toEqual(new Set([BAR.dark]));
 
   // System clears the choice again.
   await choice(page, "system").click();
@@ -66,7 +79,7 @@ test.describe("when the phone is dark", () => {
     expect(await pageColor(page)).toBe(DARK_PAGE);
   });
 
-  test("Light stays light, and survives a reload", async ({ page }) => {
+  test("Light stays light, and holds on a page with no switch", async ({ page }) => {
     await signIn(page, process.env.E2E_TOKEN_MAIN);
     await page.goto("/me");
     await expect(choice(page, "system")).toHaveAttribute("aria-pressed", "true");
@@ -76,8 +89,10 @@ test.describe("when the phone is dark", () => {
     expect(await attr(page)).toBe("light");
     expect(await pageColor(page)).toBe(LIGHT_PAGE);
 
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.goto("/install", { waitUntil: "domcontentloaded" });
     expect(await attr(page)).toBe("light");
     expect(await pageColor(page)).toBe(LIGHT_PAGE);
+    await page.waitForLoadState("load");
+    expect(new Set(await bars(page))).toEqual(new Set([BAR.light]));
   });
 });

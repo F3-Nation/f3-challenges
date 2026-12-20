@@ -15,7 +15,7 @@ export function Nav({ current }: { current: string }) {
           key={l.href}
           href={l.href}
           aria-current={l.href === current ? "page" : undefined}
-          className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-sm font-semibold ${
+          className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
             l.href === current ? "bg-ink text-page" : "text-ink"
           }`}
         >
