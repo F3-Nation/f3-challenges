@@ -26,7 +26,7 @@ export default async function Log() {
         {view.state === "closed" ? (
           <>
             <h1 className="mt-2 text-3xl font-black">{view.message}</h1>
-            <p className="mt-2 text-slate-700">Come back then and tap once to log your post.</p>
+            {view.upcoming && <p className="mt-2 text-slate-700">Come back then and tap once to log your post.</p>}
           </>
         ) : (
           <>
@@ -39,6 +39,7 @@ export default async function Log() {
               aos={view.aos}
               defaultAoId={view.defaultAoId}
               days={view.days}
+              today={view.today}
               live={view.live}
             />
           </>

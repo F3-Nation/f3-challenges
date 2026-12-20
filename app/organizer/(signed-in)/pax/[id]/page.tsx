@@ -138,7 +138,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
             <h2 id="log" className="text-lg font-bold">
               Log for {who.name}
             </h2>
-            <p className="text-sm text-slate-700">Any date in the season, with no seven day limit.</p>
+            <p className="text-sm text-slate-700">Any date in the season, also after logging has closed for PAX.</p>
             <OrgForm action={logForPaxAction} label="Log it" className="mt-2 space-y-3" clearOnSave>
               <input type="hidden" name="paxId" value={who.id} />
               <label htmlFor="log-activity" className={labelClass}>

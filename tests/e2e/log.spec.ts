@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
-import { AHEAD, BEHIND, clearOfTurn, DAY, lastRow, ledgerRows, MAIN, setZone } from "./db";
+import { addExpiredSpecial, AHEAD, BEHIND, clearOfTurn, DAY, lastPoints, lastRow, ledgerRows, MAIN, retireSpecial, setZone } from "./db";
 import { comeBackToFront, expect, signIn, test } from "./fixtures";
 
 // Each test's dates are read after this, so none of them crosses 12:00 UTC.
@@ -256,7 +256,8 @@ test("after Back in Safari, the pickers show what the next tap logs", async ({ p
   await page.goto("/log");
   const dayPicker = page.getByLabel("Day");
   const aoPicker = page.getByLabel(/^AO/);
-  await dayPicker.selectOption({ index: 1 });
+  // Yesterday, by its date: the options sit in week groups, so no index means a day.
+  await dayPicker.selectOption(addDays(localToday(BEHIND), -1));
   await aoPicker.selectOption({ label: "Fake AO South" });
   await expect(mainButton(page)).toContainText("Fake AO South");
 
@@ -291,5 +292,52 @@ test("the Day, AO and Outpost pickers are at least 44 px tall", async ({ page })
   ]) {
     const box = await picker.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("the Day select is grouped by week, and a day ten days back logs and undoes", async ({ page }) => {
+  await page.goto("/log");
+  const dayPicker = page.getByLabel("Day");
+  const groups = dayPicker.locator("optgroup");
+  expect(await groups.count()).toBeGreaterThanOrEqual(2);
+  await expect(groups.first()).toHaveAttribute("label", "This week");
+  await expect(groups.nth(1)).toHaveAttribute("label", "Last week");
+
+  const day = addDays(localToday(BEHIND), -10);
+  await dayPicker.selectOption(day);
+  await expect(dayPicker).toHaveValue(day);
+  await page.getByLabel(/^AO/).selectOption({ label: "Fake AO South" });
+  const south = await page.getByLabel(/^AO/).inputValue();
+  await mainButton(page).click();
+  await expect(loggedNotice(page)).toContainText(`for ${shortDay(day)}.`);
+  expect(await lastRow(MAIN)).toEqual({ day, aoId: south, kind: "credit" });
+  await undoLogged(page);
+});
+
+test("a special that has ended is under Earlier specials, and logs at the price in force on the day", async ({ page }) => {
+  const special = await addExpiredSpecial(MAIN, "Fake old special");
+  try {
+    await page.goto("/log");
+    const earlier = page.locator("details", { hasText: "Earlier specials" });
+    await expect(earlier).toBeVisible();
+    await earlier.getByText(/^Earlier specials/).click();
+    const line = earlier.getByRole("listitem").filter({ hasText: "Fake old special" });
+    const dayPicker = page.getByLabel("Day");
+
+    // After the price change it shows 7, and after the special's last day it is not open.
+    await dayPicker.selectOption(special.after);
+    await expect(line).toContainText("7 points");
+    await dayPicker.selectOption(special.outside);
+    await expect(line).toContainText("Not open that day");
+
+    // Before the change it shows 2, and the ledger row has 2.
+    await dayPicker.selectOption(special.before);
+    await expect(line).toContainText("2 points");
+    await line.getByRole("button", { name: "Log" }).click();
+    await expect(loggedNotice(page)).toContainText(`Logged: Fake old special for ${shortDay(special.before)}. +2.`);
+    expect(await lastPoints(MAIN)).toBe(2);
+    await undoLogged(page);
+  } finally {
+    await retireSpecial(MAIN, special.id);
   }
 });

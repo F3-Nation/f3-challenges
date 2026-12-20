@@ -54,6 +54,10 @@ export async function ruleOn(tx: Tx | Db, activityId: string, day: string) {
 type ActivityRow = typeof activity.$inferSelect;
 type SeasonRow = typeof season.$inferSelect;
 
+/** What a PAX reads after the last loggable day, when logging has closed. */
+export const LOGGING_CLOSED = "Logging for this challenge has closed. Ask an organizer to add points.";
+export const UNDO_CLOSED = "Logging for this challenge has closed. Ask an organizer to change an entry.";
+
 /**
  * Why a row for this activity cannot be written on `day`, or null: a date that
  * is not real or is in the future, outside the activity's days, older than a
@@ -72,7 +76,7 @@ export function entryProblem(
   if (input.day < from || input.day > to)
     return "That date is outside this challenge.";
   if (input.source === "pax" && input.day < editableWindow(s, today).from)
-    return `You can log the last ${s.backfillDays} days. Ask an organizer for older dates.`;
+    return LOGGING_CLOSED;
   if (a.noteRequired && !input.note?.trim()) return "Add a short note.";
   return null;
 }
@@ -238,7 +242,7 @@ export async function voidEntry(
       if (row.e.paxId !== input.onlyOwn.paxId || row.e.source !== "pax")
         return no("That entry is not here.");
       if (row.e.activityDate < editableWindow(row.s, today).from)
-        return no("Ask an organizer to change older entries.");
+        return no(UNDO_CLOSED);
     }
     await lockPax(tx, row.e.paxId);
     const [entry] = await tx

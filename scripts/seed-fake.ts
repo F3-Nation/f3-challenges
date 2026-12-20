@@ -1,5 +1,5 @@
 import { eq, like, notLike } from "drizzle-orm";
-import { addDays, editableWindow, localToday } from "../app/lib/dates";
+import { addDays, editableWindow, lastLoggableDay, localToday } from "../app/lib/dates";
 import { credit } from "../app/lib/ledger";
 import { reissueLink } from "../app/lib/pax-session";
 import { getDb } from "../db/client";
@@ -42,7 +42,7 @@ async function main() {
     name: `Fake season from ${starts}`,
     startsOn: starts,
     endsOn: addDays(starts, 89),
-    backfillDays: SEASON_2027.backfillDays,
+    graceDays: SEASON_2027.graceDays,
     isPublic: true,
     ownDates: false,
     effectiveFrom: starts,
@@ -51,11 +51,10 @@ async function main() {
   // Earlier fake seasons stop the day before this one, so this one is current.
   for (const old of await db.select().from(season).where(like(season.id, "fake-%"))) {
     if (old.id === plan.id || old.startsOn >= starts) continue;
-    const lastLoggable = addDays(old.endsOn, old.backfillDays - 1);
-    if (lastLoggable >= starts)
+    if (lastLoggableDay(old) >= starts)
       await db
         .update(season)
-        .set({ endsOn: addDays(starts, -old.backfillDays) })
+        .set({ endsOn: addDays(starts, -(old.graceDays + 1)) })
         .where(eq(season.id, old.id));
   }
 

@@ -5,13 +5,13 @@ import {
   dayHasTurned,
   editableWindow,
   isRealDate,
+  lastLoggableDay,
   localTime,
   localToday,
   msToNextMidnight,
+  seasonPhase,
   weekStart,
 } from "@/app/lib/dates";
-
-const season = { startsOn: "2027-01-01", endsOn: "2027-03-31", backfillDays: 7 };
 
 describe("localToday", () => {
   it("uses the season's time zone, not UTC", () => {
@@ -71,25 +71,53 @@ describe("weekStart", () => {
   });
 });
 
+// 2038 has the same calendar as 2027.
+const s2038 = { startsOn: "2038-01-01", endsOn: "2038-03-31", graceDays: 6 };
+
+describe("lastLoggableDay", () => {
+  it("is endsOn plus the grace days", () => {
+    expect(lastLoggableDay(s2038)).toBe("2038-04-06");
+    expect(lastLoggableDay({ ...s2038, graceDays: 0 })).toBe("2038-03-31");
+  });
+});
+
 describe("editableWindow", () => {
-  it("is seven dates including today", () => {
-    expect(editableWindow(season, "2027-01-20")).toEqual({ from: "2027-01-14", to: "2027-01-20" });
+  it("opens on the first day of the season, however late it is", () => {
+    expect(editableWindow(s2038, "2038-01-01")).toEqual({ from: "2038-01-01", to: "2038-01-01" });
+    expect(editableWindow(s2038, "2038-02-20")).toEqual({ from: "2038-01-01", to: "2038-02-20" });
   });
-  it("starts no earlier than the season", () => {
-    expect(editableWindow(season, "2027-01-03")).toEqual({ from: "2027-01-01", to: "2027-01-03" });
+  it("ends on the season's last day", () => {
+    expect(editableWindow(s2038, "2038-03-31")).toEqual({ from: "2038-01-01", to: "2038-03-31" });
   });
-  it("ends no later than the season", () => {
-    expect(editableWindow(season, "2027-04-02")).toEqual({ from: "2027-03-27", to: "2027-03-31" });
+  it("keeps the whole season in the grace days, with `to` on endsOn", () => {
+    expect(editableWindow(s2038, "2038-04-01")).toEqual({ from: "2038-01-01", to: "2038-03-31" });
+    expect(editableWindow(s2038, "2038-04-06")).toEqual({ from: "2038-01-01", to: "2038-03-31" });
   });
-  it("is only today when the backfill is one day", () => {
-    expect(editableWindow({ ...season, backfillDays: 1 }, "2027-01-20")).toEqual({
-      from: "2027-01-20",
-      to: "2027-01-20",
-    });
+  it("is empty the day after the last loggable day", () => {
+    expect(editableWindow(s2038, "2038-04-07")).toEqual({ from: "2038-04-01", to: "2038-03-31" });
+  });
+  it("is empty the day after endsOn when the grace is 0", () => {
+    expect(editableWindow({ ...s2038, graceDays: 0 }, "2038-04-01")).toEqual({ from: "2038-04-01", to: "2038-03-31" });
   });
   it("is empty before the season opens", () => {
-    const w = editableWindow(season, "2026-12-31");
+    const w = editableWindow(s2038, "2037-12-31");
     expect(w.from > w.to).toBe(true);
+  });
+});
+
+describe("seasonPhase", () => {
+  it.each([
+    ["2037-12-31", "before"],
+    ["2038-01-01", "open"],
+    ["2038-03-31", "open"],
+    ["2038-04-01", "closing"],
+    ["2038-04-06", "closing"],
+    ["2038-04-07", "ended"],
+  ])("on %s is %s", (today, phase) => {
+    expect(seasonPhase(s2038, today)).toBe(phase);
+  });
+  it("has no closing days when the grace is 0", () => {
+    expect(seasonPhase({ ...s2038, graceDays: 0 }, "2038-04-01")).toBe("ended");
   });
 });
 

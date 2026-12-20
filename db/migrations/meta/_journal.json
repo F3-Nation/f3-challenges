@@ -50,6 +50,13 @@
       "when": 1797617477094,
       "tag": "0006_gauntlet_month",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797777988797,
+      "tag": "0007_grace_days",
+      "breakpoints": true
     }
   ]
 }

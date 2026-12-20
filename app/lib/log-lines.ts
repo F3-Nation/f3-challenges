@@ -1,6 +1,19 @@
 // Pure helpers for the log screen. No database here, so the browser can import it.
 import { periodKey, type CapPeriod } from "./claim-key";
-import { addDays, editableWindow } from "./dates";
+import { addDays, editableWindow, weekStart, type SeasonDays } from "./dates";
+
+/** One version of a line's rule: what it pays and how often, from `effectiveFrom`. */
+export type LineRule = {
+  activityId: string;
+  effectiveFrom: string;
+  version: number;
+  points: number;
+  capCount: number;
+  capPeriod: CapPeriod;
+  perAo: boolean;
+  seasonCap: number | null;
+  target: number | null;
+};
 
 export type LogLine = {
   id: string;
@@ -11,25 +24,69 @@ export type LogLine = {
   kind: "claim" | "award" | "counter";
   aoKind: "any_post" | "outpost" | null;
   noteRequired: boolean;
-  points: number;
-  capCount: number;
-  capPeriod: CapPeriod;
-  perAo: boolean;
-  seasonCap: number | null;
+  /** Counts toward 6 Pack days. The post line is found by this, never by its slug. */
+  isPost: boolean;
   /** First and last day this line is open. */
   from: string;
   to: string;
-  /** A counter's unit and target, and how much this PAX has added. Null and 0 for the rest. */
+  /** A counter's unit, and how much this PAX has added. Null and 0 for the rest. */
   unit: string | null;
-  target: number | null;
   soFar: number;
   /** An organizer took this counter's award away from this PAX, so it does not pay again. */
   awardRemoved: boolean;
+  /** Every version of this line's rule. Read them for a day with `lineOn`. */
+  rules: LineRule[];
 };
+
+/**
+ * The post line: the first core line that counts as a post and takes any AO,
+ * in the order the loader gives (the organizers' sort order). Found by data,
+ * never by slug, because another region's scorecard names it differently.
+ */
+export function postLineOf(lines: LogLine[]): LogLine | undefined {
+  return lines.find((l) => l.isPost && l.section === "core" && l.aoKind === "any_post");
+}
+
+/** A line as it stands on one day: its rule then, with the price and caps filled in. */
+export type DayLine = LogLine & Omit<LineRule, "activityId" | "effectiveFrom" | "version">;
+
+function withRule(line: LogLine, rule: LineRule): DayLine {
+  return {
+    ...line,
+    points: rule.points,
+    capCount: rule.capCount,
+    capPeriod: rule.capPeriod,
+    perAo: rule.perAo,
+    seasonCap: rule.seasonCap,
+    target: rule.target,
+  };
+}
+
+/**
+ * A line as it stands on `day`: its rule then, or null when it has no rule that
+ * day or the day is outside its dates. The ledger stays the authority on what
+ * is written; this only decides what the form draws.
+ */
+export function lineOn(line: LogLine, day: string): DayLine | null {
+  if (day < line.from || day > line.to) return null;
+  const rule = rulesOn(line.rules, day).get(line.id);
+  return rule ? withRule(line, rule) : null;
+}
+
+/**
+ * A line as its newest rule has it, to draw a row on a day it is not open. The
+ * loader sends no rule that starts after the newest day a PAX may pick, so this
+ * is the price in force then. Null with no rule at all.
+ */
+export function lineNewest(line: LogLine): DayLine | null {
+  const rule = rulesOn(line.rules, "9999-12-31").get(line.id);
+  return rule ? withRule(line, rule) : null;
+}
 
 export type LiveCredit = { activityId: string; aoId: string | null; day: string };
 export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost" };
 export type DayChoice = { day: string; label: string };
+export type DayGroup = { label: string; days: DayChoice[] };
 
 /** The AOs a line accepts: Outpost lines take Outposts only, the rest take none. */
 export function aosFor(line: Pick<LogLine, "aoKind">, aos: AoChoice[]): AoChoice[] {
@@ -41,7 +98,7 @@ export function aosFor(line: Pick<LogLine, "aoKind">, aos: AoChoice[]): AoChoice
  * `credit` so the button can say "Logged". The server decides either way.
  */
 export function isUsedUp(
-  line: Pick<LogLine, "id" | "capCount" | "capPeriod" | "perAo" | "seasonCap">,
+  line: Pick<DayLine, "id" | "capCount" | "capPeriod" | "perAo" | "seasonCap">,
   live: LiveCredit[],
   day: string,
   aoId: string | null,
@@ -57,7 +114,7 @@ export function isUsedUp(
 
 /** A line is used up when every place it could be logged at is used up. */
 export function isLoggedOut(
-  line: LogLine,
+  line: Pick<DayLine, "id" | "kind" | "aoKind" | "capCount" | "capPeriod" | "perAo" | "seasonCap">,
   live: LiveCredit[],
   day: string,
   aos: AoChoice[],
@@ -74,7 +131,7 @@ export function isLoggedOut(
 /** "Once this season" becomes "once this season", for the middle of a sentence. */
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-export function capText(r: Pick<LogLine, "capCount" | "capPeriod" | "perAo" | "seasonCap">): string {
+export function capText(r: Pick<DayLine, "capCount" | "capPeriod" | "perAo" | "seasonCap">): string {
   const count = r.capCount === 1 ? "Once" : `${r.capCount} times`;
   const per = { day: "a day", week: "a week", month: "a month", season: "this season" }[r.capPeriod];
   const where = r.perAo ? " per AO" : "";
@@ -110,7 +167,7 @@ export function amountOf(text: string): number | null {
   return n > 0 ? n : null;
 }
 
-type CountWords = Pick<LogLine, "kind" | "unit" | "target" | "capCount" | "capPeriod" | "perAo" | "seasonCap">;
+type CountWords = Pick<DayLine, "kind" | "unit" | "target" | "capCount" | "capPeriod" | "perAo" | "seasonCap">;
 
 /** How often a line pays: "Once a day", or for a counter, "Once you reach 100 miles". */
 export function countText(line: CountWords): string {
@@ -119,7 +176,7 @@ export function countText(line: CountWords): string {
 }
 
 /** "37 of 100 miles": the unit agrees with the target. */
-export function progressText(line: Pick<LogLine, "soFar" | "target" | "unit">): string {
+export function progressText(line: Pick<DayLine, "soFar" | "target" | "unit">): string {
   return `${amountText(line.soFar)} of ${amountWithUnit(line.target ?? 0, line.unit)}`;
 }
 
@@ -129,7 +186,7 @@ export const AWARD_REMOVED = "An organizer removed the award, so it does not pay
  * What a PAX reads under a counter, and in the notice after an amount, so the
  * two always agree: "110 of 100 miles. Target reached."
  */
-export function counterNote(line: Pick<LogLine, "soFar" | "target" | "unit" | "awardRemoved">): string {
+export function counterNote(line: Pick<DayLine, "soFar" | "target" | "unit" | "awardRemoved">): string {
   const reached = line.target !== null && line.soFar >= line.target;
   return [`${progressText(line)}.`, reached ? "Target reached." : null, line.awardRemoved ? AWARD_REMOVED : null]
     .filter(Boolean)
@@ -167,6 +224,29 @@ export function dayChoices(from: string, to: string, today: string): DayChoice[]
   return days;
 }
 
+/**
+ * Day choices in Monday-to-Sunday weeks, newest first: "This week", "Last
+ * week", then "Week of Mon Dec 28". `days` comes newest first, as `dayChoices`
+ * gives it.
+ */
+export function dayGroups(days: DayChoice[], today: string): DayGroup[] {
+  const thisWeek = weekStart(today);
+  const lastWeek = addDays(thisWeek, -7);
+  const groups: { start: string; group: DayGroup }[] = [];
+  for (const d of days) {
+    const start = weekStart(d.day);
+    let entry = groups.find((g) => g.start === start);
+    if (!entry) {
+      const label =
+        start === thisWeek ? "This week" : start === lastWeek ? "Last week" : `Week of ${shortDay(start)}`;
+      entry = { start, group: { label, days: [] } };
+      groups.push(entry);
+    }
+    entry.group.days.push(d);
+  }
+  return groups.map((g) => g.group);
+}
+
 /** The newest rule for each line that is in force on `day`. */
 export function rulesOn<R extends { activityId: string; effectiveFrom: string; version: number }>(
   rules: R[],
@@ -189,10 +269,7 @@ export function rulesOn<R extends { activityId: string; effectiveFrom: string; v
  * The day whose rules the scorecard shows: the last day a PAX may log, or the
  * season's first day before it opens, when no rule is in force yet.
  */
-export function scorecardDay(
-  s: { startsOn: string; endsOn: string; backfillDays: number },
-  today: string,
-): string {
+export function scorecardDay(s: SeasonDays, today: string): string {
   return today < s.startsOn ? s.startsOn : editableWindow(s, today).to;
 }
 

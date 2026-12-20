@@ -44,7 +44,7 @@ const AO1 = "org-ao-1";
 // Far from every other test file's season, so none of them sees this one.
 const NOW = new Date("2031-01-20T18:00:00Z");
 const TODAY = "2031-01-20";
-const OLD_DAY = "2031-01-02"; // outside a PAX's seven day window on NOW
+const OLD_DAY = "2031-01-02"; // An old day: an organizer logs any date, and a PAX could too while logging is open
 
 const ORIGIN = "http://localhost:3000";
 // The rate limit counts per address, so each call is from a new one unless a

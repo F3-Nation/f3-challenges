@@ -28,7 +28,11 @@ export const season = pgTable(
     startsOn: date().notNull(),
     endsOn: date().notNull(),
     timezone: text().notNull().default("America/Chicago"),
+    // Legacy since migration 0007: nothing reads it. grace_days replaced it.
     backfillDays: integer().notNull().default(7),
+    // Days after endsOn that PAX can still log this season. 6 makes 4.6 the
+    // last day for a season that ends 3.31, and 4.7 the final board.
+    graceDays: integer().notNull().default(6),
     tiers: jsonb().$type<Tier[]>().notNull(),
     isPublic: boolean().notNull().default(true), // the pilot season is false
     // The F3 Nation attendance sync. off: it does nothing. shadow: it records
@@ -42,6 +46,7 @@ export const season = pgTable(
   },
   (t) => [
     check("season_autopilot_ck", sql`${t.autopilot} in ('off','shadow','on')`),
+    check("season_grace_ck", sql`${t.graceDays} >= 0`),
   ],
 );
 

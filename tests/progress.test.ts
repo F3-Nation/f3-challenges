@@ -22,7 +22,7 @@ const { logProgress, undoEntry } = await import("@/app/log/actions");
 const organizer = await import("@/app/organizer/(signed-in)/actions");
 const { addRuleAction } = await import("@/app/organizer/(signed-in)/specials/actions");
 const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
-const { notVoided, totals, voidEntry } = await import("@/app/lib/ledger");
+const { LOGGING_CLOSED, notVoided, totals, UNDO_CLOSED, voidEntry } = await import("@/app/lib/ledger");
 const { addProgress, settleProgress } = await import("@/app/lib/progress");
 const { addRule, createActivity, publish, setKind } = await import("@/app/lib/specials");
 const { NO_TARGET_ON_TAP, TARGET_MESSAGE, targetDropProblem, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
@@ -30,7 +30,7 @@ const { NO_TARGET_ON_TAP, TARGET_MESSAGE, targetDropProblem, TYPE_CHANGED, TYPE_
 );
 const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
 const { loadPaxHistory } = await import("@/app/lib/organizer-view");
-const { amountOf, amountWithUnit, AWARD_REMOVED, countText, isLoggedOut, lowerFirst } = await import("@/app/lib/log-lines");
+const { amountOf, amountWithUnit, AWARD_REMOVED, countText, isLoggedOut, lineOn, lowerFirst } = await import("@/app/lib/log-lines");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -39,8 +39,11 @@ const SEASON = "PRG";
 const NOW = new Date("2034-02-20T18:00:00Z");
 const TODAY = "2034-02-20";
 const NEXT_DAY = new Date("2034-02-21T18:00:00Z");
-// The oldest day a PAX may log at NOW: seven dates including today.
+// A week before NOW. A PAX can log any day of the season, so this is not a limit.
 const OLDEST = "2034-02-14";
+const SEASON_START = "2034-01-01";
+// 4.7: the day after the last day to log (3.31 plus 6 grace days).
+const AFTER_CLOSE = new Date("2034-04-07T18:00:00Z");
 const ORGANIZER = "org:prg-organizer";
 const TOMORROW = "2034-02-21";
 const AMOUNT = "Enter an amount above 0, like 3 or 2.5.";
@@ -408,7 +411,7 @@ describe("undo", () => {
   });
 });
 
-describe("the last day of the window", () => {
+describe("the days a PAX may log", () => {
   it("takes an amount on the counter's last day and pays on it, and refuses the day after", async () => {
     const me = await newPax();
     const id = await counter({ target: 10, endsOn: OLDEST });
@@ -417,23 +420,20 @@ describe("the last day of the window", () => {
     expect(r.award).toMatchObject({ activityDate: OLDEST, points: 10 });
   });
 
-  it("takes the oldest day a PAX may log, refuses the day before, and lets an organizer log it", async () => {
+  it("takes the season's first day, refuses after the last loggable day, and lets an organizer log it", async () => {
     const me = await newPax();
     const id = await counter({ target: 100 });
-    must(await add(me, id, 5, { day: OLDEST }));
-    expect(await add(me, id, 5, { day: "2034-02-13" })).toEqual({
-      ok: false,
-      reason: "You can log the last 7 days. Ask an organizer for older dates.",
-    });
-    must(await add(me, id, 5, { day: "2034-02-13", source: "organizer", actor: ORGANIZER }));
+    must(await add(me, id, 5, { day: SEASON_START }));
+    expect(await add(me, id, 5, { day: "2034-03-30" }, AFTER_CLOSE)).toEqual({ ok: false, reason: LOGGING_CLOSED });
+    must(await add(me, id, 5, { day: "2034-03-30", source: "organizer", actor: ORGANIZER }, AFTER_CLOSE));
     expect(await add(me, id, 5, { day: "2034-02-21" })).toEqual({ ok: false, reason: "Pick a date." });
   });
 
-  it("lets a PAX undo an amount while its day is in the window, and not after", async () => {
+  it("lets a PAX undo an amount from an early day, and not once logging has closed", async () => {
     const me = await newPax();
     const id = await counter({ target: 100 });
-    const r = must(await add(me, id, 5, { day: OLDEST }));
-    expect(await undo(me, r.entry.id, NEXT_DAY)).toEqual({ ok: false, reason: "Ask an organizer to change older entries." });
+    const r = must(await add(me, id, 5, { day: SEASON_START }));
+    expect(await undo(me, r.entry.id, AFTER_CLOSE)).toEqual({ ok: false, reason: UNDO_CLOSED });
     must(await undo(me, r.entry.id, NOW));
   });
 });
@@ -446,13 +446,14 @@ describe("what the PAX sees", () => {
     const view = await loadLogView(db, me, NOW);
     if (view.state !== "open") throw new Error("expected open");
     const line = view.lines.find((l) => l.id === id);
-    expect(line).toMatchObject({ kind: "counter", unit: "miles", target: 100, soFar: 37.5, points: 10 });
+    expect(line).toMatchObject({ kind: "counter", unit: "miles", soFar: 37.5 });
+    expect(lineOn(line!, TODAY)).toMatchObject({ target: 100, points: 10 });
     must(await add(me, id, 70));
     const after = await loadLogView(db, me, NOW);
     if (after.state !== "open") throw new Error("expected open");
     const done = after.lines.find((l) => l.id === id)!;
     expect(done.soFar).toBe(107.5);
-    expect(isLoggedOut(done, after.live, TODAY, after.aos, "")).toBe(false);
+    expect(isLoggedOut(lineOn(done, TODAY)!, after.live, TODAY, after.aos, "")).toBe(false);
 
     const history = await loadHistory(db, me, NOW);
     const mine = history?.rows.filter((r) => r.name.startsWith("Fake miles"));

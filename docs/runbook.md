@@ -181,13 +181,32 @@ They are worked out from live posts (post, Outpost and DR), with source `evaluat
 - The lock: table `gauntlet_month` holds each season month's AO ids, AOs marked and turned on at the lock. A row is written the first time it is needed on or after the 2nd: by a log, an undo or void, the daily cron, or any save on the AO page, which writes it before it changes anything, so it is right even if nothing else ran. A trigger refuses any change to a written row. The AO page lists the locked months. A month with no list, or an empty one, pays no Gauntlet. Saving the list pays nothing by itself.
 - A paid Gauntlet or Modified keeps the AO ids it was judged against in `ledger_entry.gauntlet_aos`. A takeback checks only those, so a list change never takes a paid award back. The Modified uses the latest locked month's list when it pays.
 
+## Grace after the season
+
+PAX can log any day of the season until `ends_on + grace_days`, and undo their own taps until the same day. For 2027 that is 3.31 plus 6, so 4.6 is the last day to log and 4.7 the final board. After that a PAX is told that logging has closed and to ask an organizer. Organizers, imports and the sync are not held to it.
+
+To read and change it, in a person's own terminal with the production settings loaded:
+
+```sql
+select id, starts_on, ends_on, grace_days, ends_on + grace_days as last_day_to_log
+from season order by starts_on;
+-- Only if organizers agree to move the last day to log:
+update season set grace_days = 6 where id = '2027';
+```
+
+Expect the pilot row (if loaded) with grace 0 and last day 2026-12-30, and `2027` with grace 6 and last day 2027-04-06. No rows means production has no season yet: run it again after the 2027 load. Run it after each deploy that changes seasons, and again after the load.
+
+`backfill_days` is a legacy column. Nothing reads it.
+
+Price note: a catch-up log earns the price in force on the day it is for, not the day it is logged. A late post can also complete an earlier 6 Pack or Gauntlet, and undoing an old post can take an award back.
+
 ## Holiday cover, 12.30 to 1.2
 
 The user watches the organizer banner and Slack. They can merge a fix or a revert. They cannot change Vercel settings. The Vercel account owner's times away go here once known.
 
 ## Season close
 
-1. 3.31: last day that counts. 4.6: last day to log it. 4.7: final board.
+1. The dates come from the season row: `ends_on` is the last day that counts, `ends_on + grace_days` the last day to log it, and the next day the final board. For 2027: 3.31, 4.6 and 4.7.
 2. 4.7, after the board is final: run the backup by hand. Save its `season.dump` and `result.txt` to the second private place, and to a third place that is not GitHub. The artifact from that run expires on 7.6.27, 90 days later, so GitHub is not a lasting copy.
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
 4. Then turn off the nightly backup and the `health.yml` schedule.

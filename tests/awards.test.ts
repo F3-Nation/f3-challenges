@@ -100,7 +100,7 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   await loadScorecard(db, {
-    id: SEASON, name: "Awards test", startsOn: "2038-01-01", endsOn: "2038-03-31", backfillDays: 7,
+    id: SEASON, name: "Awards test", startsOn: "2038-01-01", endsOn: "2038-03-31", graceDays: 6,
     isPublic: false, ownDates: false, effectiveFrom: "2038-01-01",
   });
   // The Gauntlet list is every AO marked, in the whole database. Other files'
@@ -222,6 +222,21 @@ describe("6 Pack", () => {
     expect(await total(me)).toBe(6 + 5);
     expect((await evaluate(me)).paid).toHaveLength(0);
     expect(await liveCredits(me, SIX)).toHaveLength(1);
+  });
+
+  it("pays the January 6 Pack and Gauntlet when a PAX logs those January days themselves in March or April", async () => {
+    const me = await newPax();
+    // NOW is 4.2, inside the grace days, so a PAX may still log any day of the season.
+    const byPax = async (day: string, aoId: string) =>
+      must(await credit(db, { paxId: me, activityId: POST, aoId, day, source: "pax", actor: `pax:${me}`, requestId: randomUUID() }, NOW));
+    for (const day of WEEK_1) await byPax(day, A1);
+    await byPax("2038-01-12", A2);
+    await byPax("2038-01-20", A3);
+    const changes = await evaluate(me);
+    expect(changes.paid.map((r) => [r.activityId, r.activityDate]).sort()).toEqual(
+      [[GAUNTLET, "2038-01-20"], [SIX, "2038-01-09"]].sort(),
+    );
+    expect(await total(me)).toBe(8 + 5 + 10);
   });
 
   it("does not count a Sunday", async () => {
@@ -511,7 +526,7 @@ describe("after an organizer voids an award the evaluator paid", () => {
 /** A season of its own: its months lock once, so each timeline needs one. */
 const lockSeason = (id: string, year: number) =>
   loadScorecard(db, {
-    id, name: `Awards lock test ${id}`, startsOn: `${year}-01-01`, endsOn: `${year}-03-31`, backfillDays: 7,
+    id, name: `Awards lock test ${id}`, startsOn: `${year}-01-01`, endsOn: `${year}-03-31`, graceDays: 6,
     isPublic: false, ownDates: false, effectiveFrom: `${year}-01-01`,
   });
 /** Noon Central on `day`, set as the clock. */

@@ -126,5 +126,55 @@ export async function addPlaceholder(name: string, title: string): Promise<strin
   return row.id;
 }
 
+/**
+ * A published one-tap special in the newest season whose dates ended a week
+ * ago, priced 2 on its first day and 7 from a later one. Safe to call again.
+ * Retire it with `retireSpecial` when the test is done.
+ */
+export async function addExpiredSpecial(name: string, title: string) {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const [s] = await query<{ id: string; starts: string; ends: string }>(
+    name,
+    "select id, starts_on::text as starts, ends_on::text as ends from season order by starts_on desc limit 1",
+  );
+  const id = `${s.id}-${slug}`;
+  const days = await query<{ first: string; last: string; change: string; before: string; after: string; outside: string }>(
+    name,
+    `select ($1::date + 1)::text as first, ($1::date + 7)::text as last, ($1::date + 3)::text as change,
+            ($1::date + 2)::text as before, ($1::date + 4)::text as after, ($1::date + 9)::text as outside`,
+    [s.starts],
+  );
+  const d = days[0];
+  await query(
+    name,
+    `insert into activity (id, season_id, slug, name, hint, section, kind, status, sort, starts_on, ends_on, updated_by)
+     values ($1, $2, $3, $4, '', 'special', 'claim', 'draft', 995, $5, $6, 'e2e') on conflict do nothing`,
+    [id, s.id, slug, title, d.first, d.last],
+  );
+  await query(
+    name,
+    `insert into activity_rule (id, activity_id, version, points, cap_count, cap_period, per_ao, effective_from, created_by)
+     values ($1 || '-v1', $1, 1, 2, 1, 'season', false, $2, 'e2e'), ($1 || '-v2', $1, 2, 7, 1, 'season', false, $3, 'e2e')
+     on conflict do nothing`,
+    [id, d.first, d.change],
+  );
+  await query(name, "update activity set status = 'published' where id = $1", [id]);
+  return { id, ...d };
+}
+
+/** Hides a special from the log page again. What was earned stays. */
+export async function retireSpecial(name: string, id: string) {
+  await query(name, "update activity set status = 'retired' where id = $1", [id]);
+}
+
+/** Points on the fake PAX's newest ledger row. */
+export async function lastPoints(name: string): Promise<number> {
+  const [row] = await query<{ points: number }>(
+    name,
+    "select points from ledger_entry where pax_id = 'fake-pax-1' order by created_at desc limit 1",
+  );
+  return row.points;
+}
+
 /** Runs one statement on a fake database, and returns its rows. */
 export const run = <T = Record<string, unknown>>(name: string, sql: string, params: unknown[] = []) => query<T>(name, sql, params);
