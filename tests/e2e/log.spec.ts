@@ -141,6 +141,44 @@ test("an AO that does not meet on the picked day is offered only after Show all 
   await undoLogged(page);
 });
 
+/** The Day choices on the page, split by whether Fake AO West (Monday, Wednesday, Friday) meets. */
+async function westDays(page: Page) {
+  const days = await page
+    .getByLabel("Day")
+    .locator("option")
+    .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  const meets = (d: string) => [1, 3, 5].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  return { on: days.find(meets)!, off: days.find((d) => !meets(d))! };
+}
+
+test("Show all AOs moves focus to the AO picker and never brings back an AO picked on another day", async ({ page }) => {
+  await page.goto("/log");
+  const dayPicker = page.getByLabel("Day");
+  const aoPicker = page.getByLabel(/^AO/);
+  const { on, off } = await westDays(page);
+
+  await dayPicker.selectOption(on);
+  await aoPicker.selectOption({ label: "Fake AO West" });
+  await dayPicker.selectOption(off);
+  await expect(aoPicker).not.toHaveValue("fake-ao-4");
+  await page.getByRole("button", { name: "Show all AOs" }).click();
+  await expect(aoPicker).toBeFocused();
+  await expect(aoPicker).not.toHaveValue("fake-ao-4");
+  await expect(mainButton(page)).not.toContainText("Fake AO West");
+});
+
+test("the Q a beatdown AO picker offers only AOs that meet that day, until Show all AOs", async ({ page }) => {
+  await page.goto("/log");
+  const { off } = await westDays(page);
+  await page.getByLabel("Day").selectOption(off);
+  const q = page.getByRole("listitem").filter({ hasText: "Q a beatdown" });
+  await q.getByRole("button", { name: "Log" }).click();
+  const west = q.getByLabel("AO").locator("option", { hasText: "Fake AO West" });
+  await expect(west).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all AOs" }).click();
+  await expect(west).toHaveCount(1);
+});
+
 test("a Logged notice and its Undo survive the new-day refresh", async ({ page }) => {
   const after = localToday(AHEAD);
   await page.clock.install();

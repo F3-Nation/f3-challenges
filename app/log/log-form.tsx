@@ -105,12 +105,18 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
   const aoRef = useRef<HTMLSelectElement>(null);
   const day =
     pickedDay.viewDay === view.viewDay && days.some((d) => d.day === pickedDay.day) ? pickedDay.day : days[0].day;
-  const setDay = (d: string) => setPickedDay({ day: d, viewDay: view.viewDay });
+  const setDay = (d: string) => {
+    setPickedDay({ day: d, viewDay: view.viewDay });
+    // A pick the new day hides is dropped, so Show all AOs cannot bring it back unasked.
+    if (pickedAo && !(post && aosOn(aosFor(post, aos), d, false).some((a) => a.id === pickedAo))) setAoId(null);
+  };
   // "Show all AOs" holds for the day it was pressed on, and lets go when the Day changes.
   const [allFor, setAllFor] = useState<string | null>(null);
   const showAll = allFor === day;
   const postAos = post ? aosOn(aosFor(post, aos), day, showAll) : [];
-  const someHidden = !showAll && aosOn(aos, day, false).length < aos.length;
+  // Only AOs some picker on the page could offer count, so the button always widens one.
+  const someHidden =
+    !showAll && lines.some((l) => l.aoKind && aosOn(aosFor(l, aos), day, false).length < aosFor(l, aos).length);
   // A picked AO stays while it is still offered; otherwise the newest recent one that is offered.
   const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
   const aoId = offered(pickedAo) ? pickedAo : (defaultAoFor(recentAoIds, postAos) ?? "");
@@ -302,7 +308,11 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
         <button
           type="button"
           aria-controls="ao-picker"
-          onClick={() => setAllFor(day)}
+          onClick={() => {
+            // The button goes away on press; focus moves to the picker it widened.
+            setAllFor(day);
+            aoRef.current?.focus();
+          }}
           className="mt-1 min-h-11 text-sm font-semibold text-slate-900 underline"
         >
           Show all AOs

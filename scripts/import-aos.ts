@@ -89,9 +89,12 @@ async function main() {
     series.push(...page.events);
     if ((index + 1) * PAGE >= page.totalCount) break;
   }
-  const { filled, kept } = await fillMeetingDays(db, meetingDays(series));
+  const { filled, kept, notFound } = await fillMeetingDays(db, meetingDays(series));
   const unset = await db.$count(ao, isNull(ao.meetsOn));
-  console.log(`Meeting days: filled ${filled}, kept ${kept} already set, ${unset} AOs with no fixed day.`);
+  // A high unmatched count means the region filter was ignored and the list is not this region's.
+  console.log(
+    `Meeting days: filled ${filled}, kept ${kept} already set, ${notFound} matched no AO here, ${unset} AOs with no fixed day.`,
+  );
 }
 
 main().then(
