@@ -623,6 +623,9 @@ export function SpecialEditor({
             <input type="hidden" name="activityId" value={special.id} />
             {special.kind !== "award" && <input type="hidden" name="kind" value={special.kind} />}
             <PointsField id="rule" value={points} set={setPoints} counter={counter} />
+            <p className="text-sm text-slate-700">
+              PAX can log any earlier day of the season. A day logged late earns the price in force on that day.
+            </p>
             {counter ? (
               <>
                 <TargetField id="rule" value={target} set={setTarget} unit={special.unit ?? ""} />

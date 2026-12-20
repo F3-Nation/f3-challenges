@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { dayChoices, isUsedUp, capText } from "@/app/lib/log-lines";
+import { lastLoggableDay } from "@/app/lib/dates";
+import { credit, LOGGING_CLOSED } from "@/app/lib/ledger";
+import { dayChoices, dayGroups, isUsedUp, capText, lineOn, longDay, postLineOf } from "@/app/lib/log-lines";
+import { currentSeason, latestStartedSeason, seasonForPax } from "@/app/lib/season";
+import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
 import { loadHistory, loadLogView } from "@/app/lib/log-view";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season } from "@/db/schema";
@@ -134,9 +138,18 @@ describe("logActivity and undoEntry", () => {
     expect(await tap({})).toEqual({ ok: false, reason: "Already logged." });
   });
 
-  it("refuses a day older than the log window", async () => {
-    await signedIn("Fake Late");
-    expect(await tap({ day: "2027-01-10" })).toMatchObject({ ok: false });
+  it("logs a day from early in the season, and refuses a day after logging has closed", async () => {
+    const me = await signedIn("Fake Late");
+    expect(await tap({ day: "2027-01-02" })).toMatchObject({ ok: true, day: "2027-01-02" });
+    // 4.7 is the day after the last day to log. A page drawn then names that day.
+    vi.setSystemTime(new Date("2027-04-07T18:00:00Z"));
+    try {
+      expect(await tap({ day: "2027-03-30", viewDay: "2027-04-07" })).toEqual({ ok: false, reason: LOGGING_CLOSED });
+    } finally {
+      vi.setSystemTime(NOW);
+    }
+    const rows = await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    expect(rows.map((r) => r.activityDate)).toEqual(["2027-01-02"]);
   });
 });
 
@@ -152,9 +165,10 @@ describe("log view and history", () => {
     if (view.state !== "open") throw new Error("expected open");
     expect(view.defaultAoId).toBe(AO1);
     expect(view.total).toBe(1);
-    expect(view.days.map((d) => d.day)).toEqual(
-      ["2027-01-20", "2027-01-19", "2027-01-18", "2027-01-17", "2027-01-16", "2027-01-15", "2027-01-14"],
-    );
+    // Every day of the season so far: 12.1 to 1.20 is 51 days.
+    expect(view.days).toHaveLength(51);
+    expect(view.days[0].day).toBe("2027-01-20");
+    expect(view.days.at(-1)?.day).toBe("2026-12-01");
     expect(view.days[0].label).toMatch(/^Today, Wed/);
     expect(view.live).toEqual([{ activityId: ACT, aoId: AO1, day: TODAY }]);
 
@@ -196,6 +210,138 @@ describe("log-lines", () => {
   it("words caps and days", () => {
     expect(capText(line)).toBe("Once per AO a day");
     expect(capText({ ...line, perAo: false, capCount: 3 })).toBe("3 times a day");
-    expect(dayChoices("2027-01-14", "2027-01-20", TODAY)).toHaveLength(7);
+    expect(dayChoices("2027-01-01", "2027-03-31", "2027-03-31")).toHaveLength(90);
+  });
+});
+
+describe("dayGroups", () => {
+  // 2027-01-20 is a Wednesday. The days run Mon 1.11 to Wed 1.20 and back to Fri 1.1.
+  const days = dayChoices("2027-01-01", "2027-01-20", "2027-01-20");
+  const groups = dayGroups(days, "2027-01-20");
+
+  it("splits Monday to Sunday, newest first, and names the weeks", () => {
+    expect(groups.map((g) => g.label)).toEqual(["This week", "Last week", "Week of Mon, Jan 4", "Week of Mon, Dec 28"]);
+    expect(groups[0].days.map((d) => d.day)).toEqual(["2027-01-20", "2027-01-19", "2027-01-18"]);
+    expect(groups[1].days.map((d) => d.day)).toEqual(["2027-01-17", "2027-01-16", "2027-01-15", "2027-01-14", "2027-01-13", "2027-01-12", "2027-01-11"]);
+    expect(groups.at(-1)?.days.map((d) => d.day)).toEqual(["2027-01-03", "2027-01-02", "2027-01-01"]);
+  });
+
+  it("holds every day once, in the order it came", () => {
+    expect(groups.flatMap((g) => g.days)).toEqual(days);
+  });
+});
+
+describe("the log view after the season", () => {
+  // Years 1999 to 2002 start before every other test's seasons, so nothing here
+  // changes which season another file's clock finds current.
+  const SEASONS = [
+    { id: "roll-a", startsOn: "2001-01-01", endsOn: "2001-01-10", graceDays: 2 },
+    { id: "roll-b", startsOn: "2001-02-01", endsOn: "2001-02-10", graceDays: 2 },
+    { id: "roll-c", startsOn: "2002-01-01", endsOn: "2002-01-10", graceDays: 2 },
+  ];
+  const pilot = { id: "roll-pilot", startsOn: "1999-01-01", endsOn: "1999-01-10", graceDays: 0, isPublic: false };
+
+  beforeAll(async () => {
+    await db.insert(season).values([...SEASONS, pilot].map((x) => ({ ...x, name: x.id, tiers: [{ name: "Bronze", points: 5 }] })));
+  });
+
+  it("opens on a successor that is loaded early, and keeps 'ended' for the season with none", async () => {
+    const me = await signedIn("Fake Rollover");
+    // roll-a ended 1.10 and its last loggable day was 1.12; roll-b starts 2.1.
+    expect(await loadLogView(db, me, new Date("2001-01-15T18:00:00Z"))).toMatchObject({
+      state: "closed",
+      message: "Opens February 1",
+    });
+    // Every season has ended by 2150, so there is no successor: the newest one that
+    // started says it has ended and names its last day. (The other test files'
+    // seasons share this database, so it is read back rather than named.)
+    const later = new Date("2150-01-15T18:00:00Z");
+    const newest = await latestStartedSeason(db, later);
+    if (!newest) throw new Error("expected a started season");
+    const view = await loadLogView(db, me, later);
+    expect(view).toMatchObject({
+      state: "closed",
+      message: `This challenge has ended. The last day to log was ${longDay(lastLoggableDay(newest))}.`,
+    });
+  });
+
+  it("is still open in the grace days", async () => {
+    const me = await signedIn("Fake Grace");
+    const view = await loadLogView(db, me, new Date("2002-01-12T18:00:00Z"));
+    expect(view.state).toBe("open");
+    // From the first day to endsOn: grace days add no day to the picker.
+    if (view.state === "open") expect([view.days[0].day, view.days.at(-1)?.day]).toEqual(["2002-01-10", "2002-01-01"]);
+  });
+
+  it("finds the newest public season that has started, and never the pilot", async () => {
+    const at = (iso: string) => latestStartedSeason(db, new Date(iso));
+    expect((await at("2002-01-15T18:00:00Z"))?.id).toBe("roll-c");
+    expect((await at("2003-01-05T18:00:00Z"))?.id).toBe("roll-c");
+    // The hidden pilot is current while it runs, and still never shows as a finished season.
+    expect((await currentSeason(db, new Date("1999-01-05T18:00:00Z")))?.id).toBe("roll-pilot");
+    expect(await at("1999-01-05T18:00:00Z")).toBeUndefined();
+    // A season loaded early does not hide the one that just ended.
+    expect((await at("2001-01-15T18:00:00Z"))?.id).toBe("roll-a");
+    // roll-b is current but has not started, so My page's season is the finished one.
+    expect((await seasonForPax(db, new Date("2001-01-15T18:00:00Z")))?.id).toBe("roll-a");
+    expect((await seasonForPax(db, new Date("2001-02-05T18:00:00Z")))?.id).toBe("roll-b");
+  });
+});
+
+describe("every line and its rules", () => {
+  it("returns an expired special with all its rule versions, and marks the post line", async () => {
+    const me = await signedIn("Fake Specials");
+    const id = "A-expired";
+    await db.insert(activity).values({
+      id, seasonId: SEASON, slug: "expired", name: "Fake expired special", section: "special", kind: "claim",
+      startsOn: "2027-01-01", endsOn: "2027-01-05", updatedBy: "test",
+    });
+    await db.insert(activityRule).values([
+      { id: `${id}-v1`, activityId: id, version: 1, points: 2, capPeriod: "season", effectiveFrom: "2027-01-01", createdBy: "test" },
+      { id: `${id}-v2`, activityId: id, version: 2, points: 5, capPeriod: "season", effectiveFrom: "2027-01-03", createdBy: "test" },
+    ]);
+    await db.update(activity).set({ status: "published" }).where(eq(activity.id, id));
+
+    const view = await loadLogView(db, me, NOW);
+    if (view.state !== "open") throw new Error("expected open");
+    const line = view.lines.find((l) => l.id === id);
+    expect(line?.rules.map((r) => [r.version, r.points])).toEqual(expect.arrayContaining([[1, 2], [2, 5]]));
+    expect(line?.rules).toHaveLength(2);
+    expect(lineOn(line!, "2027-01-02")?.points).toBe(2);
+    expect(lineOn(line!, "2027-01-04")?.points).toBe(5);
+    expect(lineOn(line!, "2027-01-06")).toBeNull();
+    expect(postLineOf(view.lines)?.id).toBe(ACT);
+    expect(view.lines.find((l) => l.id === ACT)?.isPost).toBe(true);
+  });
+});
+
+describe("a fork season: another post slug, zone, dates and tier names", () => {
+  const MIDWEEK = new Date("2039-02-10T03:00:00Z"); // 8 pm on 2039-02-09 in Denver, already 02-10 in UTC
+  const forkTap = (paxId: string, day: string, now: Date) =>
+    credit(db, { paxId, activityId: FORK.postId, aoId: FORK.aoId, day, source: "pax", actor: `pax:${paxId}`, requestId: randomUUID() }, now);
+
+  beforeAll(async () => {
+    await loadForkSeason(db);
+  });
+
+  it("finds its post line by data and follows the Denver date", async () => {
+    const me = await forkPax(db, `fork-${randomUUID().slice(0, 8)}`);
+    const view = await loadLogView(db, me, MIDWEEK);
+    if (view.state !== "open") throw new Error("expected open");
+    const post = postLineOf(view.lines);
+    expect(post).toMatchObject({ id: FORK.postId, slug: "beatdown", isPost: true });
+    expect(post?.slug).not.toBe("post");
+    expect(view.today).toBe("2039-02-09");
+    expect(view.days[0].day).toBe("2039-02-09");
+    expect(view.days.at(-1)?.day).toBe(FORK.startsOn);
+    expect(view.tiers.map((t) => t.name)).toEqual(["Iron", "Steel"]);
+  });
+
+  it("lets a PAX log until its own last loggable day and refuses the day after", async () => {
+    const me = await forkPax(db, `fork-${randomUUID().slice(0, 8)}`);
+    const lastDay = new Date("2039-05-10T18:00:00Z");
+    expect(await forkTap(me, FORK.startsOn, lastDay)).toMatchObject({ ok: true });
+    const closed = new Date("2039-05-11T18:00:00Z");
+    expect(await forkTap(me, "2039-05-03", closed)).toEqual({ ok: false, reason: LOGGING_CLOSED });
   });
 });

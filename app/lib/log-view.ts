@@ -2,20 +2,20 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
-import { CENTRAL, editableWindow, localToday } from "./dates";
+import { CENTRAL, editableWindow, lastLoggableDay, localToday } from "./dates";
 import { newestFirst, notVoided, totals } from "./ledger";
 import { awardTakenBy } from "./progress";
 import {
   amountWithUnit,
   dayChoices,
   longDay,
-  rulesOn,
   type AoChoice,
   type DayChoice,
+  type LineRule,
   type LiveCredit,
   type LogLine,
 } from "./log-lines";
-import { currentSeason } from "./season";
+import { currentSeason, latestStartedSeason } from "./season";
 
 /**
  * Today in the current season's time zone: the date a log or undo page is drawn
@@ -48,7 +48,9 @@ export type LogView = {
 
 /** What the log screen needs for one PAX, read in a few queries. */
 export async function loadLogView(db: Db, paxId: string, now = new Date()): Promise<LogView> {
-  const s = await currentSeason(db, now);
+  // An upcoming season wins, so a successor loaded early still says "Opens <date>".
+  // With none, the newest finished season says it has ended.
+  const s = (await currentSeason(db, now)) ?? (await latestStartedSeason(db, now));
   if (!s)
     return {
       state: "closed",
@@ -63,7 +65,10 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       state: "closed",
       today,
       timezone: s.timezone,
-      message: today < s.startsOn ? `Opens ${longDay(s.startsOn)}` : "This challenge has ended.",
+      message:
+        today < s.startsOn
+          ? `Opens ${longDay(s.startsOn)}`
+          : `This challenge has ended. The last day to log was ${longDay(lastLoggableDay(s))}.`,
     };
   }
 
@@ -121,15 +126,32 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   const soFar = new Map(amounts.map((r) => [r.activityId, Number(r.sum)]));
   const removed = new Set(taken.map((r) => r.activityId));
 
-  // The rule in force today for each line.
-  const inForce = rulesOn(rules.map((x) => x.r), window.to);
+  // Every version of each line's rule. The form reads the one in force on the
+  // picked day with `lineOn`; one date must not decide the whole season.
+  const rulesOf = new Map<string, LineRule[]>();
+  for (const { r } of rules) {
+    const list = rulesOf.get(r.activityId) ?? [];
+    list.push({
+      activityId: r.activityId,
+      effectiveFrom: r.effectiveFrom,
+      version: r.version,
+      points: r.points,
+      capCount: r.capCount,
+      capPeriod: r.capPeriod,
+      perAo: r.perAo,
+      seasonCap: r.seasonCap,
+      target: r.target,
+    });
+    rulesOf.set(r.activityId, list);
+  }
 
   const lines: LogLine[] = [];
   for (const a of activities) {
-    const rule = inForce.get(a.id);
+    const own = rulesOf.get(a.id) ?? [];
     const from = a.startsOn ?? s.startsOn;
     const to = a.endsOn ?? s.endsOn;
-    if (!rule || from > window.to || to < window.from) continue;
+    // Lines whose dates ended are still returned, so "Earlier specials" can list them.
+    if (!own.some((r) => r.effectiveFrom <= window.to) || from > window.to) continue;
     lines.push({
       id: a.id,
       slug: a.slug,
@@ -139,17 +161,13 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       kind: a.kind,
       aoKind: a.aoKind,
       noteRequired: a.noteRequired,
-      points: rule.points,
-      capCount: rule.capCount,
-      capPeriod: rule.capPeriod,
-      perAo: rule.perAo,
-      seasonCap: rule.seasonCap,
+      isPost: a.isPost,
       from,
       to,
       unit: a.unit,
-      target: rule.target,
       soFar: soFar.get(a.id) ?? 0,
       awardRemoved: a.kind === "counter" && removed.has(a.id),
+      rules: own,
     });
   }
   // Core lines first, each group in the order the organizers set.

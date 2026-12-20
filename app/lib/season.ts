@@ -1,17 +1,33 @@
-import { asc } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { season } from "@/db/schema";
-import { addDays, localToday } from "./dates";
+import { lastLoggableDay, localToday } from "./dates";
 
-/**
- * The earliest-starting season whose last loggable day has not passed. That day
- * is `endsOn + backfillDays - 1`, so a PAX can still log the final days of a
- * season for a week after it ends.
- */
+/** The earliest-starting season whose last loggable day has not passed. */
 export async function currentSeason(db: Db, now = new Date()) {
   const seasons = await db.select().from(season).orderBy(asc(season.startsOn));
-  return seasons.find(
-    (s) =>
-      addDays(s.endsOn, s.backfillDays - 1) >= localToday(s.timezone, now),
-  );
+  return seasons.find((s) => lastLoggableDay(s) >= localToday(s.timezone, now));
+}
+
+/**
+ * The newest public season that has started, each judged in its own time
+ * zone. Seasons never overlap. Pages that must keep showing a finished season
+ * (the "has ended" message, the recap, finished history, the final board) read
+ * this, so a successor season loaded early never hides the one that just ended.
+ * The pilot (isPublic false) never shows as a finished season.
+ */
+export async function latestStartedSeason(db: Db, now = new Date()) {
+  const seasons = await db.select().from(season).orderBy(desc(season.startsOn));
+  return seasons.find((s) => s.isPublic && s.startsOn <= localToday(s.timezone, now));
+}
+
+/**
+ * The season a PAX screen is about: the current season once it has started;
+ * before that, the newest finished one if there is one; else the upcoming one,
+ * so the opening screen still says "Opens <date>".
+ */
+export async function seasonForPax(db: Db, now = new Date()) {
+  const current = await currentSeason(db, now);
+  if (current && current.startsOn <= localToday(current.timezone, now)) return current;
+  return (await latestStartedSeason(db, now)) ?? current;
 }

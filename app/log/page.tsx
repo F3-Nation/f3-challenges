@@ -39,6 +39,7 @@ export default async function Log() {
               aos={view.aos}
               defaultAoId={view.defaultAoId}
               days={view.days}
+              today={view.today}
               live={view.live}
             />
           </>

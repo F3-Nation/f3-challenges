@@ -21,6 +21,7 @@ const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
 const { ALREADY_LOGGED, POINTS_MESSAGE, TARGET_MESSAGE, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
+const { lineOn } = await import("@/app/lib/log-lines");
 const { loadSpecial, shownPrice } = await import("@/app/lib/specials-view");
 
 const db = getDb();
@@ -226,7 +227,9 @@ describe("publishing and retiring", () => {
       const view = await loadLogView(db, who, NOW);
       return view.state === "open" ? view.lines : [];
     };
-    expect(await lines()).toContainEqual(expect.objectContaining({ id, name: "Fake log special", points: 6 }));
+    const shown = (await lines()).find((l) => l.id === id);
+    expect(shown).toMatchObject({ name: "Fake log special" });
+    expect(lineOn(shown!, TODAY)).toMatchObject({ points: 6 });
 
     must(await tap(who, id));
     must(await retire(db, { activityId: id, actor: ACTOR }));

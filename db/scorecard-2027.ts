@@ -32,7 +32,7 @@ export const SEASON_2027 = {
   startsOn: "2027-01-01",
   endsOn: "2027-03-31",
   timezone: "America/Chicago",
-  backfillDays: 7,
+  graceDays: 6,
   isPublic: true,
   tiers: [
     { name: "Bronze", points: 50 },

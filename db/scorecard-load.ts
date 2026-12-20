@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { addDays } from "../app/lib/dates";
+import { lastLoggableDay } from "../app/lib/dates";
 import type { Db } from "./client";
 import { activity, activityRule, season } from "./schema";
 import {
@@ -14,7 +14,8 @@ export type LoadPlan = {
   name: string;
   startsOn: string;
   endsOn: string;
-  backfillDays: number;
+  /** Days after endsOn that a PAX can still log. */
+  graceDays: number;
   isPublic: boolean;
   /** true: keep each line's own date window. false: the season's dates rule. */
   ownDates: boolean;
@@ -27,7 +28,7 @@ export const PLAN_2027: LoadPlan = {
   name: SEASON_2027.name,
   startsOn: SEASON_2027.startsOn,
   endsOn: SEASON_2027.endsOn,
-  backfillDays: SEASON_2027.backfillDays,
+  graceDays: SEASON_2027.graceDays,
   isPublic: SEASON_2027.isPublic,
   ownDates: true,
   effectiveFrom: RULES_EFFECTIVE_FROM,
@@ -39,7 +40,7 @@ export const pilotPlan = (from: string, to: string): LoadPlan => ({
   name: "Iron Clad pilot",
   startsOn: from,
   endsOn: to,
-  backfillDays: 1,
+  graceDays: 0,
   isPublic: false,
   ownDates: false,
   effectiveFrom: from,
@@ -90,11 +91,11 @@ export async function loadScorecard(
       .from(season)
       .where(eq(season.id, target.id));
     if (!existing) {
-      // A PAX can log until `endsOn + backfillDays - 1`. Two seasons must not
-      // share any loggable day, or "the current season" is ambiguous.
-      const lastLoggable = addDays(target.endsOn, target.backfillDays - 1);
+      // A PAX can log until `endsOn + graceDays`. Two seasons must not share
+      // any loggable day, or "the current season" is ambiguous.
+      const lastLoggable = lastLoggableDay(target);
       for (const other of await tx.select().from(season)) {
-        const otherLast = addDays(other.endsOn, other.backfillDays - 1);
+        const otherLast = lastLoggableDay(other);
         if (target.startsOn <= otherLast && other.startsOn <= lastLoggable)
           throw new Error(
             `Season ${target.id} would overlap season ${other.id}. Nothing was written.`,

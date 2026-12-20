@@ -13,11 +13,16 @@ import {
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
+  dayGroups,
   isLoggedOut,
   isUsedUp,
+  lineNewest,
+  lineOn,
+  postLineOf,
   shortDay,
   type AoChoice,
   type DayChoice,
+  type DayLine,
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
@@ -50,6 +55,8 @@ type Props = {
   aos: AoChoice[];
   defaultAoId: string | null;
   days: DayChoice[];
+  /** The date this page was drawn for. It names the weeks in the Day picker. */
+  today: string;
   live: LiveCredit[];
 };
 
@@ -84,10 +91,11 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
+export function LogForm({ lines, aos, defaultAoId, days, today, live }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
-  const post = lines.find((l) => l.slug === "post");
+  // By data, never by slug: see postLineOf.
+  const post = postLineOf(lines);
   const postAos = post ? aosFor(post, aos) : [];
   const [pickedAo, setAoId] = useState<string | null>(null);
   const [pickedDay, setPickedDay] = useState({ day: days[0].day, viewDay: view.viewDay });
@@ -181,8 +189,35 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
   const busy = saving || view.locked;
 
   const aoName = aos.find((a) => a.id === aoId)?.name;
-  const postDone = post ? isUsedUp(post, live, day, aoId || null) : false;
+  // Each line is read for the picked day: its price, caps and dates then.
+  const postOn = post ? lineOn(post, day) : null;
+  const postDone = postOn ? isUsedUp(postOn, live, day, aoId || null) : false;
   const others = lines.filter((l) => l !== post);
+  // A special whose dates ended before the newest day moves to a folded group.
+  const earlier = others.filter((l) => l.section === "special" && l.to < days[0].day);
+  const rows = (group: LogLine[]) =>
+    group.map((line) => {
+      const on = lineOn(line, day);
+      const shown = on ?? lineNewest(line);
+      if (!shown) return null;
+      return (
+        <LineRow
+          key={line.id}
+          line={shown}
+          aos={aos}
+          day={day}
+          defaultAo={aoId}
+          logged={on ? isLoggedOut(on, live, day, aos, aoId) : false}
+          outside={!on}
+          busy={busy}
+          locked={view.locked}
+          saving={saving}
+          open={openId === line.id}
+          onToggle={() => setOpenId(openId === line.id ? null : line.id)}
+          submit={send}
+        />
+      );
+    });
 
   return (
     <div>
@@ -232,10 +267,14 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
         <label className="block text-sm font-semibold">
           Day
           <Select ref={dayRef} value={day} onChange={(e) => setDay(e.target.value)}>
-            {days.map((d) => (
-              <option key={d.day} value={d.day}>
-                {d.label}
-              </option>
+            {dayGroups(days, today).map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.days.map((d) => (
+                  <option key={d.day} value={d.day}>
+                    {d.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </Select>
         </label>
@@ -259,38 +298,28 @@ export function LogForm({ lines, aos, defaultAoId, days, live }: Props) {
           <input type="hidden" name="day" value={day} />
           <button
             data-main-action
-            disabled={busy || postDone || !aoId}
+            disabled={busy || postDone || !aoId || !postOn}
             className="min-h-20 w-full rounded-2xl bg-orange-700 px-4 py-4 text-2xl font-black text-white disabled:bg-slate-300 disabled:text-slate-800"
           >
-            {saving ? "Saving" : postDone ? "Logged" : "I was there"}
+            {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
             <span className="block text-base font-semibold">
               {aoId ? `${aoName}, ${shortDay(day)}` : "Pick an AO first"}
-              {post.points ? ` · ${post.points} point${post.points === 1 ? "" : "s"}` : ""}
+              {postOn?.points ? ` · ${postOn.points} point${postOn.points === 1 ? "" : "s"}` : ""}
             </span>
           </button>
         </form>
       )}
 
       <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-slate-700">Also log</h2>
-      <ul className="mt-2 space-y-2">
-        {others.map((line) => (
-          <LineRow
-            key={line.id}
-            line={line}
-            aos={aos}
-            day={day}
-            defaultAo={aoId}
-            logged={isLoggedOut(line, live, day, aos, aoId)}
-            outside={day < line.from || day > line.to}
-            busy={busy}
-            locked={view.locked}
-            saving={saving}
-            open={openId === line.id}
-            onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-            submit={send}
-          />
-        ))}
-      </ul>
+      <ul className="mt-2 space-y-2">{rows(others.filter((l) => !earlier.includes(l)))}</ul>
+      {earlier.length > 0 && (
+        <details className="mt-4">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-slate-700">
+            Earlier specials ({earlier.length})
+          </summary>
+          <ul className="mt-2 space-y-2">{rows(earlier)}</ul>
+        </details>
+      )}
     </div>
   );
 }
@@ -309,7 +338,7 @@ function LineRow({
   onToggle,
   submit,
 }: {
-  line: LogLine;
+  line: DayLine;
   aos: AoChoice[];
   day: string;
   defaultAo: string;

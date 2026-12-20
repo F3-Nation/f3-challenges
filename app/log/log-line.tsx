@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { counterNote, countText, lineHint, type LogLine } from "@/app/lib/log-lines";
+import { counterNote, countText, lineHint, type DayLine, type LogLine } from "@/app/lib/log-lines";
 
 // One line of the log page, without what it does when pressed. The organizer's
 // "PAX will see" preview draws the same parts, so the two cannot drift apart.
@@ -11,7 +11,7 @@ const TOGGLE_BUTTON =
   "min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900 disabled:border-slate-300 disabled:text-slate-700";
 
 type Words = Pick<
-  LogLine,
+  DayLine,
   "name" | "hint" | "kind" | "points" | "capCount" | "capPeriod" | "perAo" | "seasonCap" | "unit" | "target"
 >;
 
@@ -58,7 +58,7 @@ export function OpenFormButton({ children = "Log", ...props }: Omit<ComponentPro
 }
 
 /** "37 of 100 miles." under a counter, and "Target reached." once it is. */
-export function CounterStatus({ line }: { line: Pick<LogLine, "soFar" | "target" | "unit" | "awardRemoved"> }) {
+export function CounterStatus({ line }: { line: Pick<DayLine, "soFar" | "target" | "unit" | "awardRemoved"> }) {
   return <p className="mt-2 text-sm font-semibold text-slate-900">{counterNote(line)}</p>;
 }
 

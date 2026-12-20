@@ -90,7 +90,7 @@ describe("scorecard data", () => {
   });
 
   it("has Bronze 50, Silver 75, Gold 100 over 1.1 to 3.31", () => {
-    expect(SEASON_2027).toMatchObject({ id: "2027", startsOn: "2027-01-01", endsOn: "2027-03-31", backfillDays: 7 });
+    expect(SEASON_2027).toMatchObject({ id: "2027", startsOn: "2027-01-01", endsOn: "2027-03-31", graceDays: 6 });
     expect(SEASON_2027.tiers).toEqual([
       { name: "Bronze", points: 50 },
       { name: "Silver", points: 75 },
@@ -183,7 +183,7 @@ describe("loading the scorecard into the real schema", () => {
     const report = await loadScorecard(db, pilotPlan("2039-12-27", "2039-12-30"));
     expect(report.seasonAdded).toBe(true);
     const [s] = await db.select().from(season).where(eq(season.id, "pilot"));
-    expect(s).toMatchObject({ isPublic: false, backfillDays: 1 });
+    expect(s).toMatchObject({ isPublic: false, graceDays: 0 });
     const rows = await db.select().from(activity).where(eq(activity.seasonId, "pilot"));
     expect(rows.find((r) => r.slug === "burpees")).toMatchObject({ status: "published", startsOn: null, endsOn: null });
     expect(rows.find((r) => r.slug === "hero-wod")?.status).toBe("draft");
@@ -196,6 +196,15 @@ describe("loading the scorecard into the real schema", () => {
     const clash = { ...pilotPlan("2040-04-06", "2040-04-08"), id: "clash" };
     await expect(loadScorecard(db, clash)).rejects.toThrow(/overlap/);
     expect(await db.select().from(season).where(eq(season.id, "clash"))).toHaveLength(0);
+  });
+
+  it("counts a season's own grace days in the overlap check", async () => {
+    // Ends 2039-11-10 and a PAX can log 60 days more, to 2040-01-09: into t40 and the pilot.
+    const longGrace = { ...pilotPlan("2039-11-01", "2039-11-10"), id: "long-grace", graceDays: 60 };
+    await expect(loadScorecard(db, longGrace)).rejects.toThrow(/overlap/);
+    // The same dates with no grace end 2039-11-10 and overlap nothing.
+    const noGrace = { ...longGrace, id: "no-grace", graceDays: 0 };
+    expect((await loadScorecard(db, noGrace)).seasonAdded).toBe(true);
   });
 
   it("allows a season that starts the day after another's last loggable day", async () => {

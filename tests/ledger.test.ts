@@ -1,16 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { credit, voidEntry, totals, type CreditInput } from "@/app/lib/ledger";
+import { credit, LOGGING_CLOSED, UNDO_CLOSED, voidEntry, totals, type CreditInput } from "@/app/lib/ledger";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season } from "@/db/schema";
 
 const db = getDb();
 const SEASON = "L";
-// Noon in Chicago on 1.20, so today is 2027-01-20 and PAX may log 1.14 to 1.20.
+// Noon in Chicago on 1.20, so today is 2027-01-20 and PAX may log 1.1 to 1.20.
 const NOW = new Date("2027-01-20T18:00:00Z");
 const TODAY = "2027-01-20";
+const LATE_MARCH = new Date("2027-03-25T18:00:00Z");
+// 4.7: the day after the last day to log.
+const AFTER_CLOSE = new Date("2027-04-07T18:00:00Z");
 const why = (pattern: RegExp) => (e: unknown) =>
   pattern.test(String((e as { cause?: unknown }).cause ?? e));
 
@@ -228,7 +231,21 @@ describe("undo", () => {
     expect(await pointsOf(theirs)).toBe(1);
   });
 
-  it("refuses a PAX's undo of an organizer's row and of an old one, but not an organizer's", async () => {
+  it("lets a PAX undo their own tap from 8 weeks back, and refuses once logging has closed", async () => {
+    const p = await newPax();
+    const a = await newActivity({ capPeriod: "day" });
+    const onlyOwn = { paxId: p };
+    const undo = (entryId: string, now: Date) =>
+      voidEntry(db, { entryId, actor: `pax:${p}`, source: "pax", requestId: uid("req"), onlyOwn }, now);
+    const old = must(await tap(p, a, { day: "2027-01-05" }, LATE_MARCH)).entry;
+    const eightWeeks = new Date("2027-03-02T18:00:00Z");
+    expect(await undo(old.id, AFTER_CLOSE)).toEqual({ ok: false, reason: UNDO_CLOSED });
+    expect(await pointsOf(p)).toBe(1);
+    must(await undo(old.id, eightWeeks));
+    expect(await pointsOf(p)).toBe(0);
+  });
+
+  it("refuses a PAX's undo of an organizer's row, but not an organizer's", async () => {
     const p = await newPax();
     const a = await newActivity({ capPeriod: "day" });
     const byOrganizer = must(await tap(p, a, { source: "organizer", actor: "org:1" })).entry;
@@ -259,15 +276,22 @@ describe("undo", () => {
 });
 
 describe("dates and access", () => {
-  it("refuses dates outside the window for a PAX and allows them for an organizer", async () => {
+  it("lets a PAX log the season's first day in late March", async () => {
     const p = await newPax();
     const a = await newActivity({ capPeriod: "day" });
-    const tooOld = "2027-01-10"; // the window starts 1.14
-    const refused = await tap(p, a, { day: tooOld });
-    expect(refused).toMatchObject({ ok: false });
-    expect(!refused.ok && refused.reason).toContain("last 7 days");
-    expect(await tap(p, a, { day: "2027-01-14" })).toMatchObject({ ok: true });
-    must(await tap(p, a, { day: tooOld, source: "organizer", actor: "org:1" }));
+    expect(await tap(p, a, { day: "2027-01-01" }, LATE_MARCH)).toMatchObject({ ok: true });
+    expect(await pointsOf(p)).toBe(1);
+  });
+
+  it("refuses a PAX after the last loggable day and accepts an organizer", async () => {
+    const p = await newPax();
+    const a = await newActivity({ capPeriod: "day" });
+    // The season ends 3.31 and its grace is 6 days, so 4.6 is the last day to log.
+    const lastDay = new Date("2027-04-06T18:00:00Z");
+    expect(await tap(p, a, { day: "2027-03-31" }, lastDay)).toMatchObject({ ok: true });
+    const closed = await tap(p, a, { day: "2027-03-30" }, AFTER_CLOSE);
+    expect(closed).toEqual({ ok: false, reason: LOGGING_CLOSED });
+    expect(await tap(p, a, { day: "2027-03-30", source: "organizer", actor: "org:1" }, AFTER_CLOSE)).toMatchObject({ ok: true });
     expect(await pointsOf(p)).toBe(2);
   });
 
@@ -547,12 +571,12 @@ describe("totals", () => {
 describe("currentSeason", () => {
   it("is the earliest season whose last loggable day has not passed", async () => {
     await db.insert(season).values([
-      { id: "far-a", name: "A", startsOn: "2090-01-01", endsOn: "2090-01-10", backfillDays: 3, tiers: [] },
-      { id: "far-b", name: "B", startsOn: "2090-02-01", endsOn: "2090-02-10", backfillDays: 3, tiers: [] },
+      { id: "far-a", name: "A", startsOn: "2090-01-01", endsOn: "2090-01-10", graceDays: 2, tiers: [] },
+      { id: "far-b", name: "B", startsOn: "2090-02-01", endsOn: "2090-02-10", graceDays: 2, tiers: [] },
     ]);
     const at = (iso: string) => currentSeason(db, new Date(iso));
     expect((await at("2090-01-05T18:00:00Z"))?.id).toBe("far-a");
-    // endsOn + 3 - 1 is 1.12: still loggable that day, gone the next.
+    // endsOn + 2 grace days is 1.12: still loggable that day, gone the next.
     expect((await at("2090-01-12T18:00:00Z"))?.id).toBe("far-a");
     expect((await at("2090-01-13T18:00:00Z"))?.id).toBe("far-b");
     expect(await at("2090-02-13T18:00:00Z")).toBeUndefined();

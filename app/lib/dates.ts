@@ -42,16 +42,33 @@ export function weekStart(day: string): string {
   return addDays(day, -((weekday + 6) % 7));
 }
 
-/** First and last day a PAX may log today: 7 dates including today. */
-export function editableWindow(
-  s: { startsOn: string; endsOn: string; backfillDays: number },
-  today: string,
-): { from: string; to: string } {
-  const floor = addDays(today, 1 - s.backfillDays);
-  return {
-    from: floor > s.startsOn ? floor : s.startsOn,
-    to: today < s.endsOn ? today : s.endsOn,
-  };
+type SeasonDays = { startsOn: string; endsOn: string; graceDays: number };
+
+/** The last day a PAX may log this season: endsOn plus the grace days. */
+export function lastLoggableDay(s: Pick<SeasonDays, "endsOn" | "graceDays">): string {
+  return addDays(s.endsOn, s.graceDays);
+}
+
+/**
+ * First and last day a PAX may log today: any day of the season up to today.
+ * After the last loggable day the window is empty ({ from: endsOn + 1, to:
+ * endsOn }), so every check that compares a day with `from` refuses. Before
+ * the season starts it is empty too, because `to` is before `startsOn`.
+ */
+export function editableWindow(s: SeasonDays, today: string): { from: string; to: string } {
+  const to = today < s.endsOn ? today : s.endsOn;
+  const from = today > lastLoggableDay(s) ? addDays(s.endsOn, 1) : s.startsOn;
+  return { from, to };
+}
+
+export type SeasonPhase = "before" | "open" | "closing" | "ended";
+
+/** before: not started. open: through endsOn. closing: the grace days. ended: after them. */
+export function seasonPhase(s: SeasonDays, today: string): SeasonPhase {
+  if (today < s.startsOn) return "before";
+  if (today <= s.endsOn) return "open";
+  if (today <= lastLoggableDay(s)) return "closing";
+  return "ended";
 }
 
 /** Whether the season's date has moved past the day a page was rendered for. */
