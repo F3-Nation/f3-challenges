@@ -16,7 +16,7 @@ export default async function Connect({
     <main className="mx-auto max-w-md p-6">
       <h1 className="text-2xl font-bold">Connect this app</h1>
       {expired ? (
-        <p role="alert" className="mt-2 font-semibold text-red-800">
+        <p role="alert" className="mt-2 font-semibold text-danger-ink">
           That link was replaced. Ask an organizer for the new one, or use a code.
         </p>
       ) : null}

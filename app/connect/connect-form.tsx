@@ -17,16 +17,16 @@ export function ConnectForm() {
         autoCapitalize="characters"
         spellCheck={false}
         required
-        className="mt-1 min-h-11 w-full rounded-xl border border-slate-400 px-3 text-lg"
+        className="mt-1 min-h-11 w-full rounded-xl border border-line-strong px-3 text-lg"
       />
       {result && !result.ok && (
-        <p role="alert" className="mt-3 text-sm font-semibold text-red-800">
+        <p role="alert" className="mt-3 text-sm font-semibold text-danger-ink">
           {result.reason}
         </p>
       )}
       <button
         disabled={pending}
-        className="mt-4 min-h-11 w-full rounded-xl bg-orange-700 py-3 text-lg font-semibold text-white disabled:opacity-60"
+        className="mt-4 min-h-11 w-full rounded-xl bg-accent py-3 text-lg font-semibold text-on-accent disabled:opacity-60"
       >
         {pending ? "Checking" : "Connect"}
       </button>

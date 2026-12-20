@@ -26,7 +26,7 @@ function Steps({ steps }: { steps: string[] }) {
     <ol className="mt-3 space-y-3">
       {steps.map((text, i) => (
         <li key={text} className="flex gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-700 text-sm font-bold text-white">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-on-accent">
             {i + 1}
           </span>
           <span>{text}</span>
@@ -59,8 +59,8 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 
   if (installed) {
     return (
-      <div className="mt-6 rounded-2xl bg-green-50 p-5 text-center">
-        <CheckCircle size={40} weight="fill" aria-hidden className="mx-auto text-green-700" />
+      <div className="mt-6 rounded-2xl bg-ok-surface p-5 text-center">
+        <CheckCircle size={40} weight="fill" aria-hidden className="mx-auto text-ok-ink" />
         <p className="mt-2 text-lg font-semibold">Nothing to install here.</p>
         <p className="mt-1">
           Go to <Link href="/log" className="font-semibold underline">Log</Link> to log your post.
@@ -76,7 +76,7 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 
   return (
     <div className="mt-4">
-      <div role="tablist" aria-label="Phone type" onKeyDown={onTabKey} className="flex rounded-xl bg-slate-200 p-1">
+      <div role="tablist" aria-label="Phone type" onKeyDown={onTabKey} className="flex rounded-xl bg-chip p-1">
         {PLATFORMS.map((p) => (
           <button
             key={p}
@@ -91,7 +91,7 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
             tabIndex={platform === p ? 0 : -1}
             onClick={() => setChosen(p)}
             className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg font-semibold ${
-              platform === p ? "bg-white text-slate-900 shadow-sm" : "text-slate-700"
+              platform === p ? "bg-raised text-ink shadow-sm" : "text-ink-muted"
             }`}
           >
             {p === "ios" ? <AppleLogo size={18} weight="fill" aria-hidden /> : <AndroidLogo size={18} weight="fill" aria-hidden />}
@@ -120,7 +120,7 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 function IosSteps({ signedIn }: { signedIn: boolean }) {
   return (
     <>
-      <p className="rounded-xl bg-orange-50 p-3">
+      <p className="rounded-xl bg-accent-surface p-3">
         Open your personal link in Safari and tap Continue before you add the app to your home screen. The home
         screen app copies Safari&apos;s sign-in once, when you add it, so most PAX never need a code.
       </p>
@@ -143,7 +143,7 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
 function AndroidSteps() {
   return (
     <>
-      <p className="rounded-xl bg-orange-50 p-3">
+      <p className="rounded-xl bg-accent-surface p-3">
         The installed app shares Chrome&apos;s sign-in, so there is nothing else to do after you install it.
       </p>
       <Steps
@@ -169,7 +169,7 @@ function CodeBox({ signedIn }: { signedIn: boolean }) {
 
   if (!signedIn)
     return (
-      <p className="mt-6 text-slate-800">
+      <p className="mt-6 text-ink">
         Already added the app and it asks you to connect? Open your personal link in Safari, then come back here for a
         code.
       </p>
@@ -190,14 +190,14 @@ function CodeBox({ signedIn }: { signedIn: boolean }) {
   }
 
   return (
-    <div className="mt-6 rounded-2xl border border-slate-300 p-4">
+    <div className="mt-6 rounded-2xl border border-line p-4">
       <h2 className="font-bold">The app asks you to connect?</h2>
-      <p className="mt-1 text-slate-800">Get a code here, then type it in the app on the Connect screen.</p>
+      <p className="mt-1 text-ink">Get a code here, then type it in the app on the Connect screen.</p>
       <button
         type="button"
         onClick={() => void fetchCode()}
         disabled={busy}
-        className="mt-3 min-h-11 w-full rounded-xl bg-orange-700 py-3 text-lg font-semibold text-white disabled:opacity-60"
+        className="mt-3 min-h-11 w-full rounded-xl bg-accent py-3 text-lg font-semibold text-on-accent disabled:opacity-60"
       >
         {busy ? "Getting a code" : code ? "Get a new code" : "Get my code"}
       </button>
@@ -210,7 +210,7 @@ function CodeBox({ signedIn }: { signedIn: boolean }) {
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm font-semibold text-red-800">
+        <p role="alert" className="mt-3 text-sm font-semibold text-danger-ink">
           {error}
         </p>
       )}

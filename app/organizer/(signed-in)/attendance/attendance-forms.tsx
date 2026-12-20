@@ -23,7 +23,7 @@ function Select({ id, name, label, defaultValue, children }: { id: string; name:
           id={id}
           name={name}
           defaultValue={defaultValue}
-          className="h-11 w-full appearance-none rounded-xl border-2 border-slate-500 bg-white pl-3 pr-9 text-base"
+          className="h-11 w-full appearance-none rounded-xl border-2 border-line-strong bg-raised pl-3 pr-9 text-base"
         >
           {children}
         </select>
@@ -31,7 +31,7 @@ function Select({ id, name, label, defaultValue, children }: { id: string; name:
           size={18}
           weight="bold"
           aria-hidden
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700"
+          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
         />
       </div>
     </>
@@ -61,21 +61,21 @@ export function KeyTestForm() {
         const go = checks.every((c) => c.go);
         return (
           <div role="status" className="space-y-2">
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-ink-muted">
               {shortDay(r.from)} to {shortDay(r.to)}, {workoutsText(r.counted)} with a PAX count.
             </p>
-            <ul className="divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+            <ul className="divide-y divide-line rounded-xl border border-line bg-raised">
               {checks.map((c) => (
                 <li key={c.label} className="flex items-start gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">
                     <span className="block">{c.label}</span>
                     <span className="block font-semibold">{c.value}</span>
                   </span>
-                  <span className={`font-bold ${c.go ? "text-green-900" : "text-red-800"}`}>{c.go ? "Go" : "No-go"}</span>
+                  <span className={`font-bold ${c.go ? "text-ok-ink" : "text-danger-ink"}`}>{c.go ? "Go" : "No-go"}</span>
                 </li>
               ))}
             </ul>
-            <p className={`font-bold ${go ? "text-green-900" : "text-red-800"}`}>
+            <p className={`font-bold ${go ? "text-ok-ink" : "text-danger-ink"}`}>
               {go ? "Go: every line passed." : "No-go: at least one line did not pass."}
             </p>
           </div>
@@ -103,7 +103,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
         onSaved={(r) => setFound({ candidates: r.candidates, roster })}
         done={(r) =>
           r.candidates.length === 0 ? (
-            <p role="status" className="font-semibold text-green-900">
+            <p role="status" className="font-semibold text-ok-ink">
               Every F3 name at the last 14 days of workouts is linked.
             </p>
           ) : (
@@ -118,10 +118,10 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
           {found.candidates.map((c) => {
             const same = found.roster.find((p) => p.name.toLowerCase() === c.f3Name.toLowerCase());
             return (
-              <li key={c.userId} className="min-w-0 rounded-xl border border-slate-300 bg-white p-3 wrap-anywhere">
+              <li key={c.userId} className="min-w-0 rounded-xl border border-line bg-raised p-3 wrap-anywhere">
                 <p className="font-semibold">
                   {c.f3Name}{" "}
-                  <span className="font-normal text-slate-700">
+                  <span className="font-normal text-ink-muted">
                     (F3 user {c.userId}, {workoutsText(c.workouts)})
                   </span>
                 </p>
@@ -158,15 +158,15 @@ export function LinkedList({ linked }: { linked: { id: string; name: string; f3U
   return (
     <>
       <h3 className="mt-6 font-bold">Linked ({linked.length})</h3>
-      <p ref={message} tabIndex={-1} role="status" className="font-semibold text-green-900 wrap-anywhere">
+      <p ref={message} tabIndex={-1} role="status" className="font-semibold text-ok-ink wrap-anywhere">
         {unlinked ? `Unlinked ${unlinked.name}.` : ""}
       </p>
-      <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+      <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
         {linked.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
             <span className="min-w-0 flex-1 wrap-anywhere">
               <span className="block font-semibold">{p.name}</span>
-              <span className="block text-sm text-slate-700">F3 user {p.f3UserId}</span>
+              <span className="block text-sm text-ink-muted">F3 user {p.f3UserId}</span>
             </span>
             <OrgForm
               action={unlinkPaxAction}
@@ -194,7 +194,7 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
   }, [pressed, accepted]);
   if (accepted)
     return (
-      <p ref={message} tabIndex={-1} role="status" className="font-semibold text-green-900">
+      <p ref={message} tabIndex={-1} role="status" className="font-semibold text-ok-ink">
         Accepted. The next daily run removes exactly these rows, once.
       </p>
     );

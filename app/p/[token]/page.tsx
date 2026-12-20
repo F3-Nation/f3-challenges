@@ -38,11 +38,11 @@ export default async function PersonalLink({
     <main className="mx-auto max-w-md p-6">
       <h1 className="text-2xl font-bold">Iron Clad 2027</h1>
       <form action={signIn} className="mt-6">
-        <button className="w-full rounded-xl bg-orange-700 py-4 text-lg font-semibold text-white">
+        <button className="w-full rounded-xl bg-accent py-4 text-lg font-semibold text-on-accent">
           Continue as {found.name}
         </button>
       </form>
-      <p className="mt-4 text-sm text-slate-600">
+      <p className="mt-4 text-sm text-ink-muted">
         This link is yours alone. Anyone who has it can log as you.
       </p>
     </main>

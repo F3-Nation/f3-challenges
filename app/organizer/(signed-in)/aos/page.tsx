@@ -51,14 +51,14 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
       </select>
       <fieldset aria-describedby={`meets-hint-${id}`}>
         <legend className={labelClass}>Meets on</legend>
-        <p id={`meets-hint-${id}`} className="text-sm text-slate-700">
+        <p id={`meets-hint-${id}`} className="text-sm text-ink-muted">
           Leave all unticked if it can be logged any day.
         </p>
         <div className="mt-1 flex gap-1">
           {WEEKDAYS.map((d) => (
             <label
               key={d.value}
-              className="group relative flex size-11 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-slate-500 bg-white text-base font-bold text-slate-900 has-[:checked]:border-slate-900 has-[:checked]:bg-slate-900 has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-slate-900"
+              className="group relative flex size-11 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-line-strong bg-raised text-base font-bold text-ink has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-page has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink"
             >
               <input
                 type="checkbox"
@@ -97,14 +97,14 @@ export default async function Aos() {
   return (
     <main>
       <h1 className="text-2xl font-black">AOs</h1>
-      <p className="mt-1 text-slate-700">Turn an AO off to hide it from the log page. Points already earned there stay.</p>
-      <p className="mt-2 text-slate-700">
+      <p className="mt-1 text-ink-muted">Turn an AO off to hide it from the log page. Points already earned there stay.</p>
+      <p className="mt-2 text-ink-muted">
         The Gauntlet and the Modified Gauntlet are worked out from posts at the AOs marked &ldquo;Counts for the Gauntlet&rdquo;
         and turned on. <span className="font-semibold">{GAUNTLET_LIST_RULE}</span> Each month is judged against its own
         locked list, so a later change never changes a past month. A list set before the season counts for its first month,
         and it can change any day until then. An AO turned off before the lock is not on that month&rsquo;s list.
       </p>
-      <p className="mt-2 text-slate-700">
+      <p className="mt-2 text-ink-muted">
         Saving the list pays nothing by itself: a month&rsquo;s Gauntlet is worked out from its 2nd. The Modified Gauntlet
         uses the latest locked list. A paid award keeps the AOs it was judged against, so a list change never takes it back.
       </p>
@@ -125,7 +125,7 @@ export default async function Aos() {
       )}
       <ul className="mt-4 space-y-3">
         {rows.map((r) => (
-          <li key={r.id} className="rounded-xl border border-slate-300 bg-white p-3">
+          <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
             <OrgForm action={updateAoAction} label="Save" className="space-y-3">
               <input type="hidden" name="aoId" value={r.id} />
               <Fields id={r.id} row={r} />

@@ -54,11 +54,11 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         </Link>
       </p>
       <h1 className="text-2xl font-black">{who.name}</h1>
-      <p className="text-slate-700">
+      <p className="text-ink-muted">
         {s ? `${points} points in ${s.name}. ` : ""}Status: {who.status}.
       </p>
       {waiting && (
-        <p role="status" className="mt-3 rounded-xl border-2 border-amber-700 bg-amber-50 p-3 text-amber-950">
+        <p role="status" className="mt-3 rounded-xl border-2 border-warn-line bg-warn-surface p-3 text-warn-ink">
           {who.name} finished the Gauntlet in {monthName(waiting.month)}, but has a Modified Gauntlet given by hand, so the
           Gauntlet is not paid on top of it. To pay the Gauntlet instead, void the Modified Gauntlet below. The Gauntlet
           then pays on its own.
@@ -69,7 +69,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         <h2 id="link" className="text-lg font-bold">
           Link
         </h2>
-        <p className="mb-2 text-sm text-slate-700">
+        <p className="mb-2 text-sm text-ink-muted">
           A new link ends the old one and signs out every phone that used it. Use it when a link is lost or forwarded.
         </p>
         <NewLink paxId={who.id} name={who.name} />
@@ -138,7 +138,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
             <h2 id="log" className="text-lg font-bold">
               Log for {who.name}
             </h2>
-            <p className="text-sm text-slate-700">Any date in the season, also after logging has closed for PAX.</p>
+            <p className="text-sm text-ink-muted">Any date in the season, also after logging has closed for PAX.</p>
             <OrgForm action={logForPaxAction} label="Log it" className="mt-2 space-y-3" clearOnSave>
               <input type="hidden" name="paxId" value={who.id} />
               <label htmlFor="log-activity" className={labelClass}>
@@ -186,8 +186,8 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         {history.length === 0 && <p className="mt-2">Nothing logged yet.</p>}
         <ul className="mt-2 space-y-2">
           {history.map((r) => (
-            <li key={r.id} className="rounded-xl border border-slate-300 bg-white p-3">
-              <p className={`font-semibold ${r.voidedBy ? "text-slate-600 line-through" : ""}`}>
+            <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
+              <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
                 {shortDay(r.day)}: {r.label}
                 {r.aoName ? `, ${r.aoName}` : ""}
                 <span className="ml-2 font-normal">
@@ -195,8 +195,8 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
                   {r.points}
                 </span>
               </p>
-              {r.note && <p className="text-sm text-slate-700">Note: {r.note}</p>}
-              <p className="text-sm text-slate-700">
+              {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
+              <p className="text-sm text-ink-muted">
                 By {r.who}
                 {r.voidedBy ? ". Voided." : ""}
               </p>

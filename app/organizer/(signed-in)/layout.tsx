@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireOrganizer } from "@/app/lib/auth";
+import { ThemeSwitch } from "@/app/theme-switch";
 import { AttendanceBanner } from "./attendance-banner";
 import { BackupBanner } from "./backup-banner";
 import { SignOut } from "./sign-out";
@@ -20,15 +21,18 @@ export default async function OrganizerLayout({ children }: { children: React.Re
     <div className="mx-auto max-w-3xl p-4 pb-12">
       <BackupBanner />
       <AttendanceBanner />
-      <header className="mb-4 border-b border-slate-300 pb-2">
-        <p className="text-sm text-slate-700">Organizer: {name}</p>
+      <header className="mb-4 border-b border-line pb-2">
+        <p className="text-sm text-ink-muted">Organizer: {name}</p>
         <nav aria-label="Organizer" className="mt-1 flex flex-wrap items-center gap-1">
           {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-slate-900">
+            <Link key={l.href} href={l.href} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink">
               {l.label}
             </Link>
           ))}
-          <SignOut />
+          <div className="ml-auto flex flex-wrap items-end gap-3">
+            <ThemeSwitch />
+            <SignOut />
+          </div>
         </nav>
       </header>
       {children}

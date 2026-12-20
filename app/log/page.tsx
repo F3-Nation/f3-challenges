@@ -21,17 +21,17 @@ export default async function Log() {
   return (
     <main className="mx-auto max-w-md p-4 pb-12">
       <Nav current="/log" />
-      <p className="text-sm text-slate-700">Signed in as {who.name}</p>
+      <p className="text-sm text-ink-muted">Signed in as {who.name}</p>
       <NewDayCheck today={view.today} timezone={view.timezone}>
         {view.state === "closed" ? (
           <>
             <h1 className="mt-2 text-3xl font-black">{view.message}</h1>
-            {view.upcoming && <p className="mt-2 text-slate-700">Come back then and tap once to log your post.</p>}
+            {view.upcoming && <p className="mt-2 text-ink-muted">Come back then and tap once to log your post.</p>}
           </>
         ) : (
           <>
             <h1 className="sr-only">Log for {view.seasonName}</h1>
-            <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-slate-100 p-4">
+            <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-sunken p-4">
               <TierProgress total={view.total} tiers={view.tiers} />
             </section>
             <LogForm

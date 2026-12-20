@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/app/lib/auth-client";
 
-const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-slate-500 bg-white px-3 text-base";
-const button = "mt-4 min-h-11 w-full rounded-xl bg-orange-700 px-5 font-semibold text-white disabled:opacity-60";
-const plainButton = "mt-2 min-h-11 w-full rounded-xl border-2 border-slate-700 px-5 font-semibold";
+const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
+const button = "mt-4 min-h-11 w-full rounded-xl bg-accent px-5 font-semibold text-on-accent disabled:opacity-60";
+const plainButton = "mt-2 min-h-11 w-full rounded-xl border-2 border-line-strong px-5 font-semibold";
 
 // A code takes 3 wrong tries, then never works again. Sign-in also takes only 3
 // tries a minute, so the fourth gets 429 while the code is already dead.
@@ -89,7 +89,7 @@ export function SignInForm() {
           {busy ? "Sending" : "Send me a code"}
         </button>
         {error && (
-          <p role="alert" className="mt-3 font-semibold text-red-800">
+          <p role="alert" className="mt-3 font-semibold text-danger-ink">
             {error}
           </p>
         )}
@@ -129,7 +129,7 @@ export function SignInForm() {
         Use a different address
       </button>
       {error && (
-        <p role="alert" className="mt-3 font-semibold text-red-800">
+        <p role="alert" className="mt-3 font-semibold text-danger-ink">
           {error}
         </p>
       )}

@@ -10,13 +10,13 @@ export default function ErrorPage({ retry }: { error: unknown; retry: () => void
   return (
     <main className="mx-auto max-w-md p-4 pt-12">
       <h1 className="text-2xl font-black">Logging is down. Nothing you already logged is lost.</h1>
-      <p className="mt-2 text-slate-700">
+      <p className="mt-2 text-ink-muted">
         {FORM ? "Use the form for now. An organizer adds your points when the app is back." : "Try again in a few minutes."}
       </p>
       {FORM && (
         <a
           href={FORM}
-          className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-orange-700 px-4 font-bold text-white"
+          className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 font-bold text-on-accent"
         >
           Log on the form
         </a>
@@ -24,7 +24,7 @@ export default function ErrorPage({ retry }: { error: unknown; retry: () => void
       <button
         type="button"
         onClick={retry}
-        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-400 px-4 font-semibold"
+        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong px-4 font-semibold"
       >
         Try again
       </button>

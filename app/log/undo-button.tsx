@@ -67,14 +67,14 @@ export function UndoButton({
         type="button"
         onClick={() => void undo()}
         disabled={busy || view.locked}
-        className="min-h-11 rounded-xl border-2 border-slate-700 px-4 font-semibold text-slate-900 disabled:opacity-60"
+        className="min-h-11 rounded-xl border-2 border-line-strong px-4 font-semibold text-ink disabled:opacity-60"
       >
         {busy ? "Saving" : label}
       </button>
       {shown && (
         <span
           role={shown.error ? "alert" : "status"}
-          className={`mt-1 text-sm font-semibold ${shown.error ? "text-red-800" : "text-slate-900"}`}
+          className={`mt-1 text-sm font-semibold ${shown.error ? "text-danger-ink" : "text-ink"}`}
         >
           {shown.text}
         </span>

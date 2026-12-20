@@ -10,7 +10,7 @@ export function TierProgress({ total, tiers }: { total: number; tiers: Tier[] })
     <div>
       <p className="text-4xl font-black">
         {total}
-        <span className="ml-1 text-base font-semibold text-slate-700">points</span>
+        <span className="ml-1 text-base font-semibold text-ink-muted">points</span>
       </p>
       <p className="mt-1 text-lg font-semibold">
         {next ? `${next.away} to ${next.name}` : reached ? `${reached} reached` : "Season total"}
@@ -22,9 +22,9 @@ export function TierProgress({ total, tiers }: { total: number; tiers: Tier[] })
           aria-valuemin={0}
           aria-valuemax={top}
           aria-valuenow={Math.min(total, top)}
-          className="mt-2 h-3 overflow-hidden rounded-full bg-slate-200"
+          className="mt-2 h-3 overflow-hidden rounded-full bg-chip"
         >
-          <div className="h-full bg-orange-700" style={{ width: `${Math.min(100, (total / top) * 100)}%` }} />
+          <div className="h-full bg-accent" style={{ width: `${Math.min(100, (total / top) * 100)}%` }} />
         </div>
       )}
     </div>

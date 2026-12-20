@@ -13,7 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "next build && playwright test",
-    "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && npm run build",
+    "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && bash scripts/check-no-raw-colors.sh && npm run build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "seed:scorecard": "tsx scripts/seed-scorecard.ts",
