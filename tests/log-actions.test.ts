@@ -154,6 +154,38 @@ describe("logActivity and undoEntry", () => {
 });
 
 describe("log view and history", () => {
+  it("lists recent AOs newest first, without repeats or Outposts, and carries each AO's days", async () => {
+    const me = await signedIn("Fake Recent");
+    const OUTPOST = "act-outpost";
+    const OUT_AO = "act-ao-outpost";
+    await db.insert(ao).values({ id: OUT_AO, name: OUT_AO, kind: "outpost" });
+    await db.insert(activity).values({
+      id: OUTPOST, seasonId: SEASON, slug: "outpost", name: "Post at an Outpost", section: "core", kind: "claim",
+      aoKind: "outpost", updatedBy: "test",
+    });
+    await db.insert(activityRule).values({
+      id: `${OUTPOST}-v1`, activityId: OUTPOST, version: 1, points: 1, capPeriod: "day", perAo: true,
+      effectiveFrom: "2027-01-01", createdBy: "test",
+    });
+    await db.update(activity).set({ status: "published" }).where(eq(activity.id, OUTPOST));
+    await db.update(ao).set({ meetsOn: [1, 3, 5] }).where(eq(ao.id, AO2));
+    try {
+      for (const [aoId, day] of [[AO1, "2027-01-11"], [AO2, "2027-01-13"], [AO1, "2027-01-12"], [AO2, "2027-01-15"]])
+        expect(await tap({ aoId, day })).toMatchObject({ ok: true });
+      // The newest day of all is at an Outpost, which is never a default.
+      expect(await tap({ activityId: OUTPOST, aoId: OUT_AO, day: "2027-01-18" })).toMatchObject({ ok: true });
+
+      const view = await loadLogView(db, me, NOW);
+      if (view.state !== "open") throw new Error("expected open");
+      expect(view.recentAoIds).toEqual([AO2, AO1]);
+      const days = new Map(view.aos.map((a) => [a.id, a.meetsOn]));
+      expect(days.get(AO2)).toEqual([1, 3, 5]);
+      expect(days.get(AO1)).toBeNull();
+    } finally {
+      await db.update(ao).set({ meetsOn: null }).where(eq(ao.id, AO2));
+    }
+  });
+
   it("shows the default AO, the window and the voided row struck through", async () => {
     const me = await signedIn("Fake View");
     const a = await tap({ aoId: AO2, day: "2027-01-19" });
@@ -163,7 +195,7 @@ describe("log view and history", () => {
 
     const view = await loadLogView(db, me, NOW);
     if (view.state !== "open") throw new Error("expected open");
-    expect(view.defaultAoId).toBe(AO1);
+    expect(view.recentAoIds).toEqual([AO1]);
     expect(view.total).toBe(1);
     // Every day of the season so far: 12.1 to 1.20 is 51 days.
     expect(view.days).toHaveLength(51);

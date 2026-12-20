@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
@@ -267,6 +267,54 @@ describe("every organizer action", () => {
       expect(
         await actions.renameAction(null, form({ paxId: b, name: named.name.toUpperCase() })),
       ).toEqual({ ok: false, reason: "Another PAX already has that name." });
+    });
+
+    describe("an AO's meeting days", () => {
+      const withDays = (fields: Record<string, string>, days: string[]) => {
+        const f = form({ ...rid(), ...fields });
+        for (const d of days) f.append("meetsOn", d);
+        return f;
+      };
+      const saved = async (id: string) => (await db.select().from(ao).where(eq(ao.id, id)))[0].meetsOn;
+      const AO_DAYS = `org-ao-days-${tag}`;
+      const update = (days: string[]) =>
+        actions.updateAoAction(null, withDays({ aoId: AO_DAYS, name: `Org Days AO ${tag}`, kind: "regular" }, days));
+      beforeAll(async () => {
+        await db.insert(ao).values({ id: AO_DAYS, name: `Org Days AO ${tag}` });
+      });
+
+      it("saves the ticked days, sorted and without repeats", async () => {
+        expect(await update(["5", "1", "3", "1"])).toEqual({ ok: true });
+        expect(await saved(AO_DAYS)).toEqual([1, 3, 5]);
+      });
+
+      it("saves all seven days when none is ticked, never null", async () => {
+        expect(await update(["2"])).toEqual({ ok: true });
+        expect(await update([])).toEqual({ ok: true });
+        expect(await saved(AO_DAYS)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      });
+
+      it("adds an AO with its days, or with all seven when none is ticked", async () => {
+        expect(await actions.addAoAction(null, withDays({ name: `Org Added ${tag}`, kind: "regular" }, ["6", "0"]))).toEqual({ ok: true });
+        expect(await actions.addAoAction(null, withDays({ name: `Org Added Any ${tag}`, kind: "regular" }, []))).toEqual({ ok: true });
+        const rows = await db.select().from(ao).where(inArray(ao.name, [`Org Added ${tag}`, `Org Added Any ${tag}`]));
+        expect(new Map(rows.map((r) => [r.name, r.meetsOn]))).toEqual(
+          new Map([[`Org Added ${tag}`, [0, 6]], [`Org Added Any ${tag}`, [0, 1, 2, 3, 4, 5, 6]]]),
+        );
+      });
+
+      it.each([
+        ["a day past Saturday", ["7"]],
+        ["a negative day", ["-1"]],
+        ["a day that is not a number", ["monday"]],
+        ["an empty day", [""]],
+        ["a half day", ["1.5"]],
+        ["more than seven days", ["0", "1", "2", "3", "4", "5", "6", "6"]],
+      ])("refuses %s, and keeps what was saved", async (_what, days) => {
+        expect(await update(["4"])).toEqual({ ok: true });
+        expect(await update(days)).toEqual({ ok: false, reason: "Pick a weekday." });
+        expect(await saved(AO_DAYS)).toEqual([4]);
+      });
     });
 
     it("accepts a name of exactly 60 characters", async () => {

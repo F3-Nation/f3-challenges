@@ -40,6 +40,14 @@ const points = z.string(POINTS).trim().regex(/^\+?\d{1,3}$/, POINTS).transform(N
 const aoKind = z.enum(["regular", "black_ops", "outpost"], "Pick a kind.");
 // A checkbox is sent as "on" when ticked and left out when not.
 const ticked = z.string().optional().transform((v) => v !== undefined);
+// The weekdays an AO meets, one checkbox each, 0 = Sunday. Sorted, no repeats.
+// None ticked saves all seven: null means "not set yet", which the AO import
+// fills, and an organizer's "any day" must not be overwritten by it.
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const meetsOn = z
+  .array(z.string("Pick a weekday.").regex(/^[0-6]$/, "Pick a weekday.").transform(Number))
+  .max(7, "Pick a weekday.")
+  .transform((days) => (days.length ? [...new Set(days)].sort((a, b) => a - b) : ALL_DAYS));
 
 /** `revert`: fields the form puts back to their saved state, because nothing was saved. */
 type Failed = { ok: false; reason: string; revert?: string[] };
@@ -211,8 +219,8 @@ const LIST_REFUSED: Failed = { ok: false, reason: GAUNTLET_LIST_REFUSED, revert:
 
 export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
-    .object({ name, kind: aoKind, inGauntlet: ticked })
-    .safeParse(Object.fromEntries(form));
+    .object({ name, kind: aoKind, inGauntlet: ticked, meetsOn })
+    .safeParse({ ...Object.fromEntries(form), meetsOn: form.getAll("meetsOn") });
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
@@ -237,8 +245,8 @@ export async function addAoAction(_: unknown, form: FormData): Promise<Done> {
 
 export async function updateAoAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
-    .object({ aoId: id("That AO is not here."), name, kind: aoKind, inGauntlet: ticked, active: ticked })
-    .safeParse(Object.fromEntries(form));
+    .object({ aoId: id("That AO is not here."), name, kind: aoKind, inGauntlet: ticked, active: ticked, meetsOn })
+    .safeParse({ ...Object.fromEntries(form), meetsOn: form.getAll("meetsOn") });
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();

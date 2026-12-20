@@ -84,13 +84,28 @@ export function lineNewest(line: LogLine): DayLine | null {
 }
 
 export type LiveCredit = { activityId: string; aoId: string | null; day: string };
-export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost" };
+export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost"; meetsOn: number[] | null };
 export type DayChoice = { day: string; label: string };
 export type DayGroup = { label: string; days: DayChoice[] };
 
 /** The AOs a line accepts: Outpost lines take Outposts only, the rest take none. */
 export function aosFor(line: Pick<LogLine, "aoKind">, aos: AoChoice[]): AoChoice[] {
   return aos.filter((a) => (line.aoKind === "outpost") === (a.kind === "outpost"));
+}
+
+/** Whether an AO meets on `day`. Null (not set yet) is treated as any day. 0 is Sunday. */
+export function meetsOn(ao: Pick<AoChoice, "meetsOn">, day: string): boolean {
+  return ao.meetsOn === null || ao.meetsOn.includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+}
+
+/** The AOs to offer on `day`: those that meet, or all of them when the PAX asked. */
+export function aosOn(aos: AoChoice[], day: string, showAll: boolean): AoChoice[] {
+  return showAll ? aos : aos.filter((a) => meetsOn(a, day));
+}
+
+/** The default AO for `day`: the newest recent one that is offered. */
+export function defaultAoFor(recentAoIds: string[], offered: AoChoice[]): string | null {
+  return recentAoIds.find((id) => offered.some((a) => a.id === id)) ?? null;
 }
 
 /**

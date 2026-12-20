@@ -1,3 +1,4 @@
+import { Check } from "@phosphor-icons/react/dist/ssr";
 import { asc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { requireOrganizer } from "@/app/lib/auth";
@@ -19,7 +20,19 @@ const KINDS = [
   { value: "outpost", label: "Outpost" },
 ];
 
+const WEEKDAYS = [
+  { value: 0, letter: "S", name: "Sunday" },
+  { value: 1, letter: "M", name: "Monday" },
+  { value: 2, letter: "T", name: "Tuesday" },
+  { value: 3, letter: "W", name: "Wednesday" },
+  { value: 4, letter: "T", name: "Thursday" },
+  { value: 5, letter: "F", name: "Friday" },
+  { value: 6, letter: "S", name: "Saturday" },
+];
+
 function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
+  // All seven is how "any day" is saved, and it shows unticked, as the hint says.
+  const ticks = row?.meetsOn && row.meetsOn.length < 7 ? row.meetsOn : [];
   return (
     <>
       <label htmlFor={`name-${id}`} className={labelClass}>
@@ -36,6 +49,34 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
           </option>
         ))}
       </select>
+      <fieldset aria-describedby={`meets-hint-${id}`}>
+        <legend className={labelClass}>Meets on</legend>
+        <p id={`meets-hint-${id}`} className="text-sm text-slate-700">
+          Leave all unticked if it can be logged any day.
+        </p>
+        <div className="mt-1 flex gap-1">
+          {WEEKDAYS.map((d) => (
+            <label
+              key={d.value}
+              className="group relative flex size-11 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-slate-500 bg-white text-base font-bold text-slate-900 has-[:checked]:border-slate-900 has-[:checked]:bg-slate-900 has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-slate-900"
+            >
+              <input
+                type="checkbox"
+                name="meetsOn"
+                value={d.value}
+                aria-label={d.name}
+                defaultChecked={ticks.includes(d.value)}
+                className="sr-only"
+              />
+              <span aria-hidden className="leading-none">
+                {d.letter}
+              </span>
+              <Check size={12} weight="bold" aria-hidden className="hidden group-has-[:checked]:block" />
+            </label>
+          ))}
+        </div>
+        {row && row.meetsOn === null && <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>}
+      </fieldset>
       <label className="flex min-h-11 items-center gap-2 font-semibold">
         <input type="checkbox" name="inGauntlet" defaultChecked={row?.inGauntlet ?? false} className="size-6" />
         Counts for the Gauntlet

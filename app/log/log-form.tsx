@@ -13,7 +13,9 @@ import {
 import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
+  aosOn,
   dayGroups,
+  defaultAoFor,
   isLoggedOut,
   isUsedUp,
   lineNewest,
@@ -53,7 +55,8 @@ type Notice =
 type Props = {
   lines: LogLine[];
   aos: AoChoice[];
-  defaultAoId: string | null;
+  /** The AOs the PAX last logged at, newest first. The default is the newest that meets on the picked day. */
+  recentAoIds: string[];
   days: DayChoice[];
   /** The date this page was drawn for. It names the weeks in the Day picker. */
   today: string;
@@ -91,22 +94,26 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, defaultAoId, days, today, live }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   // By data, never by slug: see postLineOf.
   const post = postLineOf(lines);
-  const postAos = post ? aosFor(post, aos) : [];
   const [pickedAo, setAoId] = useState<string | null>(null);
   const [pickedDay, setPickedDay] = useState({ day: days[0].day, viewDay: view.viewDay });
   const dayRef = useRef<HTMLSelectElement>(null);
   const aoRef = useRef<HTMLSelectElement>(null);
-  // A picked AO stays while it is still offered; otherwise the default, if offered.
-  const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
-  const aoId = offered(pickedAo) ? pickedAo : offered(defaultAoId) ? defaultAoId : "";
   const day =
     pickedDay.viewDay === view.viewDay && days.some((d) => d.day === pickedDay.day) ? pickedDay.day : days[0].day;
   const setDay = (d: string) => setPickedDay({ day: d, viewDay: view.viewDay });
+  // "Show all AOs" holds for the day it was pressed on, and lets go when the Day changes.
+  const [allFor, setAllFor] = useState<string | null>(null);
+  const showAll = allFor === day;
+  const postAos = post ? aosOn(aosFor(post, aos), day, showAll) : [];
+  const someHidden = !showAll && aosOn(aos, day, false).length < aos.length;
+  // A picked AO stays while it is still offered; otherwise the newest recent one that is offered.
+  const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
+  const aoId = offered(pickedAo) ? pickedAo : (defaultAoFor(recentAoIds, postAos) ?? "");
   const [stored, setNotice] = useState<Notice>(null);
   const notice = stored?.kind === "error" && stored.viewDay !== view.viewDay ? null : stored;
   const [openId, setOpenId] = useState<string | null>(null);
@@ -206,6 +213,7 @@ export function LogForm({ lines, aos, defaultAoId, days, today, live }: Props) {
           line={shown}
           aos={aos}
           day={day}
+          showAll={showAll}
           defaultAo={aoId}
           logged={on ? isLoggedOut(on, live, day, aos, aoId) : false}
           outside={!on}
@@ -280,7 +288,7 @@ export function LogForm({ lines, aos, defaultAoId, days, today, live }: Props) {
         </label>
         <label className="block text-sm font-semibold">
           AO
-          <Select ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
+          <Select id="ao-picker" ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
             <option value="">Pick an AO</option>
             {postAos.map((a) => (
               <option key={a.id} value={a.id}>
@@ -290,6 +298,16 @@ export function LogForm({ lines, aos, defaultAoId, days, today, live }: Props) {
           </Select>
         </label>
       </div>
+      {someHidden && (
+        <button
+          type="button"
+          aria-controls="ao-picker"
+          onClick={() => setAllFor(day)}
+          className="mt-1 min-h-11 text-sm font-semibold text-slate-900 underline"
+        >
+          Show all AOs
+        </button>
+      )}
 
       {post && (
         <form onSubmit={send} autoComplete="off" className="mt-4">
@@ -328,6 +346,7 @@ function LineRow({
   line,
   aos,
   day,
+  showAll,
   defaultAo,
   logged,
   outside,
@@ -341,6 +360,7 @@ function LineRow({
   line: DayLine;
   aos: AoChoice[];
   day: string;
+  showAll: boolean;
   defaultAo: string;
   logged: boolean;
   outside: boolean;
@@ -351,7 +371,7 @@ function LineRow({
   onToggle: () => void;
   submit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
-  const choices = aosFor(line, aos);
+  const choices = aosOn(aosFor(line, aos), day, showAll);
   const needsForm = opensForm(line);
   const award = line.kind === "award";
   // Award lines have no control: their hint says organizers award them.
@@ -426,6 +446,7 @@ function LineRow({
             <label className="block text-sm font-semibold">
               {line.aoKind === "outpost" ? "Outpost AO" : "AO"}
               <Select
+                key={`${day}-${showAll}`}
                 name="aoId"
                 required
                 defaultValue={choices.some((a) => a.id === defaultAo) ? defaultAo : ""}

@@ -107,6 +107,40 @@ test("a tap on yesterday's page brought back by Back logs nothing and shows toda
   expect(await ledgerRows(MAIN)).toBe(rows);
 });
 
+test("an AO that does not meet on the picked day is offered only after Show all AOs, for that day only", async ({ page }) => {
+  await page.goto("/log");
+  const dayPicker = page.getByLabel("Day");
+  const aoPicker = page.getByLabel(/^AO/);
+  const west = aoPicker.locator("option", { hasText: "Fake AO West" });
+  const showAll = page.getByRole("button", { name: "Show all AOs" });
+  // Fake AO West meets Monday, Wednesday and Friday. Two days it does not: its own picker is never read.
+  const offDays = (await dayPicker.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value)))
+    .filter((d) => ![1, 3, 5].includes(new Date(`${d}T00:00:00Z`).getUTCDay()))
+    .slice(0, 2);
+  expect(offDays).toHaveLength(2);
+
+  await dayPicker.selectOption(offDays[0]);
+  await expect(west).toHaveCount(0);
+  await expect(showAll).toBeVisible();
+  expect((await showAll.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await showAll.click();
+  await expect(west).toHaveCount(1);
+  await expect(showAll).toBeHidden();
+
+  // Another day takes it away again, and the link comes back.
+  await dayPicker.selectOption(offDays[1]);
+  await expect(west).toHaveCount(0);
+  await expect(showAll).toBeVisible();
+
+  // Logging at it still works after Show all AOs: the server never reads the schedule.
+  await showAll.click();
+  await aoPicker.selectOption({ label: "Fake AO West" });
+  await mainButton(page).click();
+  await expect(loggedNotice(page)).toBeVisible();
+  expect(await lastRow(MAIN)).toEqual({ day: offDays[1], aoId: "fake-ao-4", kind: "credit" });
+  await undoLogged(page);
+});
+
 test("a Logged notice and its Undo survive the new-day refresh", async ({ page }) => {
   const after = localToday(AHEAD);
   await page.clock.install();

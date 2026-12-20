@@ -101,12 +101,20 @@ export const ao = pgTable(
     f3OrgId: integer().unique(),
     inGauntlet: boolean().notNull().default(false),
     active: boolean().notNull().default(true),
+    // Weekdays this AO meets, 0 = Sunday. Null means not set yet, offered every
+    // day; an organizer's "any day" is all seven. Only the log page's pickers
+    // read it: it never changes a point, a Gauntlet list or a sync credit.
+    meetsOn: integer().array(),
   },
   (t) => [
     // Names are unique in any letter case, so one AO cannot be listed twice and
     // give a PAX two post credits on one day.
     uniqueIndex("ao_name_unq").on(sql`lower(${t.name})`),
     check("ao_kind_ck", sql`${t.kind} in ('regular','black_ops','outpost')`),
+    check(
+      "ao_meets_on_ck",
+      sql`${t.meetsOn} is null or (cardinality(${t.meetsOn}) between 1 and 7 and ${t.meetsOn} <@ array[0,1,2,3,4,5,6])`,
+    ),
   ],
 );
 

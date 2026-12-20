@@ -1,5 +1,5 @@
 import { CENTRAL, localToday } from "@/app/lib/dates";
-import { addOrganizer, MAIN } from "./db";
+import { addOrganizer, MAIN, run } from "./db";
 import { expect, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
@@ -43,6 +43,39 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await page.getByRole("button", { name: "Add AO" }).click();
   await expect(alert("An AO with that name is already here.")).toBeVisible();
   await expect(aoName).toHaveValue("fake ao NORTH");
+
+  // Meeting days: seven chips, each 44 px, one AO row. An AO with none set says so.
+  // Saving with every chip clear stores all seven days and shows them unticked.
+  // The other browser runs on the same database, so it ends as it started.
+  await expect(page.getByText("Not set yet, offered every day.").first()).toBeVisible();
+  const west = page.getByRole("listitem").filter({ has: page.locator("#name-fake-ao-4") });
+  const chip = (day: string) => west.locator("label").filter({ has: page.locator(`input[aria-label="${day}"]`) });
+  const ticked = (day: string) => west.locator(`input[aria-label="${day}"]`);
+  const saveWest = async () => {
+    await west.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(west.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await page.reload();
+  };
+  const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  for (const day of WEEK) {
+    const box = (await chip(day).boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(west.getByText("Leave all unticked if it can be logged any day.")).toBeVisible();
+  for (const day of WEEK) await expect(ticked(day)).toBeChecked({ checked: [1, 3, 5].includes(WEEK.indexOf(day)) });
+  await chip("Sunday").click();
+  await saveWest();
+  await expect(ticked("Sunday")).toBeChecked();
+  for (const day of ["Sunday", "Monday", "Wednesday", "Friday"]) await chip(day).click();
+  await saveWest();
+  for (const day of WEEK) await expect(ticked(day)).not.toBeChecked();
+  expect(await run<{ days: number[] }>(MAIN, "select meets_on as days from ao where id = 'fake-ao-4'")).toEqual([
+    { days: [0, 1, 2, 3, 4, 5, 6] },
+  ]);
+  for (const day of ["Monday", "Wednesday", "Friday"]) await chip(day).click();
+  await saveWest();
+  for (const day of WEEK) await expect(ticked(day)).toBeChecked({ checked: [1, 3, 5].includes(WEEK.indexOf(day)) });
 
   // A Gauntlet box changed on any day but the 1st (Central) is refused, and
   // goes back to its saved state. On the 1st the change would save, so skip.
