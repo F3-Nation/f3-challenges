@@ -20,7 +20,7 @@ export function VoidControl({ entryId, canVoid, preview }: { entryId: string; ca
 
   if (shown)
     return (
-      <p ref={status} role="status" tabIndex={-1} className="mt-2 font-semibold text-green-900">
+      <p ref={status} role="status" tabIndex={-1} className="mt-2 font-semibold text-ok-ink">
         Saved. This row is voided.{voided.awards ? ` ${voided.awards}` : ""}
       </p>
     );
@@ -30,7 +30,7 @@ export function VoidControl({ entryId, canVoid, preview }: { entryId: string; ca
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold underline">Void</summary>
       <OrgForm action={voidAction} label="Void this row" className="mt-2 space-y-3" onSaved={(r) => setVoided({ awards: r.awards })}>
         <input type="hidden" name="entryId" value={entryId} />
-        {preview && <p className="rounded-xl border-2 border-amber-700 bg-amber-50 p-3 text-amber-950">If you void this: {preview}</p>}
+        {preview && <p className="rounded-xl border-2 border-warn-line bg-warn-surface p-3 text-warn-ink">If you void this: {preview}</p>}
         <label htmlFor={`reason-${entryId}`} className={labelClass}>
           Reason
         </label>

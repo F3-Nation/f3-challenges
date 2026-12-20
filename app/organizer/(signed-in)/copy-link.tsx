@@ -23,20 +23,20 @@ export function CopyLink({ name, token }: { name: string; token: string }) {
     }
   }
   return (
-    <li className="rounded-xl border border-slate-300 bg-white p-3">
+    <li className="rounded-xl border border-line bg-raised p-3">
       <p className="font-semibold">{name}</p>
-      <p ref={link} className="break-all text-sm text-slate-700 select-all">
+      <p ref={link} className="break-all text-sm text-ink-muted select-all">
         {url}
       </p>
       <button
         type="button"
         onClick={() => void copy()}
-        className="mt-2 min-h-11 rounded-xl border-2 border-slate-700 px-4 font-semibold"
+        className="mt-2 min-h-11 rounded-xl border-2 border-line-strong px-4 font-semibold"
       >
         {copied === "yes" ? "Copied" : "Copy message"}
       </button>
       {copied === "failed" && (
-        <p role="alert" className="mt-2 text-sm font-semibold text-red-800">
+        <p role="alert" className="mt-2 text-sm font-semibold text-danger-ink">
           This browser did not let the page copy. Select the link above and copy it by hand.
         </p>
       )}

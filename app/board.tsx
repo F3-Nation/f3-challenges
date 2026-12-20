@@ -13,7 +13,7 @@ export function Board({ rows, tiers }: { rows: BoardRow[]; tiers: Tier[] }) {
   return (
     <ol className="space-y-2">
       {rows.map((r) => (
-        <li key={r.paxId} className="flex items-center gap-3 rounded-xl border border-slate-300 bg-white p-3">
+        <li key={r.paxId} className="flex items-center gap-3 rounded-xl border border-line bg-raised p-3">
           <span className="w-8 shrink-0 text-center text-lg font-black">{r.rank}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold">{r.name}</p>
@@ -21,7 +21,7 @@ export function Board({ rows, tiers }: { rows: BoardRow[]; tiers: Tier[] }) {
               {ordered.map((t) => {
                 const reached = r.points >= t.points;
                 return (
-                  <li key={t.name} className={`flex items-center gap-1 ${reached ? "font-semibold text-slate-900" : "text-slate-600"}`}>
+                  <li key={t.name} className={`flex items-center gap-1 ${reached ? "font-semibold text-ink" : "text-ink-muted"}`}>
                     <Medal size={16} weight={reached ? "fill" : "regular"} aria-hidden />
                     {t.name}: {reached ? "reached" : "not yet"}
                   </li>

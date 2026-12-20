@@ -5,10 +5,10 @@ import { counterNote, countText, lineHint, type DayLine, type LogLine } from "@/
 // "PAX will see" preview draws the same parts, so the two cannot drift apart.
 
 export const LOG_BUTTON =
-  "min-h-11 rounded-xl bg-orange-700 px-4 py-2 font-semibold text-white disabled:bg-slate-300 disabled:text-slate-700";
+  "min-h-11 rounded-xl bg-accent px-4 py-2 font-semibold text-on-accent disabled:bg-idle disabled:text-on-idle";
 
 const TOGGLE_BUTTON =
-  "min-h-11 shrink-0 rounded-xl border-2 border-orange-700 px-4 font-semibold text-orange-900 disabled:border-slate-300 disabled:text-slate-700";
+  "min-h-11 shrink-0 rounded-xl border-2 border-accent px-4 font-semibold text-accent-ink disabled:border-line disabled:text-ink-muted";
 
 type Words = Pick<
   DayLine,
@@ -31,8 +31,8 @@ export function LineHead({ line, detail, children }: { line: Words; detail?: str
       {/* A long name with no spaces breaks, so a phone never scrolls sideways. */}
       <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="font-semibold">{line.name}</p>
-        <p className="text-sm text-slate-700">{detail ?? `${pointsText(line.points)} · ${countText(line)}`}</p>
-        {hint && <p className="text-sm text-slate-700">{hint}</p>}
+        <p className="text-sm text-ink-muted">{detail ?? `${pointsText(line.points)} · ${countText(line)}`}</p>
+        {hint && <p className="text-sm text-ink-muted">{hint}</p>}
       </div>
       {children}
     </div>
@@ -59,7 +59,7 @@ export function OpenFormButton({ children = "Log", ...props }: Omit<ComponentPro
 
 /** "37 of 100 miles." under a counter, and "Target reached." once it is. */
 export function CounterStatus({ line }: { line: Pick<DayLine, "soFar" | "target" | "unit" | "awardRemoved"> }) {
-  return <p className="mt-2 text-sm font-semibold text-slate-900">{counterNote(line)}</p>;
+  return <p className="mt-2 text-sm font-semibold text-ink">{counterNote(line)}</p>;
 }
 
 /**
@@ -84,7 +84,7 @@ export function AmountRow({
           inputMode="decimal"
           autoComplete="off"
           {...inputProps}
-          className="mt-1 h-11 w-full rounded-xl border border-slate-500 bg-white px-3 text-base"
+          className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-raised px-3 text-base"
         />
       </label>
       <span className="shrink-0">{button}</span>

@@ -35,7 +35,7 @@ export default async function Attendance() {
     return (
       <main>
         <h1 className="text-2xl font-black">Attendance</h1>
-        <p className="mt-1 text-slate-700">No season is loaded.</p>
+        <p className="mt-1 text-ink-muted">No season is loaded.</p>
       </main>
     );
   }
@@ -51,22 +51,22 @@ export default async function Attendance() {
     <main className="space-y-8">
       <section>
         <h1 className="text-2xl font-black">Attendance</h1>
-        <p className="mt-1 text-slate-700">
+        <p className="mt-1 text-ink-muted">
           Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
           only records who was at each workout, for linked PAX. No points change.
         </p>
         {!hasKey && (
-          <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-950">
+          <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
             No F3 Nation key is set yet. The sync, the key test and Find F3 names wait for it.
           </p>
         )}
         {status.failed && (
-          <p className="mt-2 text-sm font-semibold text-red-800">
+          <p className="mt-2 text-sm font-semibold text-danger-ink">
             Last run failed: {localTime(status.failed.at)}. {status.failed.detail}
           </p>
         )}
         {status.lastRun && (
-          <p className="mt-2 text-sm text-slate-700">
+          <p className="mt-2 text-sm text-ink-muted">
             {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at)}. {status.lastRun.detail}
           </p>
         )}
@@ -75,19 +75,19 @@ export default async function Attendance() {
       {hold && (
         <section>
           <h2 className="text-lg font-bold">Removals waiting</h2>
-          <p className="mt-1 text-sm text-slate-700">
+          <p className="mt-1 text-sm text-ink-muted">
             On {localTime(hold.heldAt)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
             once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
             these workouts on F3 Nation:
           </p>
-          <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+          <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
             {hold.workouts.map((w) => (
               <li key={`${w.day} ${w.aoName}`} className="px-3 py-2 wrap-anywhere">
                 {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
               </li>
             ))}
           </ul>
-          <p className="mb-2 mt-2 text-sm text-slate-700">
+          <p className="mb-2 mt-2 text-sm text-ink-muted">
             If they are right, accept them. The next daily run then removes exactly these rows, once. If the list has
             changed by then, it changes nothing again and shows the new list here.
           </p>
@@ -108,7 +108,7 @@ export default async function Attendance() {
 
       <section>
         <h2 className="text-lg font-bold">Key test</h2>
-        <p className="mb-2 mt-1 text-sm text-slate-700">
+        <p className="mb-2 mt-1 text-sm text-ink-muted">
           Reads the last 30 days from F3 Nation on the server and shows totals only. The key never leaves the server.
         </p>
         <KeyTestForm />
@@ -116,7 +116,7 @@ export default async function Attendance() {
 
       <section>
         <h2 className="text-lg font-bold">Link PAX</h2>
-        <p className="mb-2 mt-1 text-sm text-slate-700">
+        <p className="mb-2 mt-1 text-sm text-ink-muted">
           Lists F3 names at the last 14 days of workouts that no PAX is linked to. Pick the roster name for each one you
           are sure of, then press Link. Names that are not linked are not saved.
         </p>
@@ -128,10 +128,10 @@ export default async function Attendance() {
         <h2 className="text-lg font-bold">Compared with self-logged posts</h2>
         {shown ? (
           <>
-            <p className="mt-1 text-sm text-slate-700">
+            <p className="mt-1 text-sm text-ink-muted">
               Linked PAX, {shortDay(range.from)} to {shortDay(range.to)}. A match is the same PAX, AO and day.
             </p>
-            <dl className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+            <dl className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
               {[
                 ["Self-logged posts with a matching attendance row", shown.matched],
                 ["Self-logged posts without one", shown.unmatched],

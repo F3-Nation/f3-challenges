@@ -13,9 +13,9 @@ export const metadata: Metadata = { title: "Scorecard | Iron Clad 2027" };
 export const dynamic = "force-dynamic";
 
 const TIER_COLORS: Record<string, string> = {
-  Bronze: "text-orange-700",
-  Silver: "text-slate-600",
-  Gold: "text-yellow-600",
+  Bronze: "text-accent-ink",
+  Silver: "text-ink-muted",
+  Gold: "text-gold",
 };
 
 export default async function Scorecard() {
@@ -56,20 +56,20 @@ export default async function Scorecard() {
     <main className="mx-auto max-w-md p-4 pb-12">
       <Nav current="/scorecard" />
       <h1 className="text-2xl font-black">{s.name} scorecard</h1>
-      <p className="mt-1 text-slate-700">Points for each line. Your own totals are on your page.</p>
+      <p className="mt-1 text-ink-muted">Points for each line. Your own totals are on your page.</p>
 
       {(["core", "special"] as const).map((name) => (
         <section key={name} className="mt-6">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
             {name === "core" ? "Every day lines" : "Specials"}
           </h2>
           <ul className="mt-2 space-y-2">
             {section(name).map(({ a, rule }) => (
-              <li key={a.id} className="flex items-start gap-3 rounded-xl border border-slate-300 bg-white p-3">
+              <li key={a.id} className="flex items-start gap-3 rounded-xl border border-line bg-raised p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.name}</p>
-                  <p className="text-sm text-slate-700">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
-                  {lineHint(a) && <p className="text-sm text-slate-700">{lineHint(a)}</p>}
+                  <p className="text-sm text-ink-muted">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
+                  {lineHint(a) && <p className="text-sm text-ink-muted">{lineHint(a)}</p>}
                 </div>
                 <p className="shrink-0 text-lg font-black">{rule.points}</p>
               </li>
@@ -79,17 +79,17 @@ export default async function Scorecard() {
       ))}
 
       <section className="mt-8">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Podium levels</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Podium levels</h2>
         <ul className="mt-2 space-y-2">
           {s.tiers.map((t) => (
-            <li key={t.name} className="flex items-center gap-3 rounded-xl bg-slate-100 p-3">
-              <Medal size={22} weight="fill" aria-hidden className={TIER_COLORS[t.name] ?? "text-slate-600"} />
+            <li key={t.name} className="flex items-center gap-3 rounded-xl bg-sunken p-3">
+              <Medal size={22} weight="fill" aria-hidden className={TIER_COLORS[t.name] ?? "text-ink-muted"} />
               <span className="font-semibold">{t.name}</span>
               <span className="ml-auto">{t.points} points</span>
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-sm leading-relaxed text-slate-800">
+        <p className="mt-4 text-sm leading-relaxed text-ink">
           PAX reaching a podium level can purchase an exclusive <strong>IRON CLAD F3MT shirt</strong> in their podium
           color.
         </p>

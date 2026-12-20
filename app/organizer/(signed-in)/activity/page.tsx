@@ -17,10 +17,10 @@ export default async function Activity() {
   return (
     <main>
       <h1 className="text-2xl font-black">Activity</h1>
-      <p className="mt-1 text-slate-700">The latest 200 rows, newest first, with who made each one.</p>
+      <p className="mt-1 text-ink-muted">The latest 200 rows, newest first, with who made each one.</p>
       <ul className="mt-4 space-y-2">
         {rows.map((r) => (
-          <li key={r.id} className="rounded-xl border border-slate-300 bg-white p-3">
+          <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
             <p className="font-semibold">
               {r.paxName}: {r.label}
               {r.aoName ? `, ${r.aoName}` : ""}
@@ -29,10 +29,10 @@ export default async function Activity() {
                 {r.points}
               </span>
             </p>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-ink-muted">
               For {shortDay(r.day)}. By {r.who}, {localTime(r.createdAt)}.
             </p>
-            {r.note && <p className="text-sm text-slate-700">Note: {r.note}</p>}
+            {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
           </li>
         ))}
         {rows.length === 0 && <li>Nothing logged yet.</li>}

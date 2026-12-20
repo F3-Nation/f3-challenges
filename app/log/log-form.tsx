@@ -75,7 +75,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
       <select
         autoComplete="off"
         {...props}
-        className="h-11 w-full appearance-none rounded-xl border border-slate-500 bg-white py-2 pl-3 pr-9 text-base text-slate-900"
+        className="h-11 w-full appearance-none rounded-xl border border-line-strong bg-raised py-2 pl-3 pr-9 text-base text-ink"
       >
         {children}
       </select>
@@ -83,7 +83,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
         size={18}
         weight="bold"
         aria-hidden
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
       />
     </span>
   );
@@ -240,10 +240,10 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
           role={notice.kind === "error" ? "alert" : "status"}
           className={`sticky top-2 z-10 mb-4 rounded-xl border-2 p-3 ${
             notice.kind === "error"
-              ? "border-red-800 bg-red-50 text-red-900"
+              ? "border-danger-line bg-danger-surface text-danger-ink"
               : notice.kind === "newDay"
-                ? "border-slate-700 bg-slate-100 text-slate-900"
-                : "border-green-800 bg-green-50 text-green-950"
+                ? "border-line-strong bg-sunken text-ink"
+                : "border-ok-line bg-ok-surface text-ok-ink"
           }`}
         >
           {notice.kind === "logged" && (
@@ -313,7 +313,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
             setAllFor(day);
             aoRef.current?.focus();
           }}
-          className="mt-1 min-h-11 text-sm font-semibold text-slate-900 underline"
+          className="mt-1 min-h-11 text-sm font-semibold text-ink underline"
         >
           Show all AOs
         </button>
@@ -327,7 +327,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
           <button
             data-main-action
             disabled={busy || postDone || !aoId || !postOn}
-            className="min-h-20 w-full rounded-2xl bg-orange-700 px-4 py-4 text-2xl font-black text-white disabled:bg-slate-300 disabled:text-slate-800"
+            className="min-h-20 w-full rounded-2xl bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:bg-idle disabled:text-on-idle"
           >
             {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
             <span className="block text-base font-semibold">
@@ -338,11 +338,11 @@ export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
         </form>
       )}
 
-      <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-slate-700">Also log</h2>
+      <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted">Also log</h2>
       <ul className="mt-2 space-y-2">{rows(others.filter((l) => !earlier.includes(l)))}</ul>
       {earlier.length > 0 && (
         <details className="mt-4">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-slate-700">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-ink-muted">
             Earlier specials ({earlier.length})
           </summary>
           <ul className="mt-2 space-y-2">{rows(earlier)}</ul>
@@ -389,10 +389,10 @@ function LineRow({
 
   if (line.kind === "counter") {
     return (
-      <li className="rounded-xl border border-slate-300 bg-white p-3">
+      <li className="rounded-xl border border-line bg-raised p-3">
         <LineHead line={line}>
           {status && (
-            <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-900">
+            <span className="shrink-0 rounded-lg bg-chip px-3 py-2 text-center text-sm font-semibold text-ink">
               {status}
             </span>
           )}
@@ -410,7 +410,7 @@ function LineRow({
                   required
                   maxLength={500}
                   rows={2}
-                  className="mt-1 w-full rounded-xl border border-slate-500 bg-white p-3 text-base"
+                  className="mt-1 w-full rounded-xl border border-line-strong bg-raised p-3 text-base"
                 />
               </label>
             )}
@@ -430,10 +430,10 @@ function LineRow({
   }
 
   return (
-    <li className="rounded-xl border border-slate-300 bg-white p-3">
+    <li className="rounded-xl border border-line bg-raised p-3">
       <LineHead line={line}>
         {award ? null : status ? (
-          <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-center text-sm font-semibold text-slate-900">
+          <span className="shrink-0 rounded-lg bg-chip px-3 py-2 text-center text-sm font-semibold text-ink">
             {status}
           </span>
         ) : needsForm ? (
@@ -449,7 +449,7 @@ function LineRow({
         )}
       </LineHead>
       {open && !award && !status && needsForm && (
-        <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+        <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-line pt-3">
           <input type="hidden" name="activityId" value={line.id} />
           <input type="hidden" name="day" value={day} />
           {line.aoKind && (
@@ -478,7 +478,7 @@ function LineRow({
                 required
                 maxLength={500}
                 rows={2}
-                className="mt-1 w-full rounded-xl border border-slate-500 bg-white p-3 text-base"
+                className="mt-1 w-full rounded-xl border border-line-strong bg-raised p-3 text-base"
               />
             </label>
           )}

@@ -20,15 +20,15 @@ export default async function Roster() {
   return (
     <main>
       <h1 className="text-2xl font-black">Roster</h1>
-      <p className="mt-1 text-slate-700">{s ? `${s.name}. ${rows.length} PAX.` : "No season is loaded."}</p>
+      <p className="mt-1 text-ink-muted">{s ? `${s.name}. ${rows.length} PAX.` : "No season is loaded."}</p>
 
-      <ul className="mt-4 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+      <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-raised">
         {rows.map((r) => (
           <li key={r.id}>
             <Link href={`/organizer/pax/${r.id}`} className="flex min-h-11 items-center gap-3 px-3 py-2">
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{r.name}</span>
-                <span className="block text-sm text-slate-700">
+                <span className="block text-sm text-ink-muted">
                   {r.lastDay ? `Last logged ${shortDay(r.lastDay)}` : "Nothing logged yet"}
                   {r.status !== "active" ? `, ${r.status}` : ""}
                 </span>
@@ -41,7 +41,7 @@ export default async function Roster() {
       </ul>
 
       <h2 className="mt-8 text-lg font-bold">Add PAX</h2>
-      <p className="mb-2 text-sm text-slate-700">F3 names only. A name already on the roster is skipped, in any letter case.</p>
+      <p className="mb-2 text-sm text-ink-muted">F3 names only. A name already on the roster is skipped, in any letter case.</p>
       <RosterImport />
     </main>
   );

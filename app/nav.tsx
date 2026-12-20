@@ -9,14 +9,14 @@ const LINKS = [
 
 export function Nav({ current }: { current: string }) {
   return (
-    <nav aria-label="Main" className="mb-4 flex gap-1 border-b border-slate-300 pb-2">
+    <nav aria-label="Main" className="mb-4 flex gap-1 border-b border-line pb-2">
       {LINKS.map((l) => (
         <Link
           key={l.href}
           href={l.href}
           aria-current={l.href === current ? "page" : undefined}
-          className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-sm font-semibold ${
-            l.href === current ? "bg-slate-900 text-white" : "text-slate-800"
+          className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+            l.href === current ? "bg-ink text-page" : "text-ink"
           }`}
         >
           {l.label}

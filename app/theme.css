@@ -1,0 +1,84 @@
+/* Colors for the whole app. Components use the role names (bg-raised,
+   text-ink, border-line ...), never a raw palette class: the guard in
+   scripts/check-no-raw-colors.sh fails the build if one comes back. */
+:root {
+  --page: #ffffff;           --raised: #ffffff;        --sunken: #f1f5f9;      --chip: #e2e8f0;
+  --ink: #0f172a;            --ink-muted: #334155;
+  --line: #cbd5e1;           --line-strong: #64748b;
+  --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #c2410c;
+  --accent-surface: #fff7ed; --accent-line: #fb923c;
+  --idle: #cbd5e1;           --on-idle: #1e293b;
+  --ok-surface: #f0fdf4;     --ok-ink: #052e16;        --ok-line: #166534;
+  --warn-surface: #fffbeb;   --warn-ink: #78350f;      --warn-line: #b45309;
+  --danger-surface: #fef2f2; --danger-ink: #7f1d1d;    --danger-line: #991b1b;
+  --gold: #a16207;
+}
+
+/* Dark values. Written twice: for System when the phone is dark, and for an
+   explicit Dark choice. tests/theme.test.ts checks the two blocks are equal.
+   .theme-dark keeps the opening page dark whatever the phone says. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #020617;           --raised: #0f172a;        --sunken: #1e293b;      --chip: #334155;
+    --ink: #f1f5f9;            --ink-muted: #cbd5e1;
+    --line: #334155;           --line-strong: #94a3b8;
+    --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #fb923c;
+    --accent-surface: #431407; --accent-line: #c2410c;
+    --idle: #334155;           --on-idle: #e2e8f0;
+    --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
+    --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
+    --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
+    --gold: #facc15;
+  }
+}
+:root[data-theme="dark"], .theme-dark {
+  --page: #020617;           --raised: #0f172a;        --sunken: #1e293b;      --chip: #334155;
+  --ink: #f1f5f9;            --ink-muted: #cbd5e1;
+  --line: #334155;           --line-strong: #94a3b8;
+  --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #fb923c;
+  --accent-surface: #431407; --accent-line: #c2410c;
+  --idle: #334155;           --on-idle: #e2e8f0;
+  --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
+  --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
+  --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
+  --gold: #facc15;
+}
+
+html { color-scheme: light dark; background: var(--page); color: var(--ink); }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
+/* The switch's selected look comes from the attribute the head script set, so it never flashes. */
+html:not([data-theme]) [data-theme-choice="system"],
+html[data-theme="light"] [data-theme-choice="light"],
+html[data-theme="dark"] [data-theme-choice="dark"] {
+  background: var(--ink); color: var(--page); border-color: var(--ink);
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-chip: var(--chip);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-surface: var(--accent-surface);
+  --color-accent-line: var(--accent-line);
+  --color-idle: var(--idle);
+  --color-on-idle: var(--on-idle);
+  --color-ok-surface: var(--ok-surface);
+  --color-ok-ink: var(--ok-ink);
+  --color-ok-line: var(--ok-line);
+  --color-warn-surface: var(--warn-surface);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-line: var(--warn-line);
+  --color-danger-surface: var(--danger-surface);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-line: var(--danger-line);
+  --color-gold: var(--gold);
+}

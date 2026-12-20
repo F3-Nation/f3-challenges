@@ -176,11 +176,11 @@ export function NewDayCheck({
     <Day value={{ viewDay: today, locked, turned, newDay }}>
       <div role="status">
         {locked && (
-          <div className="mb-4 mt-2 rounded-xl border-2 border-slate-700 bg-slate-100 p-3">
+          <div className="mb-4 mt-2 rounded-xl border-2 border-line-strong bg-sunken p-3">
             <p className="font-semibold">Updating to today</p>
             {stuck && (
               <>
-                <p className="mt-1 text-sm text-slate-800">
+                <p className="mt-1 text-sm text-ink">
                   {stuck === "offline"
                     ? "No signal. This page will update when you are back online."
                     : stuck === "failed"
@@ -190,7 +190,7 @@ export function NewDayCheck({
                 <button
                   type="button"
                   onClick={refresh}
-                  className="mt-2 min-h-11 rounded-xl border-2 border-slate-700 bg-white px-4 font-semibold text-slate-900"
+                  className="mt-2 min-h-11 rounded-xl border-2 border-line-strong bg-raised px-4 font-semibold text-ink"
                 >
                   Try again
                 </button>

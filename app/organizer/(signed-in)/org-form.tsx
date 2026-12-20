@@ -124,7 +124,7 @@ export function OrgForm<R extends Outcome>({
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 max-w-full rounded-xl bg-orange-700 px-5 font-semibold text-white wrap-anywhere disabled:opacity-60"
+        className="min-h-11 max-w-full rounded-xl bg-accent px-5 font-semibold text-on-accent wrap-anywhere disabled:opacity-60"
       >
         {pending ? "Saving" : label}
       </button>
@@ -134,12 +134,12 @@ export function OrgForm<R extends Outcome>({
             done ? (
               done(shown as Extract<R, { ok: true }>)
             ) : (
-              <p role="status" className="font-semibold text-green-900">
+              <p role="status" className="font-semibold text-ok-ink">
                 Saved.
               </p>
             )
           ) : (
-            <p role="alert" className="font-semibold text-red-800">
+            <p role="alert" className="font-semibold text-danger-ink">
               {shown.reason}
             </p>
           )}
@@ -149,5 +149,5 @@ export function OrgForm<R extends Outcome>({
   );
 }
 
-export const field = "min-h-11 w-full rounded-xl border-2 border-slate-500 bg-white px-3 text-base";
-export const labelClass = "block text-sm font-semibold text-slate-800";
+export const field = "min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
+export const labelClass = "block text-sm font-semibold text-ink";

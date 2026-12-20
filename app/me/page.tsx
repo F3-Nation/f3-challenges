@@ -7,6 +7,7 @@ import { shortDay } from "@/app/lib/log-lines";
 import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
+import { ThemeSwitch } from "@/app/theme-switch";
 import { TierProgress } from "@/app/tier-progress";
 import { getDb } from "@/db/client";
 
@@ -35,29 +36,29 @@ export default async function Me() {
         <p className="mt-2">No challenge is open right now.</p>
       ) : (
         <NewDayCheck today={history.today} timezone={history.timezone}>
-          <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-slate-100 p-4">
+          <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-sunken p-4">
             <TierProgress total={history.total} tiers={history.tiers} />
           </section>
           {progress && <OnTheWay progress={progress} />}
-          <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Your history</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Your history</h2>
           {byDay.size === 0 && <p className="mt-2">Nothing logged yet.</p>}
           {[...byDay].map(([day, rows]) => (
             <section key={day} className="mt-4">
               <h3 className="font-bold">{shortDay(day)}</h3>
               <ul className="mt-1 space-y-2">
                 {rows.map((r) => (
-                  <li key={r.id} className="rounded-xl border border-slate-300 bg-white p-3">
+                  <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
                     <div className="flex items-start gap-3">
                       <div className="min-w-0 flex-1">
-                        <p className={`font-semibold ${r.voidedBy ? "text-slate-600 line-through" : ""}`}>
+                        <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
                           {r.name}
                           {r.aoName ? `, ${r.aoName}` : ""}
                           <span className="ml-2 font-normal">
                             {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
                           </span>
                         </p>
-                        {r.note && <p className="text-sm text-slate-700">Note: {r.note}</p>}
-                        {r.voidedBy && <p className="text-sm font-semibold text-slate-700">Undone by {r.voidedBy}</p>}
+                        {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
+                        {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
                       </div>
                       {r.canUndo && <UndoButton entryId={r.id} />}
                     </div>
@@ -68,6 +69,9 @@ export default async function Me() {
           ))}
         </NewDayCheck>
       )}
+      <div className="mt-8">
+        <ThemeSwitch />
+      </div>
     </main>
   );
 }
@@ -77,8 +81,8 @@ function OnTheWay({ progress: { sixPack, gauntlet } }: { progress: AwardProgress
   const lines = [sixPack, gauntlet].filter((l): l is string => l !== null);
   if (!lines.length) return null;
   return (
-    <section aria-label="Awards on the way" className="mb-6 rounded-2xl border border-slate-300 bg-white p-4">
-      <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Awards on the way</h2>
+    <section aria-label="Awards on the way" className="mb-6 rounded-2xl border border-line bg-raised p-4">
+      <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Awards on the way</h2>
       <ul className="mt-2 space-y-1">
         {lines.map((line) => {
           const [label, ...rest] = line.split(": ");

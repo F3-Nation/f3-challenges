@@ -14,7 +14,7 @@ export function SignOut() {
           router.refresh();
         });
       }}
-      className="ml-auto min-h-11 rounded-lg px-3 font-semibold text-slate-900 underline"
+      className="min-h-11 rounded-lg px-3 font-semibold text-ink underline"
     >
       Sign out
     </button>

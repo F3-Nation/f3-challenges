@@ -41,7 +41,7 @@ export default async function Specials() {
     return (
       <main>
         <h1 className="text-2xl font-black">Specials</h1>
-        <p className="mt-1 text-slate-700">No season is loaded.</p>
+        <p className="mt-1 text-ink-muted">No season is loaded.</p>
       </main>
     );
   const rows = await loadSpecials(db, s.id, localToday(s.timezone));
@@ -49,7 +49,7 @@ export default async function Specials() {
   return (
     <main>
       <h1 className="text-2xl font-black">Specials</h1>
-      <p className="mt-1 text-slate-700">
+      <p className="mt-1 text-ink-muted">
         Every line of {s.name}, core lines too. A new challenge starts hidden. Name it, price it and publish it here, with no deploy.
       </p>
 
@@ -60,7 +60,7 @@ export default async function Specials() {
             <h2 id={`group-${g.status}`} className="text-lg font-bold">
               {g.title} ({group.length})
             </h2>
-            <ul className="mt-2 divide-y divide-slate-300 rounded-xl border border-slate-300 bg-white">
+            <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
               {group.map((r) => (
                 <li key={r.id}>
                   {/* The name a screen reader hears, in parts: "Post at an AO, core, 1 point ...". */}
@@ -73,10 +73,10 @@ export default async function Specials() {
                   >
                     <span className="font-semibold">
                       {r.name}
-                      {r.section === "core" ? <span className="ml-2 text-sm font-normal text-slate-700">core</span> : null}
+                      {r.section === "core" ? <span className="ml-2 text-sm font-normal text-ink-muted">core</span> : null}
                     </span>
-                    <span className="text-sm text-slate-700">{summary(r)}</span>
-                    {openDays(r) && <span className="text-sm text-slate-700">Open {openDays(r)}</span>}
+                    <span className="text-sm text-ink-muted">{summary(r)}</span>
+                    {openDays(r) && <span className="text-sm text-ink-muted">Open {openDays(r)}</span>}
                   </Link>
                 </li>
               ))}

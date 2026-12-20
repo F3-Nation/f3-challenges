@@ -94,9 +94,9 @@ function Preview(p: {
   // Only a picture: hidden from screen readers and out of the tab order.
   const picture = { "aria-hidden": true, tabIndex: -1 } as const;
   return (
-    <section aria-label="PAX will see" className="rounded-2xl bg-slate-100 p-3">
-      <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">PAX will see</h2>
-      <div data-testid="preview-line" className="mt-2 rounded-xl border border-slate-300 bg-white p-3">
+    <section aria-label="PAX will see" className="rounded-2xl bg-sunken p-3">
+      <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">PAX will see</h2>
+      <div data-testid="preview-line" className="mt-2 rounded-xl border border-line bg-raised p-3">
         <LineHead line={line} detail={detail}>
           {line.kind === "award" || counter || detail !== undefined ? null : opensForm({ aoKind: p.aoKind ?? null, noteRequired: p.noteRequired }) ? (
             <OpenFormButton {...picture} />
@@ -121,7 +121,7 @@ function Preview(p: {
           </div>
         )}
       </div>
-      <p className="mt-2 text-sm text-slate-700">
+      <p className="mt-2 text-sm text-ink-muted">
         {p.from || p.to
           ? `Open ${p.from ? `from ${longDay(p.from)}` : "from the first day"}${p.to ? ` to ${longDay(p.to)}` : ""}.`
           : "Open all season."}
@@ -170,7 +170,7 @@ function CapFields({
             name="capPeriod"
             value={capPeriod}
             onChange={(e) => setCapPeriod(e.target.value as CapPeriod)}
-            className="h-11 w-full appearance-none rounded-xl border-2 border-slate-500 bg-white pl-3 pr-9 text-base"
+            className="h-11 w-full appearance-none rounded-xl border-2 border-line-strong bg-raised pl-3 pr-9 text-base"
           >
             {PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -182,7 +182,7 @@ function CapFields({
             size={18}
             weight="bold"
             aria-hidden
-            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-700"
+            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
           />
         </div>
       </div>
@@ -353,7 +353,7 @@ function WordFields({
         rows={3}
         value={hint}
         onChange={(e) => setHint(e.target.value)}
-        className="w-full rounded-xl border-2 border-slate-500 bg-white p-3 text-base"
+        className="w-full rounded-xl border-2 border-line-strong bg-raised p-3 text-base"
       />
       <label className="flex min-h-11 items-center gap-2 font-semibold">
         <input
@@ -417,7 +417,7 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
           setTarget("");
         }}
         done={(r) => (
-          <p role="status" className="font-semibold text-green-900">
+          <p role="status" className="font-semibold text-ok-ink">
             Saved, and hidden for now.{" "}
             <Link href={`/organizer/specials/${r.id}`} className="inline-flex min-h-11 items-center underline">
               Open it to publish
@@ -561,7 +561,7 @@ export function SpecialEditor({
               <input type="hidden" name="activityId" value={special.id} />
             </OrgForm>
           ) : (
-            <p className="mb-3 text-slate-700">Set points below first. A challenge with no points cannot be published.</p>
+            <p className="mb-3 text-ink-muted">Set points below first. A challenge with no points cannot be published.</p>
           ))}
         {special.status !== "retired" && (
           <OrgForm
@@ -599,7 +599,7 @@ export function SpecialEditor({
           Points
         </h2>
         {special.rules.length > 0 ? (
-          <ul className="mb-2 text-sm text-slate-700">
+          <ul className="mb-2 text-sm text-ink-muted">
             {special.rules.map((r) => (
               <li key={r.version}>
                 {r.points} point{r.points === 1 ? "" : "s"}, {lowerFirst(countText({ ...r, kind: special.kind, unit: special.unit }))}, from{" "}
@@ -608,7 +608,7 @@ export function SpecialEditor({
             ))}
           </ul>
         ) : (
-          <p className="mb-2 text-slate-700">No points set yet.</p>
+          <p className="mb-2 text-ink-muted">No points set yet.</p>
         )}
         {typeUnsaved ? (
           <p className="font-semibold">{TYPE_UNSAVED}</p>
@@ -623,7 +623,7 @@ export function SpecialEditor({
             <input type="hidden" name="activityId" value={special.id} />
             {special.kind !== "award" && <input type="hidden" name="kind" value={special.kind} />}
             <PointsField id="rule" value={points} set={setPoints} counter={counter} />
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-ink-muted">
               PAX can log any earlier day of the season. A day logged late earns the price in force on that day.
             </p>
             {counter ? (
@@ -645,7 +645,7 @@ export function SpecialEditor({
               onChange={(e) => setFrom(e.target.value)}
               className={field}
             />
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-ink-muted">
               {logged
                 ? `PAX have logged this one, so the earliest start is tomorrow, ${longDay(tomorrow)}.`
                 : `No one has logged this one, so it can start on any day of the season, even a day that has passed.`}
@@ -659,7 +659,7 @@ export function SpecialEditor({
         <h2 id="details-form" className="text-lg font-bold">
           Words and dates
         </h2>
-        <p className="mb-2 text-sm text-slate-700">Changing these never changes anyone&apos;s points.</p>
+        <p className="mb-2 text-sm text-ink-muted">Changing these never changes anyone&apos;s points.</p>
         <OrgForm action={updateDetailsAction} label="Save words and dates" className="space-y-3">
           <input type="hidden" name="activityId" value={special.id} />
           <WordFields
