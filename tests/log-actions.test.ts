@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { lastLoggableDay } from "@/app/lib/dates";
 import { credit, LOGGING_CLOSED } from "@/app/lib/ledger";
-import { dayChoices, dayGroups, isUsedUp, capText, lineOn, longDay, postLineOf } from "@/app/lib/log-lines";
+import { dayChoices, dayGroups, isUsedUp, capText, lineNewest, lineOn, longDay, postLineOf } from "@/app/lib/log-lines";
 import { currentSeason, latestStartedSeason, seasonForPax } from "@/app/lib/season";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
 import { loadHistory, loadLogView } from "@/app/lib/log-view";
@@ -185,6 +185,7 @@ describe("log view and history", () => {
     expect(view).toEqual({
       state: "closed",
       message: "Opens December 1",
+      upcoming: true,
       today: "2026-11-20",
       timezone: "America/Chicago",
     });
@@ -251,6 +252,7 @@ describe("the log view after the season", () => {
     expect(await loadLogView(db, me, new Date("2001-01-15T18:00:00Z"))).toMatchObject({
       state: "closed",
       message: "Opens February 1",
+      upcoming: true,
     });
     // Every season has ended by 2150, so there is no successor: the newest one that
     // started says it has ended and names its last day. (The other test files'
@@ -262,6 +264,7 @@ describe("the log view after the season", () => {
     expect(view).toMatchObject({
       state: "closed",
       message: `This challenge has ended. The last day to log was ${longDay(lastLoggableDay(newest))}.`,
+      upcoming: false,
     });
   });
 
@@ -299,6 +302,8 @@ describe("every line and its rules", () => {
     await db.insert(activityRule).values([
       { id: `${id}-v1`, activityId: id, version: 1, points: 2, capPeriod: "season", effectiveFrom: "2027-01-01", createdBy: "test" },
       { id: `${id}-v2`, activityId: id, version: 2, points: 5, capPeriod: "season", effectiveFrom: "2027-01-03", createdBy: "test" },
+      // Starts after today (1.20): no day a PAX can pick uses it, so it is not sent.
+      { id: `${id}-v3`, activityId: id, version: 3, points: 9, capPeriod: "season", effectiveFrom: "2027-02-01", createdBy: "test" },
     ]);
     await db.update(activity).set({ status: "published" }).where(eq(activity.id, id));
 
@@ -310,13 +315,17 @@ describe("every line and its rules", () => {
     expect(lineOn(line!, "2027-01-02")?.points).toBe(2);
     expect(lineOn(line!, "2027-01-04")?.points).toBe(5);
     expect(lineOn(line!, "2027-01-06")).toBeNull();
+    // A day it is not open draws the price in force today, not the one from 2.1.
+    expect(lineNewest(line!)?.points).toBe(5);
     expect(postLineOf(view.lines)?.id).toBe(ACT);
     expect(view.lines.find((l) => l.id === ACT)?.isPost).toBe(true);
   });
 });
 
 describe("a fork season: another post slug, zone, dates and tier names", () => {
-  const MIDWEEK = new Date("2039-02-10T03:00:00Z"); // 8 pm on 2039-02-09 in Denver, already 02-10 in UTC
+  // 11:30 pm on 2039-02-09 in Denver, already 02-10 in Chicago and UTC, so a
+  // view that used the Central fallback or UTC would name the wrong day.
+  const MIDWEEK = new Date("2039-02-10T06:30:00Z");
   const forkTap = (paxId: string, day: string, now: Date) =>
     credit(db, { paxId, activityId: FORK.postId, aoId: FORK.aoId, day, source: "pax", actor: `pax:${paxId}`, requestId: randomUUID() }, now);
 
@@ -339,7 +348,8 @@ describe("a fork season: another post slug, zone, dates and tier names", () => {
 
   it("lets a PAX log until its own last loggable day and refuses the day after", async () => {
     const me = await forkPax(db, `fork-${randomUUID().slice(0, 8)}`);
-    const lastDay = new Date("2039-05-10T18:00:00Z");
+    // 11:30 pm on 5.10 in Denver, already 5.11 in Chicago: still the last day to log.
+    const lastDay = new Date("2039-05-11T05:30:00Z");
     expect(await forkTap(me, FORK.startsOn, lastDay)).toMatchObject({ ok: true });
     const closed = new Date("2039-05-11T18:00:00Z");
     expect(await forkTap(me, "2039-05-03", closed)).toEqual({ ok: false, reason: LOGGING_CLOSED });

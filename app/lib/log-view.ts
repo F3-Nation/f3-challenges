@@ -31,7 +31,12 @@ export type LogView = {
   today: string;
   timezone: string;
 } & (
-  | { state: "closed"; message: string }
+  | {
+      state: "closed";
+      message: string;
+      /** True before the season opens, so the page can say to come back then. */
+      upcoming: boolean;
+    }
   | {
       state: "open";
       seasonName: string;
@@ -55,20 +60,22 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     return {
       state: "closed",
       message: "No challenge is open right now.",
+      upcoming: false,
       today: localToday(CENTRAL, now),
       timezone: CENTRAL,
     };
   const today = localToday(s.timezone, now);
   const window = editableWindow(s, today);
   if (window.from > window.to) {
+    const upcoming = today < s.startsOn;
     return {
       state: "closed",
       today,
       timezone: s.timezone,
-      message:
-        today < s.startsOn
-          ? `Opens ${longDay(s.startsOn)}`
-          : `This challenge has ended. The last day to log was ${longDay(lastLoggableDay(s))}.`,
+      upcoming,
+      message: upcoming
+        ? `Opens ${longDay(s.startsOn)}`
+        : `This challenge has ended. The last day to log was ${longDay(lastLoggableDay(s))}.`,
     };
   }
 
@@ -126,10 +133,13 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   const soFar = new Map(amounts.map((r) => [r.activityId, Number(r.sum)]));
   const removed = new Set(taken.map((r) => r.activityId));
 
-  // Every version of each line's rule. The form reads the one in force on the
-  // picked day with `lineOn`; one date must not decide the whole season.
+  // Every version of each line's rule up to the newest day a PAX may pick. The
+  // form reads the one in force on the picked day with `lineOn`; one date must
+  // not decide the whole season. A price that starts later is not sent, so no
+  // row shows it before it is in force.
   const rulesOf = new Map<string, LineRule[]>();
   for (const { r } of rules) {
+    if (r.effectiveFrom > window.to) continue;
     const list = rulesOf.get(r.activityId) ?? [];
     list.push({
       activityId: r.activityId,
@@ -151,7 +161,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     const from = a.startsOn ?? s.startsOn;
     const to = a.endsOn ?? s.endsOn;
     // Lines whose dates ended are still returned, so "Earlier specials" can list them.
-    if (!own.some((r) => r.effectiveFrom <= window.to) || from > window.to) continue;
+    if (own.length === 0 || from > window.to) continue;
     lines.push({
       id: a.id,
       slug: a.slug,

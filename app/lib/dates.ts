@@ -42,7 +42,7 @@ export function weekStart(day: string): string {
   return addDays(day, -((weekday + 6) % 7));
 }
 
-type SeasonDays = { startsOn: string; endsOn: string; graceDays: number };
+export type SeasonDays = { startsOn: string; endsOn: string; graceDays: number };
 
 /** The last day a PAX may log this season: endsOn plus the grace days. */
 export function lastLoggableDay(s: Pick<SeasonDays, "endsOn" | "graceDays">): string {

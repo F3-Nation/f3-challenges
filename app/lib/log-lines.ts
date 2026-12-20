@@ -1,6 +1,6 @@
 // Pure helpers for the log screen. No database here, so the browser can import it.
 import { periodKey, type CapPeriod } from "./claim-key";
-import { addDays, editableWindow, weekStart } from "./dates";
+import { addDays, editableWindow, weekStart, type SeasonDays } from "./dates";
 
 /** One version of a line's rule: what it pays and how often, from `effectiveFrom`. */
 export type LineRule = {
@@ -73,7 +73,11 @@ export function lineOn(line: LogLine, day: string): DayLine | null {
   return rule ? withRule(line, rule) : null;
 }
 
-/** A line as its newest rule has it, to draw a row on a day it is not open. Null with no rule at all. */
+/**
+ * A line as its newest rule has it, to draw a row on a day it is not open. The
+ * loader sends no rule that starts after the newest day a PAX may pick, so this
+ * is the price in force then. Null with no rule at all.
+ */
 export function lineNewest(line: LogLine): DayLine | null {
   const rule = rulesOn(line.rules, "9999-12-31").get(line.id);
   return rule ? withRule(line, rule) : null;
@@ -265,10 +269,7 @@ export function rulesOn<R extends { activityId: string; effectiveFrom: string; v
  * The day whose rules the scorecard shows: the last day a PAX may log, or the
  * season's first day before it opens, when no rule is in force yet.
  */
-export function scorecardDay(
-  s: { startsOn: string; endsOn: string; graceDays: number },
-  today: string,
-): string {
+export function scorecardDay(s: SeasonDays, today: string): string {
   return today < s.startsOn ? s.startsOn : editableWindow(s, today).to;
 }
 
