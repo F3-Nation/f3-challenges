@@ -153,6 +153,55 @@ describe("logActivity and undoEntry", () => {
   });
 });
 
+describe("a log that crosses a tier", () => {
+  /** The season's own first tier, so no name is written in this test. */
+  async function firstTier() {
+    const [row] = await db.select({ tiers: season.tiers }).from(season).where(eq(season.id, SEASON));
+    return [...row.tiers].sort((a, b) => a.points - b.points)[0];
+  }
+  /** Gives the PAX a total, as an organizer correction does. */
+  async function startAt(paxId: string, points: number) {
+    await db.insert(ledgerEntry).values({
+      id: `adj-${randomUUID().slice(0, 8)}`, seasonId: SEASON, paxId, kind: "adjust", source: "organizer",
+      activityDate: "2027-01-05", points, note: "Fake starting total", actor: "org:test", requestId: randomUUID(),
+    });
+  }
+
+  it("names the tier on the log that crosses it, once", async () => {
+    const tier = await firstTier();
+    const me = await signedIn("Fake Crosser");
+    await startAt(me, tier.points - 2);
+    const below = await tap({ day: "2027-01-10" });
+    expect(below).toMatchObject({ ok: true, total: tier.points - 1 });
+    expect(below.ok && below.crossed).toBeUndefined();
+    const over = await tap({ day: "2027-01-11" });
+    expect(over).toMatchObject({ ok: true, total: tier.points, crossed: tier.name });
+    // Already past it: the next log crosses nothing.
+    const after = await tap({ day: "2027-01-12" });
+    expect(after).toMatchObject({ ok: true, total: tier.points + 1 });
+    expect(after.ok && after.crossed).toBeUndefined();
+  });
+
+  it("says nothing on a repeat of the log that crossed, or on an undo", async () => {
+    const tier = await firstTier();
+    const me = await signedIn("Fake Repeat");
+    await startAt(me, tier.points - 1);
+    const requestId = randomUUID();
+    const first = await tap({ requestId });
+    expect(first).toMatchObject({ ok: true, repeated: false, crossed: tier.name });
+    const again = await tap({ requestId });
+    expect(again).toMatchObject({ ok: true, repeated: true, total: tier.points });
+    expect(again.ok && again.crossed).toBeUndefined();
+    if (!first.ok) throw new Error(first.reason);
+    const undone = await undo(first.entryId);
+    expect(undone).toEqual({ ok: true, total: tier.points - 1 });
+    expect("crossed" in undone).toBe(false);
+    // Logging it again crosses again: the total went back below the line.
+    expect(await tap({})).toMatchObject({ ok: true, crossed: tier.name });
+    await signInPhone(db, me);
+  });
+});
+
 describe("log view and history", () => {
   it("lists recent AOs newest first, without repeats or Outposts, and carries each AO's days", async () => {
     const me = await signedIn("Fake Recent");

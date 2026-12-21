@@ -6,13 +6,15 @@ import { NewDayCheck } from "@/app/log/new-day-check";
 import { UndoButton } from "@/app/log/undo-button";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
-import { GOAL_COOKIE } from "@/app/lib/path";
+import { GOAL_COOKIE, progressSentence } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
+import { seasonPhase } from "@/app/lib/dates";
 import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { TierProgress } from "@/app/tier-progress";
 import { getDb } from "@/db/client";
+import { CopyProgress } from "./copy-progress";
 import { PathCard } from "./path-card";
 
 export const metadata: Metadata = {
@@ -43,6 +45,14 @@ export default async function Me() {
         <NewDayCheck today={history.today} timezone={history.timezone}>
           <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-sunken p-4">
             <TierProgress total={history.total} tiers={history.tiers} />
+            <CopyProgress
+              sentence={progressSentence({
+                seasonName: history.seasonName,
+                total: history.total,
+                tiers: history.tiers,
+                final: seasonPhase(history, history.today) === "ended",
+              })}
+            />
           </section>
           {path && <PathCard path={path} />}
           {progress && <OnTheWay progress={progress} />}
