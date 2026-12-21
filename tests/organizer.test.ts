@@ -104,6 +104,7 @@ const counts = async () => ({
 let me: { id: string; email: string };
 
 beforeAll(async () => {
+  vi.stubEnv("SIGN_IN_FLOOR_MS", "0"); // Only the timing tests wait out the floor
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   await db.insert(season).values({
@@ -166,6 +167,57 @@ describe("organizer sign-in", () => {
   it("a signed-out caller is sent to the sign-in page", async () => {
     organizerJar.clear();
     await expect(requireOrganizer()).rejects.toMatchObject({ digest: expect.stringContaining("/organizer/sign-in") as string });
+  });
+});
+
+describe("sign-in timing", () => {
+  beforeAll(() => {
+    vi.stubEnv("SIGN_IN_FLOOR_MS", "400");
+    vi.stubEnv("SENDGRID_TIMEOUT_MS", "200");
+    return () => {
+      vi.stubEnv("SIGN_IN_FLOOR_MS", "0");
+      vi.stubEnv("SENDGRID_TIMEOUT_MS", undefined);
+    };
+  });
+
+  const timed = async (email: string, path = "/email-otp/send-verification-otp") => {
+    const started = performance.now();
+    const res = await send(path, { email, type: "sign-in" });
+    const ms = performance.now() - started;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    return ms;
+  };
+
+  it.each<[string, (to: string, code: string, signal?: AbortSignal) => Promise<void>]>([
+    ["delivery below the floor", () => new Promise((done) => setTimeout(done, 100))],
+    [
+      "delivery slower than the floor",
+      (_to, _code, signal) =>
+        new Promise((_done, fail) => signal?.addEventListener("abort", () => fail(signal.reason as Error))),
+    ],
+    ["failing delivery", () => Promise.reject(new Error("SendGrid answered 500"))],
+  ])("answers a listed address like an unknown one: %s", async (_what, deliver) => {
+    const unknown = await timed(`nobody-${tag}@example.com`);
+    vi.mocked(sendCode).mockClear();
+    vi.mocked(sendCode).mockImplementationOnce(deliver);
+    const listed = await timed(me.email);
+    expect(sendCode).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendCode).mock.calls[0][2]).toBeInstanceOf(AbortSignal);
+    expect(listed).toBeGreaterThanOrEqual(390);
+    expect(unknown).toBeGreaterThanOrEqual(390);
+    expect(Math.abs(listed - unknown)).toBeLessThan(150);
+  });
+
+  it.each(["/email-otp/request-password-reset", "/forget-password/email-otp"])("holds %s to the floor too", async (path) => {
+    const unknown = await timed(`nobody-${tag}@example.com`, path);
+    vi.mocked(sendCode).mockClear();
+    vi.mocked(sendCode).mockImplementationOnce(() => new Promise((done) => setTimeout(done, 100)));
+    const listed = await timed(me.email, path);
+    expect(sendCode).toHaveBeenCalledTimes(1);
+    expect(listed).toBeGreaterThanOrEqual(390);
+    expect(unknown).toBeGreaterThanOrEqual(390);
+    expect(Math.abs(listed - unknown)).toBeLessThan(150);
   });
 });
 
