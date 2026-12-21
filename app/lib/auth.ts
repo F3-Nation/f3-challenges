@@ -22,8 +22,18 @@ function build() {
         storeOTP: "hashed",
         expiresIn: 60 * 10,
         allowedAttempts: 3,
-        // Awaited: on Lambda, work left after the response is frozen.
-        sendVerificationOTP: ({ email, otp }) => sendCode(email, otp),
+        // Awaited, because Lambda freezes work left after the response. The
+        // send is cut off below the route's floor, and a failure or timeout is
+        // logged and answered like a success, so neither shows which
+        // addresses are listed. Known limit: a cut-off send may not arrive;
+        // the organizer asks for a new code.
+        sendVerificationOTP: async ({ email, otp }) => {
+          try {
+            await sendCode(email, otp, AbortSignal.timeout(Number(process.env.SENDGRID_TIMEOUT_MS ?? 1500)));
+          } catch (e) {
+            console.error(`Sign-in email failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        },
       }),
     ],
   });
