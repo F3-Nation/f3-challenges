@@ -30,62 +30,72 @@ export default async function Me() {
   const [history, path] = await Promise.all([loadHistory(db, who.id), loadPathView(db, who.id, goalCookie)]);
   // This week and this month mean nothing once the season's last day has passed.
   const progress =
-    history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
+    history && history.today <= history.endsOn
+      ? await awardProgress(db, who.id, history.seasonId, history.today)
+      : null;
 
   const byDay = new Map<string, HistoryRow[]>();
   for (const row of history?.rows ?? []) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12">
+    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
       <Nav current="/me" />
       <h1 className="text-2xl font-black">{who.name}</h1>
       {!history ? (
         <p className="mt-2">No challenge is open right now.</p>
       ) : (
         <NewDayCheck today={history.today} timezone={history.timezone}>
-          <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-sunken p-4">
-            <TierProgress total={history.total} tiers={history.tiers} />
-            <CopyProgress
-              sentence={progressSentence({
-                seasonName: history.seasonName,
-                total: history.total,
-                tiers: history.tiers,
-                final: seasonPhase(history, history.today) === "ended",
-              })}
-            />
-          </section>
-          {path && <PathCard path={path} />}
-          {progress && <OnTheWay progress={progress} />}
-          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Your history</h2>
-          {byDay.size === 0 && <p className="mt-2">Nothing logged yet.</p>}
-          {[...byDay].map(([day, rows]) => (
-            <section key={day} className="mt-4">
-              <h3 className="font-bold">{shortDay(day)}</h3>
-              <ul className="mt-1 space-y-2">
-                {rows.map((r) => (
-                  <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
-                          {r.name}
-                          {r.aoName ? `, ${r.aoName}` : ""}
-                          <span className="ml-2 font-normal">
-                            {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
-                          </span>
-                        </p>
-                        {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
-                        {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
-                      </div>
-                      {r.canUndo && <UndoButton entryId={r.id} />}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
+            <div className="lg:sticky lg:top-4">
+              <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-sunken p-4">
+                <TierProgress total={history.total} tiers={history.tiers} />
+                <CopyProgress
+                  sentence={progressSentence({
+                    seasonName: history.seasonName,
+                    total: history.total,
+                    tiers: history.tiers,
+                    final: seasonPhase(history, history.today) === "ended",
+                  })}
+                />
+              </section>
+              {path && <PathCard path={path} />}
+              {progress && <OnTheWay progress={progress} />}
+            </div>
+            <div className="lg:mt-3">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Your history</h2>
+              {byDay.size === 0 && <p className="mt-2">Nothing logged yet.</p>}
+              {[...byDay].map(([day, rows]) => (
+                <section key={day} className="mt-4 xl:grid xl:grid-cols-[8rem_minmax(0,1fr)] xl:gap-4">
+                  <h3 className="font-bold xl:pt-3">{shortDay(day)}</h3>
+                  <ul className="mt-1 space-y-2 xl:mt-0">
+                    {rows.map((r) => (
+                      <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
+                              {r.name}
+                              {r.aoName ? `, ${r.aoName}` : ""}
+                              <span className="ml-2 font-normal">
+                                {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
+                              </span>
+                            </p>
+                            {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
+                            {r.voidedBy && (
+                              <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>
+                            )}
+                          </div>
+                          {r.canUndo && <UndoButton entryId={r.id} />}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </div>
         </NewDayCheck>
       )}
-      <div className="mt-8">
+      <div className="mt-8 lg:max-w-sm">
         <ThemeSwitch />
       </div>
     </main>

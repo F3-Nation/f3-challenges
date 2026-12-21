@@ -26,7 +26,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
       : undefined;
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12">
+    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
       <Nav current="/log" />
       <p className="text-sm text-ink-muted">Signed in as {who.name}</p>
       <NewDayCheck today={view.today} timezone={view.timezone}>
@@ -38,10 +38,12 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
         ) : (
           <>
             <h1 className="sr-only">Log for {view.seasonName}</h1>
-            <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-sunken p-4">
-              <TierProgress total={view.total} tiers={view.tiers} />
-            </section>
             <LogForm
+              total={
+                <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-sunken p-4">
+                  <TierProgress total={view.total} tiers={view.tiers} />
+                </section>
+              }
               lines={view.lines}
               aos={view.aos}
               recentAoIds={view.recentAoIds}
