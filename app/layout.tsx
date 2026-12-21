@@ -2,9 +2,13 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { BAR, THEME_SCRIPT } from "./theme-script";
 
+const SITE = process.env.BETTER_AUTH_URL || "https://ironclad.f3muletown.com";
+const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. Log your posts and see the leaderboard.";
+
 export const metadata: Metadata = {
-  title: "F3 Iron Clad Challenge",
-  description: "Track your F3 challenge submissions and see the leaderboard",
+  metadataBase: new URL(SITE),
+  title: "F3 Iron Clad Challenge 2027",
+  description: DESCRIPTION,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -33,19 +37,25 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: "F3 Iron Clad Challenge",
-    description: "Track your F3 challenge submissions and see the leaderboard",
+    type: "website",
+    url: "/",
+    siteName: "F3 Muletown Iron Clad",
+    locale: "en_US",
+    title: "F3 Iron Clad Challenge 2027",
+    description: DESCRIPTION,
     images: [
       {
         url: "/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Iron Clad 2026 Challenge",
+        alt: "Iron Clad, F3 Muletown",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
+    title: "F3 Iron Clad Challenge 2027",
+    description: DESCRIPTION,
     images: ["/og-image.jpg"],
   },
 };
