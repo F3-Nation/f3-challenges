@@ -262,7 +262,7 @@ describe("syncAttendance", () => {
       expect(logged()).toContain("F3 Nation answered 502 for /v1/attendance/event-instance/820005");
       await unchanged(
         () => sync(fixtureState(), (url) => (url.pathname.endsWith("/820001") ? new Response(null, { status: 401 }) : undefined)),
-        /^F3 Nation did not accept the key\. Nothing was changed\. Check that F3_NATION_API_KEY in Vercel's settings is right and has not expired\.$/,
+        /^F3 Nation did not accept the key\. Nothing was changed\. Check that F3_NATION_API_KEY in the server's settings \(SSM\) is right and has not expired\.$/,
       );
     });
 
@@ -709,7 +709,7 @@ describe("organizer actions", () => {
       for (const name of ["keyTestAction", "findF3NamesAction"] as const) {
         expect(await actions[name](null, form(rid()))).toEqual({
           ok: false,
-          reason: "No F3 Nation key is set yet. It goes in Vercel's settings as F3_NATION_API_KEY.",
+          reason: "No F3 Nation key is set yet. It goes in the server's settings (SSM) as F3_NATION_API_KEY.",
         });
       }
       process.env.F3_NATION_API_KEY = KEY;

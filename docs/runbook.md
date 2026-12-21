@@ -11,11 +11,11 @@ What the scripts are for:
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
 | `/api/health` | `.github/workflows/health.yml` (manual runs until it has a schedule), and anyone checking the site |
-| `/api/cron/attendance` | Vercel's daily cron, with `CRON_SECRET` (see "The attendance sync" below) |
+| `/api/cron/attendance` | The EventBridge schedule `ironclad-prod-attendance`, with `CRON_SECRET` (see "The attendance sync" below) |
 
 ## Restore after data loss
 
-The database owner does this. Nothing live changes until a person types the confirmation in step 5. The connection string stays the same, so the Vercel account owner is not needed.
+The database owner does this. Nothing live changes until a person types the confirmation in step 5. The connection string stays the same, so nothing in SSM changes.
 
 1. Post the form link in Slack and ask PAX to use it. The swap refuses to run if anyone logs in between.
 2. Download the newest good backup from `ironclad-backups`: open the run in the Actions tab and download its artifact, `season-<run id>`. If the newest one was taken after the damage, take the one before. It downloads as a zip. Unzip it so `season.dump` and that night's `result.txt` sit directly in `~/ironclad-recovery`:
@@ -98,7 +98,7 @@ To run it again, drop `ironclad_check` first. The script refuses a check databas
 )
 ```
 
-The other way: point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` at `ironclad_check` after step 4 passes, and redeploy. It never touches the old data, but it needs the Vercel account owner, because only they can change Vercel settings. The backup job's `BACKUP_DATABASE_URL` must change too, and `reader-grants.sql` must be run there. Use it if the swap keeps failing and they are around.
+The other way: point `/ironclad/prod/DATABASE_URL` and `/ironclad/prod/DATABASE_URL_UNPOOLED` at `ironclad_check` after step 4 passes (see "Secrets"), then run `bash scripts/lambda/restart.sh prod`. It never touches the old data, but it needs a person who can write SSM. The backup job's `BACKUP_DATABASE_URL` must change too, and `reader-grants.sql` must be run there. Use it if the swap keeps failing and they are around.
 
 ### Recovery cases
 
@@ -161,8 +161,8 @@ If logging moves to the Google Form (the app is down, or the fallback is used), 
 
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
-- Vercel's cron calls `/api/cron/attendance` once a day at 02:00 UTC (`vercel.json`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
-- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key goes in Vercel's production settings as `F3_NATION_API_KEY`, never in this repo, Slack or a chat. It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
+- The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/envs/prod/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
+- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key is in SSM as `/ironclad/prod/F3_NATION_API_KEY`, never in this repo, Slack or a chat, and the app loads it only once `F3_NATION_API_KEY` is in the prod `ssm_names` list (`infra/envs/prod/main.tf`). It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next daily run removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
 - The organizer banner turns red when the mode is shadow or on and no run has worked for 26 hours, counted from the last good run or from when the mode was switched, whichever is later. So it also turns red when no run has ever worked, for example while `CRON_SECRET` is missing. It is grey when the mode is off.
@@ -206,5 +206,111 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 2. 4.7, after the board is final: run the backup by hand. Save its `season.dump` and `result.txt` to the second private place, and to a third place that is not GitHub. The artifact from that run expires on 7.6.27, 90 days later, so GitHub is not a lasting copy.
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
 4. Then turn off the nightly backup and the `health.yml` schedule.
-5. 4.30: the F3 Nation key expires. Remove it and `CRON_SECRET` from Vercel, and set the mode to `off`.
+5. 4.30: the F3 Nation key expires. Keep this order, because `ssm_names` is also the list the app requires at a cold start:
+   1. Set the attendance mode to off. In `infra/envs/prod/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
+   2. In the same reviewed change, remove `CRON_SECRET` and `F3_NATION_API_KEY` from `ssm_names`.
+   3. Merge, run `bash infra/envs/prod/deploy.sh`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
+   4. Only then delete `/ironclad/prod/F3_NATION_API_KEY` and `/ironclad/prod/CRON_SECRET`.
 6. Revoke every personal link.
+
+## Deploy
+
+Conner owns prod deploys and Patrick is the backup. One person operates a deploy from start to the final health line, and tells the other before and after.
+
+```bash
+aws sso login --profile f3muletown
+export NEXT_PUBLIC_FALLBACK_FORM_URL="<form link>"   # export it empty only before launch
+bash infra/envs/prod/deploy.sh                       # full: new code and infrastructure
+bash infra/envs/prod/deploy.sh infra                 # infra: terraform apply only, no new code
+```
+
+It deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. In order, it:
+
+1. Checks you are signed in to account 141147250900.
+2. Full mode: installs packages, refuses while prod has pending migrations (see "Migrations"), and builds.
+3. Runs `terraform apply`, which shows the plan and waits for a typed yes. Read it before typing.
+4. Full mode: uploads static files, then the code, publishes a Lambda version described by the commit, and invalidates CloudFront.
+5. Prints the URL, the `/api/health` answer and the deployed commit.
+
+What reached prod is deploy.sh's last line and the version list, where each version's description is its commit:
+
+```bash
+aws lambda list-versions-by-function --function-name ironclad-prod --query 'Versions[].[Version,Description]' --output text
+```
+
+A branch goes only to staging: `bash scripts/lambda/build-commit.sh && bash scripts/lambda/ship.sh staging`. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+
+## Migrations
+
+A person runs prod migrations by hand before a deploy, from a clean worktree of the merged `origin/main`. deploy.sh refuses while any are pending.
+
+```bash
+export AWS_PROFILE=f3muletown AWS_REGION=us-east-1
+git fetch origin main
+w="$(mktemp -d)/src" && git worktree add --detach "$w" origin/main && cd "$w" && npm ci --silent
+url="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL_UNPOOLED --with-decryption --query Parameter.Value --output text)"
+DATABASE_URL_UNPOOLED="$url" npm run db:pending    # lists what will apply
+DATABASE_URL_UNPOOLED="$url" npm run db:migrate
+DATABASE_URL_UNPOOLED="$url" npm run db:pending    # "No pending migrations on <host>."
+unset url
+cd - && git worktree remove --force "$w"
+```
+
+## Secrets
+
+Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes them, and no value goes into chat, a PR, Slack, a log or this repo.
+
+| Name | Loaded by the web Lambda |
+|---|---|
+| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
+| `DATABASE_URL_UNPOOLED`, `F3_NATION_API_KEY`, `GOOGLE_SA_JSON` | No |
+
+`OPS_SECRET` is also a secret of the `ironclad-backups` repo, with the same value. To change a parameter without the value reaching shell history, then make the app read it:
+
+```bash
+read -rs v    # paste the value; nothing echoes
+aws ssm put-parameter --name /ironclad/prod/<NAME> --type SecureString --overwrite --value "$v" --query Version --output text
+unset v
+bash scripts/lambda/restart.sh prod
+```
+
+## Alerts
+
+Alarms and the budget notify the SNS topic `ironclad-prod-alerts`. Each person subscribes their own address by hand, so no address is in this repo:
+
+```bash
+topic="$(aws sns list-topics --query "Topics[?ends_with(TopicArn, ':ironclad-prod-alerts')].TopicArn | [0]" --output text)"
+read -r addr     # your own email address
+aws sns subscribe --topic-arn "$topic" --protocol email --notification-endpoint "$addr" --query SubscriptionArn --output text
+unset addr       # click the confirmation link in the email, then:
+aws sns publish --topic-arn "$topic" --subject "Iron Clad alert test" --message "Test of the prod alert topic." --query MessageId --output text
+```
+
+- The one alarm, `ironclad-prod-lambda-trouble`, watches app throttles and errors, cron caller throttles and errors, and Scheduler target errors and dropped invocations.
+- The budget watches the whole account's monthly cost against 20 USD: 80% spent, or 100% forecast.
+
+## Rollback
+
+There are two kinds. Do not mix them up.
+
+**App rollback**, for a bad deploy, at any time. Both hostnames stay up. Find the last good version in the version list (see "Deploy"), then:
+
+```bash
+curl -s -o /tmp/ironclad-good.zip "$(aws lambda get-function --function-name ironclad-prod --qualifier <version> --query Code.Location --output text)"
+aws lambda update-function-code --function-name ironclad-prod --zip-file fileb:///tmp/ironclad-good.zip
+aws lambda wait function-updated --function-name ironclad-prod
+aws lambda publish-version --function-name ironclad-prod --description "rollback to <version>"
+```
+
+Old static chunks are still in S3. Then revert the bad change on `main` by PR before the next deploy.
+
+**Host rollback**, only if the first cutover fails, before the challenges swap, and only until 1.15:
+
+1. `TF_VAR_serve_prod_host=false bash infra/envs/prod/deploy.sh infra`
+2. Put the saved `old-config.json` `DistributionConfig` back on distribution `EALWOQXGOVOXU` with `aws cloudfront update-distribution` and its current ETag.
+
+Backup heartbeats answer 404 again, so backups fail until the next cutover. Do not run a plain deploy.sh while rolled back: the committed default cuts over again. After the challenges swap, use the app rollback. A host rollback would also drop the challenges alias, so if one is ever needed, apply `unswap.json` first.
+
+## challenges.f3muletown.com
+
+It redirects to `ironclad.f3muletown.com`. Its A and AAAA records are swapped in by hand from the old CNAME in one change batch, with the inverse batch (`unswap.json`) saved beside it. Terraform does not manage them.

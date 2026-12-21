@@ -76,7 +76,7 @@ function refusal(status: number, path: string): F3Error {
   if (status === 401 || status === 403)
     return new F3Error("F3 Nation did not accept the key.", {
       detail,
-      next: "Check that F3_NATION_API_KEY in Vercel's settings is right and has not expired.",
+      next: "Check that F3_NATION_API_KEY in the server's settings (SSM) is right and has not expired.",
     });
   return new F3Error("F3 Nation refused the request.", { detail });
 }

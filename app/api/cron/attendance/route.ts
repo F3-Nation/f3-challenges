@@ -6,9 +6,10 @@ import { f3FromEnv } from "@/app/lib/f3-nation";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 
-// Vercel's cron calls this once a day (vercel.json: 02:00 UTC, about 8 pm
-// Central, 9 pm in daylight time), with CRON_SECRET as the bearer token. It reads F3 Nation and, in shadow mode, writes attendance rows
-// and the heartbeat only: never the ledger. Then, in every mode, it works out
+// An EventBridge schedule calls this once a day at 02:00 UTC through a small
+// caller Lambda (infra/envs/prod), with CRON_SECRET as the bearer token. It
+// reads F3 Nation and, in shadow mode, writes attendance rows and the heartbeat
+// only: never the ledger. Then, in every mode, it works out
 // the 6 Pack and Gauntlet awards for everyone. The answer holds counts, never a PAX.
 export const dynamic = "force-dynamic";
 
