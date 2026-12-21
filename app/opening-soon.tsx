@@ -3,9 +3,16 @@ export function OpeningSoon() {
     <main className="theme-dark min-h-dvh bg-page text-ink flex items-center justify-center px-6 py-16">
       <div className="w-full max-w-md text-center">
         <p className="text-sm font-semibold text-ink-muted">F3 Muletown</p>
-        <h1 className="mt-3 text-5xl font-black uppercase tracking-tight sm:text-6xl">
-          Iron Clad
-          <span className="block text-accent-ink">2027</span>
+        <h1 className="mt-3">
+          {/* The art carries the name and year; alt text keeps the heading for screen readers. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/iron-clad-2027.jpg"
+            alt="Iron Clad 2027"
+            width={1024}
+            height={1536}
+            className="mx-auto w-full max-w-xs"
+          />
         </h1>
         <p className="mt-8 text-2xl font-bold">Opens January 1</p>
         <p className="mt-2 text-ink-muted">
