@@ -16,6 +16,7 @@
     "check": "npm run typecheck && npm run lint && npm test && bash scripts/check-no-pax-data.sh && bash scripts/check-no-raw-colors.sh && npm run build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:pending": "tsx scripts/pending-migrations.ts",
     "seed:scorecard": "tsx scripts/seed-scorecard.ts",
     "seed:fake": "tsx scripts/seed-fake.ts",
     "import:aos": "tsx scripts/import-aos.ts",
