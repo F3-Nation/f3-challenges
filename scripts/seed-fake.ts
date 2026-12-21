@@ -82,7 +82,8 @@ async function main() {
 
   // A personal link for one fake PAX, to try the sign-in. Each run replaces the last.
   const token = await reissueLink(db, "fake-pax-1", "seed:fake");
-  console.log(`Personal link for Fake Alpha: http://localhost:3000/p/${token}`);
+  const site = process.env.BETTER_AUTH_URL || "http://localhost:3000";
+  console.log(`Personal link for Fake Alpha: ${site}/p/${token}`);
 
   const window = editableWindow({ ...plan }, today);
   if (window.from > window.to) {

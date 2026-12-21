@@ -10,7 +10,7 @@ What the scripts are for:
 | `ops/backup/backup.yml` | A template for that private repo. It must never sit under this repo's `.github/workflows` |
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
-| `/api/health` | `.github/workflows/health.yml` (manual runs until Phase 7 adds a schedule), and anyone checking the site |
+| `/api/health` | `.github/workflows/health.yml` (manual runs until it has a schedule), and anyone checking the site |
 | `/api/cron/attendance` | Vercel's daily cron, with `CRON_SECRET` (see "The attendance sync" below) |
 
 ## Restore after data loss
@@ -102,7 +102,7 @@ The other way: point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` at `ironclad_che
 
 ### Recovery cases
 
-`tests/backup.test.ts` runs every case below on every CI run, against local databases it makes, with Postgres 16 tools and a database owner who is not a superuser. It is never skipped. The same scripts were first run on 12.15.26 with the saved output in the plan's `reference/recovery-test/`. They have not yet run on Neon: the rehearsal on the preview project is the first time.
+`tests/backup.test.ts` runs every case below on every CI run, against local databases it makes, with Postgres 16 tools and a database owner who is not a superuser. It is never skipped.
 
 | Case | Result |
 |---|---|
@@ -144,7 +144,7 @@ To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, wi
 - Every organizer page shows "Last tested backup: 5 hours ago, 214 entries". It goes red after 26 hours. Red means look at the backup job before anything else.
 - `/api/health` returns `{ ok, database, backupAgeHours }` and nothing about PAX. `ok` is false when the database does not answer or the last backup is more than 26 hours old.
 - GitHub emails a failed scheduled run to whoever last edited the schedule, so the named owner of backups makes that commit.
-- GitHub turns off schedules in public repos after 60 quiet days. Check `health.yml` on 2.15 and 3.15 once Phase 7 has added its schedule.
+- GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
 - If a backup fails, run the workflow by hand from the Actions tab and read the log. "Backup restores and matches" is the line that proves it.
 
 ## Importing form rows
@@ -199,10 +199,6 @@ Expect the pilot row (if loaded) with grace 0 and last day 2026-12-30, and `2027
 `backfill_days` is a legacy column. Nothing reads it.
 
 Price note: a catch-up log earns the price in force on the day it is for, not the day it is logged. A late post can also complete an earlier 6 Pack or Gauntlet, and undoing an old post can take an award back.
-
-## Holiday cover, 12.30 to 1.2
-
-The user watches the organizer banner and Slack. They can merge a fix or a revert. They cannot change Vercel settings. The Vercel account owner's times away go here once known.
 
 ## Season close
 
