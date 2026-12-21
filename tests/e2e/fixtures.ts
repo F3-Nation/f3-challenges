@@ -61,7 +61,7 @@ export const test = base.extend<object, { database: string; fakeF3: boolean; ser
           // refuses Better Auth's built-in secret. Both are for tests only.
           BETTER_AUTH_URL: url,
           BETTER_AUTH_SECRET: "e2e-only-better-auth-secret-not-used-anywhere-else",
-          // apiBase obeys F3_NATION_API_URL only for localhost off Vercel.
+          // apiBase obeys F3_NATION_API_URL only for localhost off Lambda.
           ...(f3 ? { F3_NATION_API_KEY: "e2e-fake-f3-key-not-a-real-one", F3_NATION_API_URL: f3.url } : {}),
         },
         stdio: ["ignore", "pipe", "inherit"],

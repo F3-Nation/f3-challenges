@@ -404,9 +404,9 @@ export const keyTestRange = (today: string) => ({ from: addDays(today, 1 - KEY_T
 // ---------------------------------------------------------------------------
 // The line on every organizer page.
 
-/** A daily job is late after this many hours. Vercel runs it once a day, give or take an hour. */
+/** A daily job is late after this many hours. An EventBridge schedule runs it once a day. */
 const STALE_HOURS = 26;
-/** When the daily run happens. vercel.json says 02:00 UTC. */
+/** When the daily run happens. The EventBridge schedule in infra/envs/prod/main.tf says 02:00 UTC. */
 export const RUNS_AT = "about 8 pm Central, 9 pm in daylight time";
 
 type Mode = "off" | "shadow" | "on";

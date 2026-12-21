@@ -22,7 +22,6 @@
     "import:aos": "tsx scripts/import-aos.ts",
     "organizer:add": "tsx scripts/add-organizer.ts",
     "import:form": "tsx scripts/import-form.ts",
-    "vercel-build": "if [ -n \"$DATABASE_URL\" ]; then drizzle-kit migrate; else echo 'DATABASE_URL is not set, skipping migrations'; fi && next build",
     "package:lambda": "bash scripts/lambda/package.sh"
   },
   "dependencies": {

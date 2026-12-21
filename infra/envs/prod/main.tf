@@ -366,7 +366,7 @@ resource "aws_iam_role_policy" "scheduler" {
   })
 }
 
-# 02:00 UTC, as vercel.json had it and as app/lib/attendance.ts RUNS_AT says.
+# 02:00 UTC, as app/lib/attendance.ts RUNS_AT says.
 resource "aws_scheduler_schedule" "attendance" {
   name                         = "${local.name}-attendance"
   schedule_expression          = "cron(0 2 * * ? *)"

@@ -30,7 +30,7 @@ const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
-const NO_KEY: Failed = { ok: false, reason: "No F3 Nation key is set yet. It goes in Vercel's settings as F3_NATION_API_KEY." };
+const NO_KEY: Failed = { ok: false, reason: "No F3 Nation key is set yet. It goes in the server's settings (SSM) as F3_NATION_API_KEY." };
 
 /** Postgres error 23505 is a unique index refusing a repeat. */
 function isRepeat(e: unknown) {
