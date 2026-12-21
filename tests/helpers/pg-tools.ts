@@ -111,12 +111,16 @@ export class Tools {
     const made = spawnSync("mkfifo", [fifo]);
     if (made.status !== 0) throw new Error("mkfifo failed, so no terminal can be set up");
     const fd = openSync(fifo, constants.O_RDWR);
-    // Its own process group, so the end of the run can stop all of it.
+    // Its own process group (bash, the terminal wrapper and the feeder), so
+    // the end of the run can stop the wrapper. The command itself runs in the
+    // terminal's own session and gets a hangup when the terminal closes.
     const child = spawn("bash", ["-c", `${wrapped.map(quote).join(" ")} < <(cat ${quote(fifo)} 2>/dev/null)`], {
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
-    const type = (text: string) => writeSync(fd, text);
+    const type = (text: string) => {
+      if (!closed) writeSync(fd, text);
+    };
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -146,15 +150,19 @@ function collect(
   type?: (text: string) => void,
   endInput?: () => void,
 ): Promise<Outcome> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve, rejectOnce) => {
     let out = "";
     let typed = false;
     let done = false;
+    const reject = (e: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      endInput?.();
+      rejectOnce(e instanceof Error ? e : new Error(String(e)));
+    };
     const deadline = typing
       ? setTimeout(() => {
-          if (done) return;
-          done = true;
-          endInput?.();
           reject(new Error(`No exit-code line within ${TERMINAL_DEADLINE_MS / 1000} s. Output so far:\n${clean(out)}`));
         }, TERMINAL_DEADLINE_MS)
       : undefined;
