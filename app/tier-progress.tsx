@@ -1,4 +1,4 @@
-import { nextTier, tierOf } from "@/app/lib/board";
+import { nextTier, tierOf } from "@/app/lib/path";
 import type { Tier } from "@/db/schema";
 
 /** Total points and the way to the next tier, in words and a bar. */

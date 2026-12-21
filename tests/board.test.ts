@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { getBoard, nextTier, tierOf } from "@/app/lib/board";
+import { getBoard } from "@/app/lib/board";
 import { credit, voidEntry } from "@/app/lib/ledger";
+import { nextTier, tierOf } from "@/app/lib/path";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, pax, season } from "@/db/schema";
 import { eq } from "drizzle-orm";

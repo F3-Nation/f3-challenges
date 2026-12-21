@@ -83,7 +83,8 @@ export function lineNewest(line: LogLine): DayLine | null {
   return rule ? withRule(line, rule) : null;
 }
 
-export type LiveCredit = { activityId: string; aoId: string | null; day: string };
+/** A live credit of this PAX. `isPost` says its line counts as a post, so a day with one is a day posted. */
+export type LiveCredit = { activityId: string; aoId: string | null; day: string; isPost: boolean };
 export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost"; meetsOn: number[] | null };
 export type DayChoice = { day: string; label: string };
 export type DayGroup = { label: string; days: DayChoice[] };

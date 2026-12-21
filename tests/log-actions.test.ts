@@ -202,7 +202,7 @@ describe("log view and history", () => {
     expect(view.days[0].day).toBe("2027-01-20");
     expect(view.days.at(-1)?.day).toBe("2026-12-01");
     expect(view.days[0].label).toMatch(/^Today, Wed/);
-    expect(view.live).toEqual([{ activityId: ACT, aoId: AO1, day: TODAY }]);
+    expect(view.live).toEqual([{ activityId: ACT, aoId: AO1, day: TODAY, isPost: true }]);
 
     const history = await loadHistory(db, me, NOW);
     expect(history?.rows.map((r) => [r.day, r.voidedBy, r.canUndo])).toEqual([
@@ -227,17 +227,17 @@ describe("log view and history", () => {
 describe("log-lines", () => {
   const line = { id: "x", capCount: 1, capPeriod: "day" as const, perAo: true, seasonCap: null };
   it("marks a per-AO line used up only for the AO and day that were logged", () => {
-    const live = [{ activityId: "x", aoId: "a", day: "2027-01-05" }];
+    const live = [{ activityId: "x", aoId: "a", day: "2027-01-05", isPost: false }];
     expect(isUsedUp(line, live, "2027-01-05", "a")).toBe(true);
     expect(isUsedUp(line, live, "2027-01-05", "b")).toBe(false);
     expect(isUsedUp(line, live, "2027-01-06", "a")).toBe(false);
   });
   it("honors a weekly cap and a season cap", () => {
     const week = { ...line, perAo: false, capPeriod: "week" as const, seasonCap: 2 };
-    const live = [{ activityId: "x", aoId: null, day: "2027-01-04" }];
+    const live = [{ activityId: "x", aoId: null, day: "2027-01-04", isPost: false }];
     expect(isUsedUp(week, live, "2027-01-09", null)).toBe(true);
     expect(isUsedUp(week, live, "2027-01-11", null)).toBe(false);
-    const two = [...live, { activityId: "x", aoId: null, day: "2027-01-12" }];
+    const two = [...live, { activityId: "x", aoId: null, day: "2027-01-12", isPost: false }];
     expect(isUsedUp(week, two, "2027-01-20", null)).toBe(true);
   });
   it("words caps and days", () => {
