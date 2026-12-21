@@ -180,9 +180,9 @@ describe("sign-in timing", () => {
     };
   });
 
-  const timed = async (email: string) => {
+  const timed = async (email: string, path = "/email-otp/send-verification-otp") => {
     const started = performance.now();
-    const res = await send("/email-otp/send-verification-otp", { email, type: "sign-in" });
+    const res = await send(path, { email, type: "sign-in" });
     const ms = performance.now() - started;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
@@ -204,6 +204,17 @@ describe("sign-in timing", () => {
     const listed = await timed(me.email);
     expect(sendCode).toHaveBeenCalledTimes(1);
     expect(vi.mocked(sendCode).mock.calls[0][2]).toBeInstanceOf(AbortSignal);
+    expect(listed).toBeGreaterThanOrEqual(390);
+    expect(unknown).toBeGreaterThanOrEqual(390);
+    expect(Math.abs(listed - unknown)).toBeLessThan(150);
+  });
+
+  it.each(["/email-otp/request-password-reset", "/forget-password/email-otp"])("holds %s to the floor too", async (path) => {
+    const unknown = await timed(`nobody-${tag}@example.com`, path);
+    vi.mocked(sendCode).mockClear();
+    vi.mocked(sendCode).mockImplementationOnce(() => new Promise((done) => setTimeout(done, 100)));
+    const listed = await timed(me.email, path);
+    expect(sendCode).toHaveBeenCalledTimes(1);
     expect(listed).toBeGreaterThanOrEqual(390);
     expect(unknown).toBeGreaterThanOrEqual(390);
     expect(Math.abs(listed - unknown)).toBeLessThan(150);
