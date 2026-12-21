@@ -1,3 +1,18 @@
+# AGENTS.md
+
+Principles for anyone, person or agent, changing this repo. Each one names what enforces it. If a rule has no check, add the check or drop the rule.
+
+## Principles
+
+1. **No PAX data, no secrets.** The repo is public. Invented names only. Enforced by `scripts/check-no-pax-data.sh` in `npm run check` and CI, plus a read of every PR.
+2. **The ledger only grows.** Points are rows; undo and corrections add rows. Enforced by database triggers on `ledger_entry` and `activity_rule`, and `tests/`.
+3. **Migrations only add.** Generate from `db/schema.ts` with `npm run db:generate`. Enforced by `drizzle-kit check` in CI.
+4. **A person writes to shared databases.** Seeds and imports aimed past localhost ask for the host to be typed back at a terminal. Enforced by `db/non-prod-guard.ts`. Do not script around it.
+5. **Colors come from tokens.** See `DESIGN.md`. Enforced by `scripts/check-no-raw-colors.sh`.
+6. **Green before merge.** `npm run check` and `npm run test:e2e` are what CI runs. Run them locally first.
+7. **Change policy lives in `CHANGE.md`.** Phone approvals verify against its pins on `main`.
+8. **Docs state principles, not history.** Keep `README.md` (setup), `DESIGN.md` (look), `docs/runbook.md` (procedures) short and current. Dated notes and incident stories go in PRs, not files.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
