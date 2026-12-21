@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { credit } from "@/app/lib/ledger";
 import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
 import {
@@ -333,8 +333,12 @@ describe("setGoalAction", () => {
 
   it("sets the season's goal cookie for one of its tiers", async () => {
     jar.clear();
+    // Inside the fork season, so the current season is one with tiers whatever other files loaded.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2039-03-10T18:00:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
     const s = await currentSeason(db);
     if (!s) throw new Error("expected a current season");
+    expect(s.tiers.length).toBeGreaterThan(0);
     const tier = s.tiers.at(-1)!.name;
     expect(await setGoalAction(form(tier))).toEqual({ ok: true });
     const cookie = jar.get("ic_goal");

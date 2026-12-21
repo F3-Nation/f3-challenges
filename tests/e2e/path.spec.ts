@@ -16,6 +16,17 @@ const chips = (page: Page) => path(page).locator('a[href^="/log?day="]');
 const goalButtons = (page: Page) => path(page).locator("form").getByRole("button");
 const paceLine = (page: Page) => path(page).locator("[data-pace]");
 
+/** Presses a goal button. Like signIn, copies the Secure cookie over, which WebKit on Linux drops on plain http. */
+async function pickGoal(page: Page, name: string) {
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/me"),
+    goalButtons(page).filter({ hasText: new RegExp(`^${name}$`) }).click(),
+  ]);
+  const goal = /(?:^|\n)ic_goal=([^;]+)/.exec((await response.headerValue("set-cookie")) ?? "")?.[1];
+  if (!goal) throw new Error("the goal button set no cookie");
+  await page.context().addCookies([{ name: "ic_goal", value: goal, domain: "localhost", path: "/" }]);
+}
+
 test("a no-post day chip opens /log with that day picked", async ({ page }) => {
   await expect(path(page).getByRole("heading", { name: "No post logged yet" })).toBeVisible();
   await expect(path(page)).toContainText("Rest days show here too. Tap a day you worked out to log it.");
@@ -54,12 +65,12 @@ test("the goal buttons switch the pace line, and the goal survives a reload", as
 
   // Another tier, then back: each press moves the pressed button and the sentence.
   for (const name of [last, first]) {
-    await buttons.filter({ hasText: new RegExp(`^${name}$`) }).click();
+    await pickGoal(page, name);
     await expect(buttons.filter({ hasText: new RegExp(`^${name}$`) })).toHaveAttribute("aria-pressed", "true");
     await expect(paceLine(page)).toContainText(name);
     await expect(paceLine(page)).not.toContainText(/behind/i);
   }
-  await buttons.filter({ hasText: new RegExp(`^${last}$`) }).click();
+  await pickGoal(page, last);
   await expect(paceLine(page)).toContainText(last);
   await expect(paceLine(page)).toContainText(/points a week|more by|reached/);
 
