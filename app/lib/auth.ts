@@ -2,17 +2,12 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { headers } from "next/headers";
-import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
 import { sendCode } from "./email";
 
-const baseURL =
-  process.env.BETTER_AUTH_URL ??
-  (process.env.VERCEL_BRANCH_URL
-    ? `https://${process.env.VERCEL_BRANCH_URL}`
-    : "http://localhost:3000");
+const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
 function build() {
   return betterAuth({
@@ -27,12 +22,8 @@ function build() {
         storeOTP: "hashed",
         expiresIn: 60 * 10,
         allowedAttempts: 3,
-        // Sent after the response, so a listed address answers as fast as an
-        // unknown one, which gets no email.
-        sendVerificationOTP: ({ email, otp }) => {
-          after(() => sendCode(email, otp));
-          return Promise.resolve();
-        },
+        // Awaited: on Lambda, work left after the response is frozen.
+        sendVerificationOTP: ({ email, otp }) => sendCode(email, otp),
       }),
     ],
   });

@@ -50,3 +50,4 @@ pr.md
 *.csv
 *.tsv
 *.dump
+/out/

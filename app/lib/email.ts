@@ -1,7 +1,7 @@
-// SendGrid over plain fetch. Previews and local runs print the code instead of
-// sending it, so they need no key.
+// SendGrid over plain fetch. Only SEND_EMAIL=1 sends; anything else (local runs,
+// staging) prints the code instead, so it needs no key.
 export async function sendCode(to: string, code: string): Promise<void> {
-  if (process.env.VERCEL_ENV !== "production") {
+  if (process.env.SEND_EMAIL !== "1") {
     console.log(`Organizer sign-in code: ${code}`);
     return;
   }
