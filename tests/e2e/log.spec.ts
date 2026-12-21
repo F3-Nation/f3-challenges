@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
-import { addExpiredSpecial, AHEAD, BEHIND, clearOfTurn, DAY, lastPoints, lastRow, ledgerRows, MAIN, retireSpecial, setZone } from "./db";
+import { addExpiredSpecial, AHEAD, BEHIND, clearOfTurn, DAY, lastPoints, lastRow, ledgerRows, MAIN, retireSpecial, setZone, tierJustAhead } from "./db";
 import { comeBackToFront, expect, signIn, test } from "./fixtures";
 
 // Each test's dates are read after this, so none of them crosses 12:00 UTC.
@@ -412,4 +412,32 @@ test("a special that has ended is under Earlier specials, and logs at the price 
   } finally {
     await retireSpecial(MAIN, special.id);
   }
+});
+
+test.describe("a log that crosses a tier", () => {
+  // The season's own tiers are put back after, so no other test sees this one.
+  let restore = async () => {};
+  test.afterEach(async () => {
+    await restore();
+    restore = async () => {};
+  });
+
+  test("says so in the notice, on the log that crosses and again after an undo", async ({ page }) => {
+    const ahead = await tierJustAhead(MAIN);
+    restore = ahead.restore;
+    await page.goto("/log");
+    // A day back and another AO than today's post, so the tap is free to log.
+    await page.getByLabel("Day").selectOption(addDays(localToday(BEHIND), -11));
+    await page.getByLabel(/^AO/).selectOption({ label: "Fake AO South" });
+    await mainButton(page).click();
+    const notice = loggedNotice(page);
+    await expect(notice).toContainText(`You reached ${ahead.tier}.`);
+    // A decorative icon in the same status region.
+    await expect(notice.locator("svg[aria-hidden='true']").first()).toBeVisible();
+    await undoLogged(page);
+    // Back below the line: logging again crosses it again.
+    await mainButton(page).click();
+    await expect(loggedNotice(page)).toContainText(`You reached ${ahead.tier}.`);
+    await undoLogged(page);
+  });
 });

@@ -106,3 +106,19 @@ test("the chips, goal buttons and links are 44 px tall, and nothing overflows at
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("when the browser refuses to copy, the first press shows the sentence selected", async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("refused")) },
+      configurable: true,
+    });
+  });
+  await page.getByRole("button", { name: "Copy my progress" }).click();
+  const refused = page.getByRole("alert").filter({ hasText: "did not let the page copy" });
+  await expect(refused).toBeVisible();
+  const sentence = refused.locator("xpath=following-sibling::p[1]");
+  const words = (await sentence.textContent())!.trim();
+  expect(words.length).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim())).toBe(words);
+});

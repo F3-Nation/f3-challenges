@@ -7,10 +7,11 @@ import { credit, totals, voidEntry } from "@/app/lib/ledger";
 import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
+import { crossedTier } from "@/app/lib/path";
 import { addProgress, amountField } from "@/app/lib/progress";
-import { type AwardChanges, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
+import { type AwardChanges, awardNet, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
-import { activity } from "@/db/schema";
+import { activity, season } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 // Not exported: a "use server" file may export only async functions.
@@ -59,6 +60,8 @@ export type LogResult =
        * replaces the Modified Gauntlet (-5). Net +6."
        */
       awards?: string;
+      /** The highest tier this log took the PAX up to, such as "Silver". Not set on a repeat. */
+      crossed?: string;
     }
   | { ok: false; reason: string };
 /** `awards`: what the undo took back with it, such as "6 Pack for the week of 1.4 taken back (-5). Net -6." */
@@ -79,6 +82,15 @@ async function isNewDay(day: string) {
 
 async function totalFor(paxId: string, seasonId: string) {
   return (await totals(getDb(), seasonId, [paxId])).at(0)?.points ?? 0;
+}
+
+/**
+ * The tier this log crossed, if any. `before` is the total without this log:
+ * the total now, less what the log paid and the awards it paid or took back.
+ */
+async function crossedBy(seasonId: string, total: number, paid: number, awardsMoved: number) {
+  const [row] = await getDb().select({ tiers: season.tiers }).from(season).where(eq(season.id, seasonId));
+  return (row && crossedTier(total - paid - awardsMoved, total, row.tiers)) ?? undefined;
 }
 
 /** The PAX comes from the cookie. A paxId in the form is ignored. */
@@ -108,15 +120,17 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
   revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
+  const total = await totalFor(pax.id, result.entry.seasonId);
   return {
     ok: true,
     entryId: result.entry.id,
     name: named?.name ?? "Entry",
     day: result.entry.activityDate,
     points: result.entry.points,
-    total: await totalFor(pax.id, result.entry.seasonId),
+    total,
     repeated: result.repeated,
     awards: changes ? awardsNotice(changes, result.repeated ? 0 : result.entry.points) : undefined,
+    crossed: result.repeated ? undefined : await crossedBy(result.entry.seasonId, total, result.entry.points, awardNet(changes)),
   };
 }
 
@@ -142,14 +156,17 @@ export async function logProgress(_: unknown, form: FormData): Promise<LogResult
   revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
+  const total = await totalFor(pax.id, result.entry.seasonId);
+  const points = result.awarded ? (result.award?.points ?? 0) : 0;
   return {
     ok: true,
     entryId: result.entry.id,
     name: `${named?.name ?? "Entry"}, ${amountWithUnit(result.entry.quantity, result.unit)}`,
     day: result.entry.activityDate,
-    points: result.awarded ? (result.award?.points ?? 0) : 0,
-    total: await totalFor(pax.id, result.entry.seasonId),
+    points,
+    total,
     repeated: result.repeated,
+    crossed: result.repeated ? undefined : await crossedBy(result.entry.seasonId, total, points, 0),
     progress: {
       text: counterNote({ soFar: result.soFar, target: result.target, unit: result.unit, awardRemoved: result.removed }),
       reached: result.soFar >= result.target,

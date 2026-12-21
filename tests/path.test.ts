@@ -3,8 +3,10 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { credit } from "@/app/lib/ledger";
 import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
 import {
+  crossedTier,
   goalTier,
   paceOf,
+  progressSentence,
   RECENT_DAYS,
   recentNoPostDays,
   unclaimedOf,
@@ -255,6 +257,66 @@ describe("unclaimedOf", () => {
   it("keeps the order of the lines", () => {
     const out = unclaimedOf([line("b", { seasonCap: 1 }), line("a", { seasonCap: 1 })], [], [], TODAY);
     expect(out.rows.map((r) => r.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("crossedTier", () => {
+  // Tier names and lines come from the fork season, never from code.
+  const [iron, steel] = FORK.tiers;
+  const tiers = [steel, iron]; // out of order on purpose
+
+  it("is null when no tier line is crossed", () => {
+    expect(crossedTier(0, iron.points - 1, [...tiers])).toBeNull();
+    expect(crossedTier(iron.points + 1, steel.points - 1, [...tiers])).toBeNull();
+    expect(crossedTier(0, 0, [])).toBeNull();
+    expect(crossedTier(0, 100, [])).toBeNull();
+  });
+  it("names the tier crossed", () => {
+    expect(crossedTier(iron.points - 1, iron.points + 1, [...tiers])).toBe(iron.name);
+    expect(crossedTier(iron.points, steel.points, [...tiers])).toBe(steel.name);
+  });
+  it("names the highest when one log crosses two", () => {
+    expect(crossedTier(0, steel.points + 5, [...tiers])).toBe(steel.name);
+  });
+  it("never names a tier on the way down, or when nothing moved", () => {
+    expect(crossedTier(steel.points + 1, iron.points - 1, [...tiers])).toBeNull();
+    expect(crossedTier(iron.points, iron.points - 1, [...tiers])).toBeNull();
+    expect(crossedTier(iron.points, iron.points, [...tiers])).toBeNull();
+  });
+  it("counts landing exactly on the line, and not starting on it", () => {
+    expect(crossedTier(iron.points - 1, iron.points, [...tiers])).toBe(iron.name);
+    expect(crossedTier(iron.points, iron.points + 1, [...tiers])).toBeNull();
+  });
+});
+
+describe("progressSentence", () => {
+  const [iron, steel] = FORK.tiers;
+  const input = { seasonName: "Fork test season", tiers: [...FORK.tiers], final: false };
+
+  it("says how far to the first tier before any is reached", () => {
+    expect(progressSentence({ ...input, total: 12 })).toBe(`Fork test season: 12 points so far. ${iron.points - 12} to ${iron.name}.`);
+    expect(progressSentence({ ...input, total: 1 })).toBe(`Fork test season: 1 point so far. ${iron.points - 1} to ${iron.name}.`);
+  });
+  it("names the tier reached and the next one", () => {
+    expect(progressSentence({ ...input, total: iron.points + 2 })).toBe(
+      `Fork test season: ${iron.points + 2} points so far, ${iron.name} reached. ${steel.points - iron.points - 2} to ${steel.name}.`,
+    );
+  });
+  it("has no way-to-go at the top", () => {
+    expect(progressSentence({ ...input, total: steel.points + 10 })).toBe(
+      `Fork test season: ${steel.points + 10} points so far, ${steel.name} reached.`,
+    );
+  });
+  it("drops 'so far' and the next tier when final", () => {
+    expect(progressSentence({ ...input, total: iron.points + 2, final: true })).toBe(
+      `Fork test season: ${iron.points + 2} points, ${iron.name} reached.`,
+    );
+    expect(progressSentence({ ...input, total: 3, final: true })).toBe("Fork test season: 3 points.");
+  });
+  it("copes with a season with no tiers, and holds no link or name", () => {
+    expect(progressSentence({ ...input, tiers: [], total: 7 })).toBe("Fork test season: 7 points so far.");
+    const text = progressSentence({ ...input, total: 50 });
+    expect(text).not.toMatch(/https?:|\/p\//);
   });
 });
 

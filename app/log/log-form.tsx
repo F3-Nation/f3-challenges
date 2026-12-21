@@ -10,7 +10,7 @@ import {
   type ComponentProps,
   type FormEvent,
 } from "react";
-import { CaretDown } from "@phosphor-icons/react";
+import { CaretDown, Medal } from "@phosphor-icons/react";
 import {
   aosFor,
   aosOn,
@@ -45,6 +45,7 @@ type Notice =
       total: number;
       progress?: { text: string };
       awards?: string;
+      crossed?: string;
     }
   | { kind: "undone"; total: number; awards?: string }
   | { kind: "newDay" }
@@ -260,6 +261,12 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
                 </p>
               )}
               {notice.awards && <p className="font-semibold">{notice.awards}</p>}
+              {notice.crossed && (
+                <p className="flex items-center gap-2 font-bold">
+                  <Medal weight="fill" aria-hidden className="size-6 shrink-0" />
+                  You reached {notice.crossed}.
+                </p>
+              )}
               <div className="mt-2">
                 <UndoButton
                   key={notice.entryId}

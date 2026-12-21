@@ -178,3 +178,23 @@ export async function lastPoints(name: string): Promise<number> {
 
 /** Runs one statement on a fake database, and returns its rows. */
 export const run = <T = Record<string, unknown>>(name: string, sql: string, params: unknown[] = []) => query<T>(name, sql, params);
+
+/**
+ * Puts one tier one point above the fake PAX's total, so the next post crosses
+ * it. Returns the season's own tiers to put back, and the invented tier's name.
+ */
+export async function tierJustAhead(name: string): Promise<{ restore: () => Promise<void>; tier: string }> {
+  const [{ points }] = await query<{ points: number }>(
+    name,
+    "select coalesce(sum(points), 0)::int as points from ledger_entry where pax_id = 'fake-pax-1'",
+  );
+  const before = await query<{ id: string; tiers: unknown }>(name, "select id, tiers from season");
+  const tier = "Fake Tier";
+  await query(name, "update season set tiers = $1::jsonb", [JSON.stringify([{ name: tier, points: points + 1 }])]);
+  return {
+    tier,
+    restore: async () => {
+      for (const s of before) await query(name, "update season set tiers = $1::jsonb where id = $2", [JSON.stringify(s.tiers), s.id]);
+    },
+  };
+}

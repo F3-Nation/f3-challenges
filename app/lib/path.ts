@@ -21,6 +21,29 @@ export function nextTier(
   return next ? { name: next.name, points: next.points, away: next.points - points } : null;
 }
 
+/**
+ * The highest tier crossed going from `before` to `after` points, or null.
+ * Only upward: a lower total never crosses anything, and a tier already held
+ * at `before` is not crossed again.
+ */
+export function crossedTier(before: number, after: number, tiers: Tier[]): string | null {
+  return byPoints(tiers).filter((t) => before < t.points && after >= t.points).at(-1)?.name ?? null;
+}
+
+/**
+ * "Iron Clad 2027: 82 points so far, Silver reached. 18 to Gold." Built from
+ * the season name, the total and the tiers, so it names no one and links to
+ * nothing. `final` drops "so far" and the way to the next tier.
+ */
+export function progressSentence(input: { seasonName: string; total: number; tiers: Tier[]; final: boolean }): string {
+  const { seasonName, total, tiers, final } = input;
+  const points = `${total} ${total === 1 ? "point" : "points"}`;
+  const reached = tierOf(total, tiers);
+  const next = final ? null : nextTier(total, tiers);
+  const head = `${seasonName}: ${points}${final ? "" : " so far"}`;
+  return `${head}${reached ? `, ${reached} reached` : ""}.${next ? ` ${next.away} to ${next.name}.` : ""}`;
+}
+
 /** How many days back My page looks for a day with no post. */
 export const RECENT_DAYS = 7;
 

@@ -123,6 +123,27 @@ beforeAll(async () => {
   });
 });
 
+describe("a counter that crosses a tier", () => {
+  const amount = (id: string, value: string, requestId = randomUUID()) =>
+    logProgress(null, form({ activityId: id, amount: value, day: TODAY, requestId, viewDay: TODAY }));
+
+  it("names the tier when reaching the target pays past it, and not for a part-way amount or a repeat", async () => {
+    const [{ tiers }] = await db.select({ tiers: season.tiers }).from(season).where(eq(season.id, SEASON));
+    const tier = [...tiers].sort((a, b) => a.points - b.points)[0];
+    await signedIn();
+    const id = await counter({ points: tier.points + 5, target: 100 });
+    const part = await amount(id, "40");
+    expect(part).toMatchObject({ ok: true, points: 0 });
+    expect(part.ok && part.crossed).toBeUndefined();
+    const requestId = randomUUID();
+    const done = await amount(id, "60", requestId);
+    expect(done).toMatchObject({ ok: true, points: tier.points + 5, crossed: tier.name });
+    const again = await amount(id, "60", requestId);
+    expect(again).toMatchObject({ ok: true, repeated: true });
+    expect(again.ok && again.crossed).toBeUndefined();
+  });
+});
+
 describe("a bad amount from a PAX", () => {
   it.each([
     ["0", "0"],

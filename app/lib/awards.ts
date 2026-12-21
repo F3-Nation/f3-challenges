@@ -555,6 +555,10 @@ export function awardName(a: { slug: string; activityDate: string }): string {
 const pointsOf = (rows: { points: number }[]) => rows.reduce((n, r) => n + r.points, 0);
 const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
 
+/** What the awards a log paid or took back moved the total by: paid minus taken back. */
+export const awardNet = (changes: Pick<AwardChanges, "paid" | "voided"> | null) =>
+  changes ? pointsOf(changes.paid) - pointsOf(changes.voided) : 0;
+
 /**
  * What a log or undo notice says about awards, or undefined when none moved.
  * `own` is what the tap itself moved, so the net change adds up to the total's.
@@ -568,7 +572,7 @@ export function awardsNotice(changes: Pick<AwardChanges, "paid" | "voided">, own
   for (const v of changes.voided)
     if (!v.replaced || !gauntletPaid) parts.push(`${awardName(v)} taken back (-${v.points}).`);
   if (!parts.length) return undefined;
-  if (changes.voided.length) parts.push(`Net ${signed(own + pointsOf(changes.paid) - pointsOf(changes.voided))}.`);
+  if (changes.voided.length) parts.push(`Net ${signed(own + awardNet(changes))}.`);
   return parts.join(" ");
 }
 
