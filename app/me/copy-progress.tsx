@@ -15,6 +15,10 @@ export function CopyProgress({ sentence }: { sentence: string }) {
   const text = useRef<HTMLParagraphElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // The sentence only renders once the copy has failed, so select it after that render.
+  useEffect(() => {
+    if (copied === "failed" && text.current) window.getSelection()?.selectAllChildren(text.current);
+  }, [copied]);
 
   async function copy() {
     clearTimeout(timer.current);
@@ -25,6 +29,7 @@ export function CopyProgress({ sentence }: { sentence: string }) {
       timer.current = setTimeout(() => setCopied("no"), COPIED_MS);
     } catch {
       setCopied("failed");
+      // Already shown from an earlier failure: select it again now.
       if (text.current) window.getSelection()?.selectAllChildren(text.current);
     }
   }

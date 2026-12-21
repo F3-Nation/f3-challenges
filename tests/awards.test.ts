@@ -867,3 +867,44 @@ describe("one PAX at a time", () => {
     expect(dupes.rows).toHaveLength(0);
   });
 });
+
+describe("an award carries a log over a tier", () => {
+  const startAt = (paxId: string, points: number) =>
+    db.insert(ledgerEntry).values({
+      id: `adj-${randomUUID().slice(0, 8)}`, seasonId: SEASON, paxId, kind: "adjust", source: "organizer",
+      activityDate: "2038-01-02", points, note: "Fake starting total", actor: ORG, requestId: randomUUID(),
+    });
+  const tap = (day: string, aoId: string) =>
+    logActivity(null, form({ activityId: POST, aoId, day, requestId: randomUUID(), viewDay: "2038-04-02" }));
+
+  it("a 6 Pack carries the PAX over Bronze (45 -> 51)", async () => {
+    const me = await signedIn();
+    await startAt(me, 40);
+    await posts(me, WEEK_1.slice(0, 5));
+    const r = await tap(WEEK_1[5], A1);
+    expect(r).toMatchObject({ ok: true, total: 51, points: 1, awards: "Award: 6 Pack for the week of 1.4, +5.", crossed: "Bronze" });
+  });
+
+  it("a Gauntlet that replaces the Modified carries the PAX over Silver (70 -> 76)", async () => {
+    const me = await signedIn();
+    await startAt(me, 60);
+    await post(me, "2038-01-05", A1);
+    await post(me, "2038-01-12", A2);
+    await post(me, "2038-02-02", A3);
+    await evaluate(me);
+    await post(me, "2038-03-01", A1);
+    await post(me, "2038-03-02", A2);
+    expect(await total(me)).toBe(70);
+    const r = await tap("2038-03-03", A3);
+    expect(r).toMatchObject({ ok: true, total: 76, crossed: "Silver", awards: "Award: Gauntlet, +10, replaces the Modified Gauntlet (-5). Net +6." });
+  });
+
+  it("an award landing a PAX already past a tier announces nothing (51 -> 57)", async () => {
+    const me = await signedIn();
+    await startAt(me, 46);
+    await posts(me, WEEK_1.slice(0, 5));
+    const r = await tap(WEEK_1[5], A1);
+    expect(r).toMatchObject({ ok: true, total: 57 });
+    expect(r.ok && r.crossed).toBeUndefined();
+  });
+});
