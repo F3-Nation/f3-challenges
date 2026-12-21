@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { awardProgress, type AwardProgress } from "@/app/lib/awards";
 import { NewDayCheck } from "@/app/log/new-day-check";
 import { UndoButton } from "@/app/log/undo-button";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
+import { GOAL_COOKIE } from "@/app/lib/path";
+import { loadPathView } from "@/app/lib/path-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { TierProgress } from "@/app/tier-progress";
 import { getDb } from "@/db/client";
+import { PathCard } from "./path-card";
 
 export const metadata: Metadata = {
   title: "My page | Iron Clad 2027",
@@ -20,7 +24,8 @@ export default async function Me() {
   const who = await currentPax();
   if (!who) redirect("/connect");
   const db = getDb();
-  const history = await loadHistory(db, who.id);
+  const goalCookie = (await cookies()).get(GOAL_COOKIE)?.value;
+  const [history, path] = await Promise.all([loadHistory(db, who.id), loadPathView(db, who.id, goalCookie)]);
   // This week and this month mean nothing once the season's last day has passed.
   const progress =
     history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
@@ -39,6 +44,7 @@ export default async function Me() {
           <section aria-label="Your total" className="mb-6 mt-3 rounded-2xl bg-sunken p-4">
             <TierProgress total={history.total} tiers={history.tiers} />
           </section>
+          {path && <PathCard path={path} />}
           {progress && <OnTheWay progress={progress} />}
           <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Your history</h2>
           {byDay.size === 0 && <p className="mt-2">Nothing logged yet.</p>}

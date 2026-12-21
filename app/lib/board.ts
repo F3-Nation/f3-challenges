@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { ledgerEntry, pax, season, type Tier } from "@/db/schema";
+import { ledgerEntry, pax, season } from "@/db/schema";
+import { tierOf } from "./path";
 
 export type BoardRow = {
   paxId: string;
@@ -11,22 +12,6 @@ export type BoardRow = {
   /** Ties share a rank, and the next rank skips: 1, 2, 2, 4. */
   rank: number;
 };
-
-const byPoints = (tiers: Tier[]) => [...tiers].sort((a, b) => a.points - b.points);
-
-/** The highest tier at or below `points`. */
-export function tierOf(points: number, tiers: Tier[]): string | null {
-  return byPoints(tiers).filter((t) => points >= t.points).at(-1)?.name ?? null;
-}
-
-/** The first tier above `points`, and how far away it is. Null at the top. */
-export function nextTier(
-  points: number,
-  tiers: Tier[],
-): { name: string; points: number; away: number } | null {
-  const next = byPoints(tiers).find((t) => t.points > points);
-  return next ? { name: next.name, points: next.points, away: next.points - points } : null;
-}
 
 /**
  * Active PAX with more than 0 points, best first. A PAX with nothing logged, or

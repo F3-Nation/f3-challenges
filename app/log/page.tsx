@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isRealDate } from "@/app/lib/dates";
 import { loadLogView } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
@@ -13,10 +14,16 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function Log() {
+export default async function Log({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const who = await currentPax();
   if (!who) redirect("/connect");
   const view = await loadLogView(getDb(), who.id);
+  // A link from My page opens on its day, when that is a real day this PAX may pick.
+  const { day } = await searchParams;
+  const initialDay =
+    view.state === "open" && typeof day === "string" && isRealDate(day) && view.days.some((d) => d.day === day)
+      ? day
+      : undefined;
 
   return (
     <main className="mx-auto max-w-md p-4 pb-12">
@@ -39,6 +46,7 @@ export default async function Log() {
               aos={view.aos}
               recentAoIds={view.recentAoIds}
               days={view.days}
+              initialDay={initialDay}
               today={view.today}
               live={view.live}
             />

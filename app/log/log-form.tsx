@@ -58,6 +58,8 @@ type Props = {
   /** The AOs the PAX last logged at, newest first. The default is the newest that meets on the picked day. */
   recentAoIds: string[];
   days: DayChoice[];
+  /** The day a link asked for, when it is one of `days`. Otherwise the form opens on the newest. */
+  initialDay?: string;
   /** The date this page was drawn for. It names the weeks in the Day picker. */
   today: string;
   live: LiveCredit[];
@@ -94,13 +96,13 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, today, live }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   // By data, never by slug: see postLineOf.
   const post = postLineOf(lines);
   const [pickedAo, setAoId] = useState<string | null>(null);
-  const [pickedDay, setPickedDay] = useState({ day: days[0].day, viewDay: view.viewDay });
+  const [pickedDay, setPickedDay] = useState({ day: initialDay ?? days[0].day, viewDay: view.viewDay });
   const dayRef = useRef<HTMLSelectElement>(null);
   const aoRef = useRef<HTMLSelectElement>(null);
   const day =

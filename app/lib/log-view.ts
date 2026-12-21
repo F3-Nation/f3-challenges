@@ -97,9 +97,11 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
         aoId: ledgerEntry.aoId,
         day: ledgerEntry.activityDate,
         aoKind: ao.kind,
+        isPost: activity.isPost,
         createdAt: ledgerEntry.createdAt,
       })
       .from(ledgerEntry)
+      .innerJoin(activity, eq(activity.id, ledgerEntry.activityId))
       .leftJoin(ao, eq(ao.id, ledgerEntry.aoId))
       .where(
         and(
@@ -184,7 +186,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   lines.sort((x, y) => Number(y.section === "core") - Number(x.section === "core"));
 
   const live = credits.flatMap((c) =>
-    c.activityId ? [{ activityId: c.activityId, aoId: c.aoId, day: c.day }] : [],
+    c.activityId ? [{ activityId: c.activityId, aoId: c.aoId, day: c.day, isPost: c.isPost }] : [],
   );
   const recentAoIds = [
     ...new Set(credits.flatMap((c) => (c.aoId && c.aoKind && c.aoKind !== "outpost" ? [c.aoId] : []))),
@@ -224,8 +226,10 @@ export type History = {
   today: string;
   timezone: string;
   seasonId: string;
-  /** The season's last day that counts. */
+  /** The season's first day, last day that counts, and the days after it that still log. */
+  startsOn: string;
   endsOn: string;
+  graceDays: number;
   seasonName: string;
   total: number;
   tiers: Tier[];
@@ -269,7 +273,9 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
     today,
     timezone: s.timezone,
     seasonId: s.id,
+    startsOn: s.startsOn,
     endsOn: s.endsOn,
+    graceDays: s.graceDays,
     seasonName: s.name,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
