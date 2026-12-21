@@ -95,15 +95,15 @@ export class Tools {
     answer: string,
     atPrompt?: () => Promise<void>,
   ): Promise<Outcome> {
-    // `script` does not always end when its command does, so the command
-    // prints its own exit code, and that line is what ends the run.
+    // The command prints its own exit code, and that line is what ends the run.
     const inner = ["sh", "-c", '"$@"; echo "exit-code:$?"', "sh", ...this.command(argv, opts, true)];
-    // util-linux and BSD script take their command differently.
+    // macOS uses BSD script. Linux uses Python's pty module, not util-linux
+    // script: on Ubuntu 24.04 (CI), script never exits and can drop the end of
+    // the output, exit-code line included, which hung a recover.sh test until
+    // its timeout in about one CI run in five.
     const wrapped =
-      process.platform === "darwin"
-        ? ["script", "-q", "/dev/null", ...inner]
-        : ["script", "-qec", inner.map(quote).join(" "), "/dev/null"];
-    // Both scripts want a real pipe or terminal on stdin. A Node pipe is a
+      process.platform === "darwin" ? ["script", "-q", "/dev/null", ...inner] : ["python3", "-c", PTY, ...inner];
+    // script and Python want a real pipe or terminal on stdin. A Node pipe is a
     // socket, which BSD script refuses, so a named pipe feeds a shell
     // pipeline instead. It is held open here, so the shell never sees EOF
     // before the answer is typed.
@@ -111,8 +111,10 @@ export class Tools {
     const made = spawnSync("mkfifo", [fifo]);
     if (made.status !== 0) throw new Error("mkfifo failed, so no terminal can be set up");
     const fd = openSync(fifo, constants.O_RDWR);
+    // Its own process group, so the end of the run can stop all of it.
     const child = spawn("bash", ["-c", `${wrapped.map(quote).join(" ")} < <(cat ${quote(fifo)} 2>/dev/null)`], {
       stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
     });
     const type = (text: string) => writeSync(fd, text);
     let closed = false;
@@ -121,6 +123,11 @@ export class Tools {
       closed = true;
       closeSync(fd);
       unlinkSync(fifo);
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     };
     return collect(child, { prompt, answer, atPrompt }, type, close).finally(close);
   }
@@ -128,6 +135,10 @@ export class Tools {
 
 type Typing = { prompt: string; answer: string; atPrompt?: () => Promise<void> };
 const MARKER = /^exit-code:(\d+)\n/m;
+/** Runs argv on a new terminal and exits with its exit code. */
+const PTY = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))";
+/** Well under the tests' 180 s, so a run that never ends fails with what it printed. */
+const TERMINAL_DEADLINE_MS = 90_000;
 
 function collect(
   child: ReturnType<typeof spawn>,
@@ -139,10 +150,19 @@ function collect(
     let out = "";
     let typed = false;
     let done = false;
+    const deadline = typing
+      ? setTimeout(() => {
+          if (done) return;
+          done = true;
+          endInput?.();
+          reject(new Error(`No exit-code line within ${TERMINAL_DEADLINE_MS / 1000} s. Output so far:\n${clean(out)}`));
+        }, TERMINAL_DEADLINE_MS)
+      : undefined;
     const finish = (code: number | null) => {
       if (done) return;
       done = true;
-      endInput?.(); // lets `script` see the end of its input and stop
+      clearTimeout(deadline);
+      endInput?.(); // closes the input and stops what is left of the run
       resolve({ code, out: clean(out).replace(MARKER, "").trim() });
     };
     const take = (chunk: Buffer) => {
