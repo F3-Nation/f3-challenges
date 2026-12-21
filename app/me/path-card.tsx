@@ -42,9 +42,9 @@ export function PathCard({ path }: { path: PathView }) {
         </p>
       )}
 
-      {phase !== "before" && (
+      {phase !== "before" && recent && (
         <div>
-          <h2 className={HEADING}>No post logged yet</h2>
+          <h2 className={HEADING}>{recent.length > 0 ? "No post logged yet" : "This past week"}</h2>
           {recent.length > 0 ? (
             <>
               <ul className="mt-2 flex flex-wrap gap-2">
@@ -90,7 +90,7 @@ export function PathCard({ path }: { path: PathView }) {
                 </button>
               ))}
           </form>
-          <p data-pace className="mt-2 font-semibold">
+          <p data-pace aria-live="polite" className="mt-2 font-semibold">
             {paceLine(pace, goal.name)}
           </p>
         </div>
@@ -116,9 +116,12 @@ export function PathCard({ path }: { path: PathView }) {
         </div>
       )}
 
-      <a href="/reminder.ics" className={LINK}>
-        Add a daily reminder to your calendar
-      </a>
+      {/* In the grace days there is no day left to remind about. */}
+      {phase !== "closing" && (
+        <a href="/reminder.ics" className={LINK}>
+          Add a daily reminder to your calendar
+        </a>
+      )}
     </section>
   );
 }

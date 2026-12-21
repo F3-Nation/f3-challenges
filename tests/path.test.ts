@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { credit } from "@/app/lib/ledger";
-import type { LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
+import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
 import {
   goalTier,
   paceOf,
@@ -10,7 +10,7 @@ import {
   unclaimedOf,
 } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
-import { reminderCalendar } from "@/app/lib/reminder";
+import { reminderCalendar, reminderOpen } from "@/app/lib/reminder";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
@@ -72,8 +72,9 @@ describe("recentNoPostDays", () => {
   });
   it("stops at the season's first day", () => {
     expect(recentNoPostDays([], FORK_DAYS, "2039-02-05")).toEqual(["2039-02-04", "2039-02-03"]);
-    expect(recentNoPostDays([], FORK_DAYS, FORK.startsOn)).toEqual([]);
-    expect(recentNoPostDays([], FORK_DAYS, "2039-02-01")).toEqual([]);
+    // No season day in the past week yet: nothing to list or praise.
+    expect(recentNoPostDays([], FORK_DAYS, FORK.startsOn)).toBeNull();
+    expect(recentNoPostDays([], FORK_DAYS, "2039-02-01")).toBeNull();
   });
   it("in the grace days covers the last days of the season, never a day after it", () => {
     expect(recentNoPostDays([], FORK_DAYS, "2039-05-07")).toEqual([
@@ -165,7 +166,7 @@ describe("unclaimedOf", () => {
     days.map((day) => ({ activityId: id, aoId: null, day, isPost: false }));
 
   it("counts a season cap: what is left times what the rule pays", () => {
-    const out = unclaimedOf([line("cap", { seasonCap: 3 })], credits("cap", "2038-01-05"), TODAY);
+    const out = unclaimedOf([line("cap", { seasonCap: 3 })], credits("cap", "2038-01-05"), [], TODAY);
     expect(out).toEqual({
       rows: [{ id: "cap", name: "Fake cap", points: 10, left: 2, openDay: TODAY, progress: null }],
       points: 10,
@@ -173,28 +174,28 @@ describe("unclaimedOf", () => {
   });
   it("counts a season cap period", () => {
     const once = line("once", { capPeriod: "season" });
-    expect(unclaimedOf([once], [], TODAY).rows).toMatchObject([{ id: "once", left: 1, points: 5, openDay: TODAY }]);
+    expect(unclaimedOf([once], [], [], TODAY).rows).toMatchObject([{ id: "once", left: 1, points: 5, openDay: TODAY }]);
     const twice = line("twice", { capPeriod: "season", capCount: 2 });
-    expect(unclaimedOf([twice], credits("twice", "2038-01-04"), TODAY).rows).toMatchObject([{ left: 1, points: 5 }]);
+    expect(unclaimedOf([twice], credits("twice", "2038-01-04"), [], TODAY).rows).toMatchObject([{ left: 1, points: 5 }]);
   });
   it("takes the smaller of a season cap and a season period", () => {
     const l = line("both", { capPeriod: "season", capCount: 4, seasonCap: 2 });
-    expect(unclaimedOf([l], [], TODAY).rows).toMatchObject([{ left: 2, points: 10 }]);
+    expect(unclaimedOf([l], [], [], TODAY).rows).toMatchObject([{ left: 2, points: 10 }]);
   });
   it("leaves out a line that is used up", () => {
     const once = line("once", { capPeriod: "season" });
-    expect(unclaimedOf([once], credits("once", "2038-01-04"), TODAY)).toEqual({ rows: [], points: 0 });
+    expect(unclaimedOf([once], credits("once", "2038-01-04"), [], TODAY)).toEqual({ rows: [], points: 0 });
     const cap = line("cap", { seasonCap: 2 });
-    expect(unclaimedOf([cap], credits("cap", "2038-01-04", "2038-01-06"), TODAY).rows).toEqual([]);
+    expect(unclaimedOf([cap], credits("cap", "2038-01-04", "2038-01-06"), [], TODAY).rows).toEqual([]);
   });
   it("leaves out a habit line with no limit, and an award line", () => {
     const habit = line("habit", { capPeriod: "week", capCount: 3 });
     const award = line("award", { seasonCap: 1 }, { kind: "award" });
-    expect(unclaimedOf([habit, award], [], TODAY)).toEqual({ rows: [], points: 0 });
+    expect(unclaimedOf([habit, award], [], [], TODAY)).toEqual({ rows: [], points: 0 });
   });
   it("lists a counter not at its target with its progress, once", () => {
     const miles = line("miles", { points: 10, target: 100, capPeriod: "season" }, { kind: "counter", unit: "miles", soFar: 37 });
-    expect(unclaimedOf([miles], [], TODAY)).toEqual({
+    expect(unclaimedOf([miles], [], [], TODAY)).toEqual({
       rows: [{ id: "miles", name: "Fake miles", points: 10, left: 1, openDay: TODAY, progress: "37 of 100 miles" }],
       points: 10,
     });
@@ -203,49 +204,56 @@ describe("unclaimedOf", () => {
     const base = { points: 10, target: 100, capPeriod: "season" as const };
     const done = line("done", base, { kind: "counter", unit: "miles", soFar: 100 });
     const removed = line("removed", base, { kind: "counter", unit: "miles", soFar: 12, awardRemoved: true });
-    expect(unclaimedOf([done, removed], [], TODAY).rows).toEqual([]);
+    expect(unclaimedOf([done, removed], [], [], TODAY).rows).toEqual([]);
   });
   it("opens on the latest day that still has room under a daily cap", () => {
     const l = line("cap", { seasonCap: 3 }); // one a day, three this season
-    expect(unclaimedOf([l], credits("cap", TODAY), TODAY).rows).toMatchObject([{ left: 2, openDay: "2038-01-19" }]);
-    expect(unclaimedOf([l], credits("cap", TODAY, "2038-01-19"), TODAY).rows).toMatchObject([{ left: 1, openDay: "2038-01-18" }]);
+    expect(unclaimedOf([l], credits("cap", TODAY), [], TODAY).rows).toMatchObject([{ left: 2, openDay: "2038-01-19" }]);
+    expect(unclaimedOf([l], credits("cap", TODAY, "2038-01-19"), [], TODAY).rows).toMatchObject([{ left: 1, openDay: "2038-01-18" }]);
   });
   it("opens before the week when a weekly cap is used this week", () => {
     const l = line("week", { seasonCap: 5, capPeriod: "week" });
     // The week is Monday 1.18 to Sunday 1.24, so the latest open day is Sunday 1.17.
-    expect(unclaimedOf([l], credits("week", "2038-01-18"), TODAY).rows).toMatchObject([{ left: 4, openDay: "2038-01-17" }]);
+    expect(unclaimedOf([l], credits("week", "2038-01-18"), [], TODAY).rows).toMatchObject([{ left: 4, openDay: "2038-01-17" }]);
   });
   it("opens on the line's last day once its dates are over, and not before its first", () => {
     const over = line("over", { seasonCap: 2 }, { from: "2038-01-05", to: "2038-01-12" });
-    expect(unclaimedOf([over], [], TODAY).rows).toMatchObject([{ openDay: "2038-01-12" }]);
+    expect(unclaimedOf([over], [], [], TODAY).rows).toMatchObject([{ openDay: "2038-01-12" }]);
     const later = line("later", { seasonCap: 2 }, { from: "2038-02-01" });
-    expect(unclaimedOf([later], [], TODAY).rows).toEqual([]);
+    expect(unclaimedOf([later], [], [], TODAY).rows).toEqual([]);
   });
   it("prices the day it opens on, by the rule then", () => {
     const l = line("moved", { seasonCap: 2, points: 2 }, {
       rules: [rule({ activityId: "moved", seasonCap: 2, points: 2 }), rule({ activityId: "moved", seasonCap: 2, points: 7, version: 2, effectiveFrom: "2038-01-20" })],
     });
-    expect(unclaimedOf([l], credits("moved", TODAY), TODAY).rows).toMatchObject([{ openDay: "2038-01-19", left: 1, points: 2 }]);
-    expect(unclaimedOf([l], [], TODAY).rows).toMatchObject([{ openDay: TODAY, left: 2, points: 14 }]);
+    expect(unclaimedOf([l], credits("moved", TODAY), [], TODAY).rows).toMatchObject([{ openDay: "2038-01-19", left: 1, points: 2 }]);
+    expect(unclaimedOf([l], [], [], TODAY).rows).toMatchObject([{ openDay: TODAY, left: 2, points: 14 }]);
   });
   it("shows no number for a rule that pays 0, and adds nothing to the total", () => {
     const free = line("free", { seasonCap: 2, points: 0 });
     const paid = line("paid", { seasonCap: 1 });
-    const out = unclaimedOf([free, paid], [], TODAY);
+    const out = unclaimedOf([free, paid], [], [], TODAY);
     expect(out.rows.map((r) => [r.id, r.points])).toEqual([["free", null], ["paid", 5]]);
     expect(out.points).toBe(5);
   });
   it("leaves out a line with no day that has room", () => {
     const l = line("one-day", { seasonCap: 3 }, { from: TODAY, to: TODAY });
-    expect(unclaimedOf([l], credits("one-day", TODAY), TODAY).rows).toEqual([]);
+    expect(unclaimedOf([l], credits("one-day", TODAY), [], TODAY).rows).toEqual([]);
   });
-  it("does not let one AO's post close a per-AO line for the others", () => {
+  it("does not let one AO's post close a per-AO line for the others, and moves on once every AO is full", () => {
+    const outposts: AoChoice[] = [
+      { id: "ao-1", name: "Fake Outpost One", kind: "outpost", meetsOn: null },
+      { id: "ao-2", name: "Fake Outpost Two", kind: "outpost", meetsOn: null },
+    ];
     const l = line("outpost", { seasonCap: 3, perAo: true }, { aoKind: "outpost" });
-    const live: LiveCredit[] = [{ activityId: "outpost", aoId: "ao-1", day: TODAY, isPost: false }];
-    expect(unclaimedOf([l], live, TODAY).rows).toMatchObject([{ left: 2, openDay: TODAY }]);
+    const at = (aoId: string, day: string): LiveCredit => ({ activityId: "outpost", aoId, day, isPost: false });
+    expect(unclaimedOf([l], [at("ao-1", TODAY)], outposts, TODAY).rows).toMatchObject([{ left: 2, openDay: TODAY }]);
+    expect(unclaimedOf([l], [at("ao-1", TODAY), at("ao-2", TODAY)], outposts, TODAY).rows).toMatchObject([
+      { left: 1, openDay: "2038-01-19" },
+    ]);
   });
   it("keeps the order of the lines", () => {
-    const out = unclaimedOf([line("b", { seasonCap: 1 }), line("a", { seasonCap: 1 })], [], TODAY);
+    const out = unclaimedOf([line("b", { seasonCap: 1 }), line("a", { seasonCap: 1 })], [], [], TODAY);
     expect(out.rows.map((r) => r.id)).toEqual(["b", "a"]);
   });
 });
@@ -268,6 +276,10 @@ describe("reminderCalendar", () => {
   it("starts on the first day before the season opens", () => {
     const early = reminderCalendar({ ...FORK, name: "x" }, origin, new Date("2039-01-10T12:00:00Z"));
     expect(early).toContain("DTSTART:20390203T200000");
+  });
+  it("is offered through the season's last day and not in the grace days after it", () => {
+    expect(reminderOpen(FORK, new Date("2039-05-05T05:00:00Z"))).toBe(true); // 11 pm 5.4 in Denver
+    expect(reminderOpen(FORK, new Date("2039-05-05T07:00:00Z"))).toBe(false); // 1 am 5.5
   });
   it("repeats daily until the last day, floating too", () => {
     expect(body).toContain("\r\nRRULE:FREQ=DAILY;UNTIL=20390504T235959\r\n");

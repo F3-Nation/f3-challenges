@@ -9,8 +9,8 @@ export type PathView = {
   phase: SeasonPhase;
   /** The last day a PAX may log. */
   lastDay: string;
-  /** Days of the last week with no post, newest first. */
-  recent: string[];
+  /** Days of the last week with no post, newest first; null on the first day. */
+  recent: string[] | null;
   /** The goal tier, or null when the season has no tiers. */
   goal: Tier | null;
   tiers: Tier[];
@@ -38,6 +38,7 @@ export async function loadPathView(
   // A closed log view (before the season opens) has no lines and no credits yet.
   const lines = view.state === "open" ? view.lines : [];
   const live = view.state === "open" ? view.live : [];
+  const aos = view.state === "open" ? view.aos : [];
   const goal = goalTier(goalCookie, seasonId, tiers, total);
 
   return {
@@ -48,7 +49,7 @@ export async function loadPathView(
     goal,
     tiers,
     pace: goal ? paceOf({ total, goal, today, startsOn, endsOn, lastDay }) : null,
-    unclaimed: unclaimedOf(lines, live, today),
+    unclaimed: unclaimedOf(lines, live, aos, today),
     total,
   };
 }

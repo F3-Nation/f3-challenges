@@ -3,7 +3,7 @@
 // in this file knows a tier name, an activity slug or a 2027 date.
 import type { Tier } from "@/db/schema";
 import { addDays } from "./dates";
-import { isUsedUp, lineOn, progressText, type LiveCredit, type LogLine } from "./log-lines";
+import { aosFor, isUsedUp, lineOn, progressText, type AoChoice, type LiveCredit, type LogLine } from "./log-lines";
 
 const byPoints = (tiers: Tier[]) => [...tiers].sort((a, b) => a.points - b.points);
 
@@ -27,21 +27,24 @@ export const RECENT_DAYS = 7;
 /**
  * Days in the RECENT_DAYS before today, inside the season, with no live post.
  * Newest first. Today is never listed. In the grace days the look-back is the
- * last days of the season itself.
+ * last days of the season itself. Null when none of those days is a season
+ * day yet (the first day), so there is nothing to praise or list.
  */
 export function recentNoPostDays(
   live: Pick<LiveCredit, "day" | "isPost">[],
   s: { startsOn: string; endsOn: string },
   today: string,
-): string[] {
+): string[] | null {
   const posted = new Set(live.filter((c) => c.isPost).map((c) => c.day));
   const days: string[] = [];
+  let checked = false;
   for (let i = 1; i <= RECENT_DAYS; i++) {
     const day = addDays(today, -i);
-    if (day < s.startsOn || day > s.endsOn || posted.has(day)) continue;
-    days.push(day);
+    if (day < s.startsOn || day > s.endsOn) continue;
+    checked = true;
+    if (!posted.has(day)) days.push(day);
   }
-  return days;
+  return checked ? days : null;
 }
 
 /** The cookie that holds a PAX's goal on one device: `<seasonId>:<tier name>`. */
@@ -139,13 +142,14 @@ export type Unclaimed = {
  * openDay is the latest day from line.from to min(line.to, today) that still
  * has capacity under the ordinary form's cap logic: lineOn(line, day) is not
  * null and isUsedUp is false. A line with an AO and a per-AO cap is judged on
- * its season cap alone, because another AO may still be open that day. A line
+ * full that day only when every AO it offers is full. A line
  * with no such day is left out. points is what the rule pays on openDay per
  * claim, times left; null when that rule pays 0.
  */
 export function unclaimedOf(
   lines: LogLine[],
   live: LiveCredit[],
+  aos: AoChoice[],
   today: string,
 ): { rows: Unclaimed[]; points: number } {
   const rows: Unclaimed[] = [];
@@ -177,8 +181,11 @@ export function unclaimedOf(
       if (max === Infinity) break;
       const left = max - mine.length;
       if (left <= 0) break;
+      const places = line.aoKind && dayLine.perAo ? aosFor(line, aos) : [];
       const used =
-        line.aoKind && dayLine.perAo ? false : isUsedUp(dayLine, live, day, null);
+        places.length > 0
+          ? places.every((a) => isUsedUp(dayLine, live, day, a.id))
+          : isUsedUp(dayLine, live, day, null);
       if (used) continue;
       rows.push({
         id: line.id,

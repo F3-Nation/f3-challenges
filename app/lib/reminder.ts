@@ -3,6 +3,11 @@ import { localToday } from "./dates";
 /** Text in an iCalendar field: backslash, semicolon, comma and line breaks are escaped. */
 const text = (value: string) => value.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
 
+/** False once the season's last day has passed: a reminder then would start after it ends. */
+export function reminderOpen(s: { endsOn: string; timezone: string }, now = new Date()): boolean {
+  return localToday(s.timezone, now) <= s.endsOn;
+}
+
 /** The calendar file, with CRLF line ends as RFC 5545 asks. */
 export function reminderCalendar(
   s: { id: string; name: string; startsOn: string; endsOn: string; timezone: string },
