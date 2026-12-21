@@ -1,0 +1,13 @@
+# Terraform working files. The backend is the deployer's own (copy
+# backend.tf.example to backend.tf), so backend.tf stays local too.
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+crash.log
+*.tfplan
+tfplan
+backend.tf
+
+# The Lambda package staged by build.sh and the zip archive_file makes from it.
+build/

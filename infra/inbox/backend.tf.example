@@ -1,0 +1,9 @@
+# Copy to backend.tf (gitignored) and fill in your own state bucket. Without a
+# backend block, state stays in a local terraform.tfstate file.
+terraform {
+  backend "s3" {
+    bucket = "<your-state-bucket>"
+    key    = "inbox-remote/terraform.tfstate"
+    region = "us-east-1"
+  }
+}

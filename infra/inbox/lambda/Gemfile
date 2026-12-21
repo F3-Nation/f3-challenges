@@ -1,0 +1,6 @@
+source "https://rubygems.org"
+
+# Locked in Gemfile.lock for aarch64-linux; build.sh installs it frozen in
+# the pinned Lambda build image (bigdecimal compiles there).
+gem "aws-sdk-dynamodb"
+gem "aws-sdk-secretsmanager"
