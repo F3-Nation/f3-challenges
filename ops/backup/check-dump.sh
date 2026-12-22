@@ -8,7 +8,7 @@ dir="${1:?usage: check-dump.sh FOLDER}"
 dump="$dir/season.dump"
 fail() { echo "FAILED: $1"; exit 1; }
 
-[[ "$(pg_restore --version)" == *" 16."* ]] || fail "use the Postgres 16 tools"
+[[ "$(pg_restore --version)" == *" 18."* ]] || fail "use the Postgres 18 tools"
 cutoff="$(sed -n 's/^cutoff: //p' "$dir/result.txt")"
 expected="$(sed -n 's/^live: //p' "$dir/result.txt")"
 rows="$(grep '^rows: ' "$dir/result.txt" || true)"

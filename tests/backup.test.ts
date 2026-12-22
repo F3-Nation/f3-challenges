@@ -9,7 +9,7 @@ import { chooseMode, passes, Tools } from "./helpers/pg-tools";
 
 // Runs ops/backup/backup.sh, check-dump.sh and recover.sh for real, on
 // databases this file makes and drops. It covers every case in "Recovery
-// cases" in docs/runbook.md. It is never skipped: with no Postgres 16 tools and
+// cases" in docs/runbook.md. It is never skipped: with no Postgres 18 tools and
 // no database container it fails and says what to install.
 
 const BASE = new URL(process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/f3_challenges_test");

@@ -2,9 +2,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, openSync, unlinkSync, writeSync } from "node:fs";
 import path from "node:path";
 
-// Runs the ops/backup scripts with Postgres 16 tools. The scripts refuse any
-// other version, so this uses the machine's own tools when they are 16 (CI
-// installs postgresql-client-16) and otherwise the postgres:16 image, joined to
+// Runs the ops/backup scripts with Postgres 18 tools. The scripts refuse any
+// other version, so this uses the machine's own tools when they are 18 (CI
+// installs postgresql-client-18) and otherwise the postgres:18 image, joined to
 // the local database container so that "localhost" means the same server.
 
 const OPS = path.resolve(import.meta.dirname, "../../ops/backup");
@@ -14,11 +14,11 @@ export type Mode = "local" | "docker";
 
 export function chooseMode(): Mode {
   const own = spawnSync("pg_restore", ["--version"], { encoding: "utf8" });
-  if (own.status === 0 && own.stdout.includes(" 16.")) return "local";
+  if (own.status === 0 && own.stdout.includes(" 18.")) return "local";
   const docker = spawnSync("docker", ["inspect", "--format", "{{.State.Running}}", DB_CONTAINER], { encoding: "utf8" });
   if (docker.status === 0 && docker.stdout.trim() === "true") return "docker";
   throw new Error(
-    "The backup tests need the Postgres 16 tools (postgresql-client-16) or Docker with the " +
+    "The backup tests need the Postgres 18 tools (postgresql-client-18) or Docker with the " +
       `${DB_CONTAINER} container running (npm run db:local:up). Neither was found, and this test is never skipped.`,
   );
 }
@@ -73,7 +73,7 @@ export class Tools {
       ...Object.entries(opts.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
       "-v", `${OPS}:/ops:ro`,
       "-v", `${this.host}:/work`,
-      "postgres:16",
+      "postgres:18",
       ...wrapped,
     ];
   }

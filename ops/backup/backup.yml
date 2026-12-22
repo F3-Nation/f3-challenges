@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 15
     services:
       restore:
-        image: postgres:16-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -24,7 +24,10 @@ jobs:
       RESTORE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq postgresql-client-16
+      # Match the live server's version: an older pg_dump refuses a newer server.
+      - run: sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+      - run: sudo apt-get install -yq postgresql-client-18
+      - run: echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
       - run: ./backup.sh out
       - uses: actions/upload-artifact@v4
         with:
