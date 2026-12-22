@@ -61,8 +61,9 @@ export function LogNotice({
   return (
     <div
       role={notice.kind === "error" ? "alert" : "status"}
+      data-notice
       data-slim={logged ? slim : undefined}
-      className={`fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-md items-center gap-2 rounded-2xl border-2 pl-4 pr-1 shadow-lg lg:left-auto lg:right-8 lg:mx-0 lg:w-md ${
+      className={`fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border-2 pl-4 pr-1 shadow-lg lg:left-auto lg:right-8 lg:mx-0 lg:w-md ${
         slim ? "py-1" : "py-3"
       } ${LOOK[notice.kind]}`}
     >

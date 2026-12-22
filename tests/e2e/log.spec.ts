@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { addExpiredSpecial, AHEAD, BEHIND, clearOfTurn, DAY, lastPoints, lastRow, ledgerRows, MAIN, retireSpecial, setZone, tierJustAhead } from "./db";
@@ -246,9 +246,49 @@ test("the Logged notice slims to one line after a few seconds, moves nothing, an
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await undoLogged(page);
+  await expect(page.getByLabel("Day")).toBeFocused();
   await page.getByRole("button", { name: "Close this message" }).click();
   await expect(page.getByText(/^Undone\./)).toBeHidden();
   await expect(page.getByLabel("Day")).toBeFocused();
+});
+
+test("a button reached by keyboard is never under the Logged notice", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  const notice = loggedNotice(page);
+  await expect(notice).toHaveAttribute("data-slim", "true");
+  const buttons = page.getByRole("listitem").getByRole("button", { name: /^Log / });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const button of await buttons.all()) {
+    await button.focus();
+    const [b, n] = [(await button.boundingBox())!, (await notice.boundingBox())!];
+    expect(b.y + b.height, (await button.getAttribute("aria-label"))!).toBeLessThanOrEqual(n.y);
+  }
+  await undoLogged(page);
+});
+
+test("an Undo that does not save says so without squeezing the words beside it", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  await expect(loggedNotice(page)).toHaveAttribute("data-slim", "true");
+  const offline = (route: Route) => (route.request().method() === "POST" ? route.abort() : route.fallback());
+
+  for (const [path, box] of [
+    ["/log", loggedNotice(page)],
+    ["/me", page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Undo 2ndF event/ }) })],
+  ] as const) {
+    if (path === "/me") await page.goto(path);
+    const words = box.getByText("2ndF event");
+    const width = (await words.boundingBox())!.width;
+    await page.route("**/*", offline);
+    await box.getByRole("button", { name: /^Undo/ }).click();
+    await expect(box.getByRole("alert")).toContainText("That did not save.");
+    expect((await words.boundingBox())!.width).toBe(width);
+    expect((await box.boundingBox())!.height).toBeLessThan(140);
+    await page.unroute("**/*", offline);
+  }
+  await page.getByRole("button", { name: /^Undo 2ndF event/ }).click();
+  await expect(page.getByText(/^Undone\./)).toBeInViewport({ ratio: 1 });
 });
 
 test("the menu's Log link puts a day picked by hand back to today", async ({ page }) => {
@@ -279,6 +319,7 @@ test("each Log button and Undo button names its line", async ({ page }) => {
   await page.goto("/me");
   await page.getByRole("button", { name: /^Undo 2ndF event, / }).first().click();
   await expect(page.getByRole("button", { name: /^Undo 2ndF event, / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Saving" })).toHaveCount(0);
 
   // Two entries on one line and day differ by their note.
   await page.goto("/log");
@@ -295,6 +336,8 @@ test("each Log button and Undo button names its line", async ({ page }) => {
     await expect(one).toHaveCount(1);
     await one.click();
     await expect(one).toHaveCount(0);
+    // The button is called Saving until the undo lands, and leaving sooner could drop it.
+    await expect(page.getByRole("button", { name: "Saving" })).toHaveCount(0);
   }
 });
 

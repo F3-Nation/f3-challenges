@@ -1,33 +1,33 @@
 "use client";
 
 import { createContext, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { LogNotice, type Notice } from "@/app/log/log-notice";
 import { UndoButton } from "@/app/log/undo-button";
 
-const Undone = createContext<(total: number) => void>(() => {});
+type OnUndone = (total: number, awards?: string) => void;
+
+const Undone = createContext<OnUndone>(() => {});
 
 /**
  * The history and its heading. A row leaves the list when its PAX undoes it,
- * and its button with it, so the heading takes the focus and says what happened.
+ * and its button with it, so the heading takes the focus and the notice from
+ * /log says what happened, on screen however far down the row was.
  */
 export function History({ heading, children }: { heading: string; children: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const [total, setTotal] = useState<number | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const show = (next: Notice | null) => {
+    setNotice(next);
+    ref.current?.focus({ preventScroll: true });
+  };
+  const undone: OnUndone = (total, awards) => show({ kind: "undone", total, awards });
   return (
-    <Undone
-      value={(now) => {
-        setTotal(now);
-        ref.current?.focus({ preventScroll: true });
-      }}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 ref={ref} tabIndex={-1} className="text-lg font-black outline-none">
-          {heading}
-        </h2>
-        <p role="status" className="text-sm font-semibold text-ink-muted">
-          {total !== null && `Undone. Total ${total}.`}
-        </p>
-      </div>
+    <Undone value={undone}>
+      <h2 ref={ref} tabIndex={-1} className="text-lg font-black outline-none">
+        {heading}
+      </h2>
       {children}
+      {notice && <LogNotice notice={notice} onUndone={undone} onClose={() => show(null)} />}
     </Undone>
   );
 }

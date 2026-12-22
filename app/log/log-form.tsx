@@ -233,6 +233,12 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
       );
     });
 
+  // Undo and Close go away on press. Focus moves to the Day picker, which is never disabled, without a jump.
+  const replaceNotice = (next: Notice | null) => {
+    setNotice(next);
+    dayRef.current?.focus({ preventScroll: true });
+  };
+
   return (
     // Room under the last line, so the notice never covers it for good.
     <div className="pb-28 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
@@ -318,12 +324,8 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
         <LogNotice
           key={notice.kind === "logged" ? notice.entryId : notice.kind}
           notice={notice}
-          onUndone={(total, awards) => setNotice({ kind: "undone", total, awards })}
-          onClose={() => {
-            setNotice(null);
-            // The button goes away on press. Focus moves to the Day picker, which is never disabled, without a jump.
-            dayRef.current?.focus({ preventScroll: true });
-          }}
+          onUndone={(total, awards) => replaceNotice({ kind: "undone", total, awards })}
+          onClose={() => replaceNotice(null)}
         />
       )}
     </div>

@@ -48,7 +48,7 @@ export default async function Me() {
   const older = days.slice(RECENT_SHOWN);
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
+    <main className="mx-auto max-w-md p-4 pb-12 has-data-notice:pb-28 md:max-w-3xl md:px-8 lg:max-w-6xl">
       <Nav current="/me" />
       <h1 className="text-2xl font-black">{who.name}</h1>
       {!history ? (
@@ -117,7 +117,7 @@ function HistoryDay({ day, rows }: { day: string; rows: HistoryRow[] }) {
       <h3 className="text-sm font-semibold text-ink-muted xl:pt-3">{shortDay(day)}</h3>
       <ul className="mt-1 divide-y divide-line rounded-xl border border-line bg-raised xl:mt-0">
         {rows.map((r) => (
-          <li key={r.id} className="flex min-h-12 items-center gap-2 py-1 pl-3 pr-1">
+          <li key={r.id} className="flex min-h-12 flex-wrap items-center gap-x-2 py-1 pl-3 pr-1">
             <div className="min-w-0 flex-1 wrap-anywhere">
               <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
                 {r.name}

@@ -74,7 +74,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    // While a notice floats at the bottom, a control reached by keyboard scrolls clear of it.
+    <html lang="en" suppressHydrationWarning className="has-data-notice:scroll-pb-40">
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

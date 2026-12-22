@@ -88,7 +88,7 @@ export function WeekCard({
   const { phase, week, recent, lastDay } = path;
   const awards = [progress?.sixPack, progress?.gauntlet].filter((l) => typeof l === "string");
   const open = phase === "open";
-  // Days of last week the strip does not show.
+  // Days of the past seven the strip does not show.
   const older = open ? (recent ?? []).filter((d) => d < week[0].day) : (recent ?? []);
   if (phase === "before" && !awards.length) return null;
   const hint = recent && (
@@ -122,7 +122,7 @@ export function WeekCard({
           {older.length > 0 && (
             <details className="mt-1">
               <summary className={`flex min-h-11 cursor-pointer items-center text-sm font-semibold underline underline-offset-2 ${FOCUS}`}>
-                {older.length} {older.length === 1 ? "day" : "days"} last week with no post
+                {older.length} earlier {older.length === 1 ? "day" : "days"} with no post
               </summary>
               <DayLinks days={older} />
             </details>
