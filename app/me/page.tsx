@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { awardProgress } from "@/app/lib/awards";
 import { NewDayCheck } from "@/app/log/new-day-check";
-import { UndoButton } from "@/app/log/undo-button";
 import { loadCopy } from "@/app/lib/load-copy";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
@@ -14,6 +13,7 @@ import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { getDb } from "@/db/client";
+import { History, HistoryUndo } from "./history";
 import { OpenPoints } from "./open-points";
 import { TotalCard } from "./total-card";
 import { WeekCard } from "./week-card";
@@ -41,7 +41,9 @@ export default async function Me() {
     history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
 
   const byDay = new Map<string, HistoryRow[]>();
-  for (const row of history?.rows ?? []) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
+  // What a PAX undid is their own doing. What anyone else undid stays, to say why the total dropped.
+  const shown = history?.rows.filter((r) => r.voidedBy !== "you") ?? [];
+  for (const row of shown) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
   const days = [...byDay];
   const older = days.slice(RECENT_SHOWN);
 
@@ -71,21 +73,22 @@ export default async function Me() {
               {path && <WeekCard path={path} progress={progress} copy={copy} />}
             </div>
             <div className="lg:mt-3">
-              <h2 className="text-lg font-black">{copy.history}</h2>
-              {days.length === 0 && <p className="mt-2">{copy.historyEmpty}</p>}
-              {days.slice(0, RECENT_SHOWN).map(([day, rows]) => (
-                <HistoryDay key={day} day={day} rows={rows} />
-              ))}
-              {older.length > 0 && (
-                <details className="mt-3">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink">
-                    {older.length} earlier {older.length === 1 ? "day" : "days"}
-                  </summary>
-                  {older.map(([day, rows]) => (
-                    <HistoryDay key={day} day={day} rows={rows} />
-                  ))}
-                </details>
-              )}
+              <History heading={copy.history}>
+                {days.length === 0 && <p className="mt-2">{copy.historyEmpty}</p>}
+                {days.slice(0, RECENT_SHOWN).map(([day, rows]) => (
+                  <HistoryDay key={day} day={day} rows={rows} />
+                ))}
+                {older.length > 0 && (
+                  <details className="mt-3">
+                    <summary className="flex min-h-11 cursor-pointer items-center font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink">
+                      {older.length} earlier {older.length === 1 ? "day" : "days"}
+                    </summary>
+                    {older.map(([day, rows]) => (
+                      <HistoryDay key={day} day={day} rows={rows} />
+                    ))}
+                  </details>
+                )}
+              </History>
               {path && <OpenPoints unclaimed={path.unclaimed} heading={copy.openPoints} />}
             </div>
           </div>
@@ -127,8 +130,7 @@ function HistoryDay({ day, rows }: { day: string; rows: HistoryRow[] }) {
               {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
             </span>
             {r.canUndo && (
-              <UndoButton
-                quiet
+              <HistoryUndo
                 entryId={r.id}
                 what={[r.name, r.aoName, r.amount, r.note, shortDay(day)].filter(Boolean).join(", ")}
               />
