@@ -162,7 +162,7 @@ If logging moves to the Google Form (the app is down, or the fallback is used), 
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
 - The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/envs/prod/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
-- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key is in SSM as `/ironclad/prod/F3_NATION_API_KEY`, never in this repo, Slack or a chat, and the app loads it only once `F3_NATION_API_KEY` is in the prod `ssm_names` list (`infra/envs/prod/main.tf`). It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
+- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key is in SSM as `/ironclad/prod/F3_NATION_API_KEY`, never in this repo, Slack or a chat, and the app loads it because `F3_NATION_API_KEY` is in the prod `ssm_names` list (`infra/envs/prod/main.tf`). It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next daily run removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
 - The organizer banner turns red when the mode is shadow or on and no run has worked for 26 hours, counted from the last good run or from when the mode was switched, whichever is later. So it also turns red when no run has ever worked, for example while `CRON_SECRET` is missing. It is grey when the mode is off.
@@ -262,8 +262,8 @@ Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes the
 
 | Name | Loaded by the web Lambda |
 |---|---|
-| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
-| `DATABASE_URL_UNPOOLED`, `F3_NATION_API_KEY`, `GOOGLE_SA_JSON` | No |
+| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `F3_NATION_API_KEY` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
+| `DATABASE_URL_UNPOOLED`, `GOOGLE_SA_JSON` | No |
 
 `OPS_SECRET` is also a secret of the `ironclad-backups` repo, with the same value. To change a parameter without the value reaching shell history, then make the app read it:
 

@@ -34,10 +34,9 @@ locals {
   lwa_layer    = "arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:27"
 
   ssm_prefix = "/ironclad/prod/"
-  # The only parameters the web Lambda may read. GOOGLE_SA_JSON and
-  # DATABASE_URL_UNPOOLED never load here; F3_NATION_API_KEY joins this list in
-  # the key-test window (2027 plan, key-approved).
-  ssm_names = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL"]
+  # The only parameters the web Lambda may read, all required at a cold start.
+  # GOOGLE_SA_JSON and DATABASE_URL_UNPOOLED never load here.
+  ssm_names = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL", "F3_NATION_API_KEY"]
 
   # Before the cutover the host is served by the old opening-page distribution,
   # which is not managed here. It stays the rollback target until 1.15.
