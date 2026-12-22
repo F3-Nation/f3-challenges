@@ -158,7 +158,9 @@ async function rollback(env: Env, version: string | undefined, io: Io): Promise<
         : `No earlier version on ${env}. For the text in the code: npm run copy:get -- defaults <new file>, then publish it.`,
     );
   io.print(`Going back to ${target.VersionId}, from ${target.LastModified}.`);
-  await put(env, bucket, readCopy((await download(bucket, target.VersionId)) ?? ""), io);
+  const earlier = await download(bucket, target.VersionId);
+  if (earlier === null) throw new Error(`Version ${target.VersionId} is gone from ${env}.`);
+  await put(env, bucket, readCopy(earlier), io);
 }
 
 export async function run(args: string[], io: Io): Promise<void> {
