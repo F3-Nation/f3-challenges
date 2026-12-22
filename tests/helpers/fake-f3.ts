@@ -39,7 +39,7 @@ export type Call = { method: string; url: URL; headers: Headers };
 
 /**
  * Answers as F3 Nation does: the workout list pages by pageSize and pageIndex,
- * and attendance needs a bearer key. `override` can answer any call itself.
+ * private workouts are listed only with a bearer key, and attendance needs one. `override` can answer any call itself.
  */
 export function fakeF3(state: FakeState, override?: (url: URL, call: number) => Response | undefined) {
   const calls: Call[] = [];
@@ -49,17 +49,18 @@ export function fakeF3(state: FakeState, override?: (url: URL, call: number) => 
     if (special) return special;
     if (req.method !== "GET") return new Response(null, { status: 405 });
     const q = req.url.searchParams;
+    const keyed = /^Bearer .+/.test(req.headers.get("authorization") ?? "");
     if (req.url.pathname === "/v1/event-instance") {
       const from = q.get("startDate") ?? "";
       const to = q.get("startDateTo") ?? "9999-12-31";
       const size = Number(q.get("pageSize") ?? 100);
       const index = Number(q.get("pageIndex") ?? 0);
-      const all = state.events.filter((e) => e.startDate >= from && e.startDate <= to);
+      const all = state.events.filter((e) => e.startDate >= from && e.startDate <= to && (keyed || !e.isPrivate));
       return Response.json({ totalCount: all.length, eventInstances: all.slice(index * size, (index + 1) * size) });
     }
     const id = /^\/v1\/attendance\/event-instance\/(\d+)$/.exec(req.url.pathname)?.[1];
     if (id) {
-      if (!/^Bearer .+/.test(req.headers.get("authorization") ?? "")) return Response.json({ message: "Unauthorized" }, { status: 401 });
+      if (!keyed) return Response.json({ message: "Unauthorized" }, { status: 401 });
       const rows = state.attendance[Number(id)] ?? [];
       // Sign-ups are returned unless isPlanned=false is asked for, as F3 Nation does.
       const planned = q.get("isPlanned") !== "false";

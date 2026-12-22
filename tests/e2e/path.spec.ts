@@ -41,6 +41,27 @@ test("a no-post day chip opens /log with that day picked", async ({ page }) => {
   await expect(page.getByLabel("Day")).toHaveValue(day);
 });
 
+test("after a day link, the menu's Log link goes back to today", async ({ page }) => {
+  const chip = chips(page).first();
+  const day = new URL((await chip.getAttribute("href"))!, "http://localhost").searchParams.get("day")!;
+  await chip.click();
+  await page.waitForURL(`**/log?day=${day}`);
+  await expect(page.getByLabel("Day")).toHaveValue(day);
+  const today = await page.getByLabel("Day").locator("option").first().getAttribute("value");
+  expect(today).not.toBe(day);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Log" }).click();
+  await page.waitForURL("**/log");
+  await expect(page.getByLabel("Day")).toHaveValue(today!);
+});
+
+test("each Log it for link names its line", async ({ page }) => {
+  const links = path(page).getByRole("listitem").filter({ hasText: "Log it for" }).getByRole("link");
+  expect(await links.count()).toBeGreaterThan(0);
+  const names = await links.evaluateAll((all) => all.map((a) => a.getAttribute("aria-label")));
+  expect(names.every((n) => /^Log it for .+: .+/.test(n ?? ""))).toBe(true);
+  expect(new Set(names).size).toBe(names.length);
+});
+
 test("a day that is not one of the PAX's days leaves /log on Today", async ({ page }) => {
   await page.goto("/log");
   const today = await page.getByLabel("Day").inputValue();

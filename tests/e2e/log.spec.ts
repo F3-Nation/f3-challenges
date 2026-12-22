@@ -220,6 +220,43 @@ test("on a phone, logging from far down Also log keeps the notice and its Undo o
   await expect(page.getByText(/^Undone\./)).toBeInViewport({ ratio: 1 });
 });
 
+test("each Log button and Undo button names its line", async ({ page }) => {
+  await page.goto("/log");
+  const buttons = page.getByRole("listitem").getByRole("button", { name: /^Log / });
+  expect(await buttons.count()).toBeGreaterThan(3);
+  const names = await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+  expect(new Set(names).size).toBe(names.length);
+
+  // A line with a form: its toggle and its send button both name the line.
+  await page.getByRole("button", { name: "Log Q a beatdown", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Close Q a beatdown", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Log for .+: Q a beatdown$/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  const undo = loggedNotice(page).getByRole("button", { name: /^Undo 2ndF event, / });
+  await expect(undo).toBeVisible();
+  await page.goto("/me");
+  await page.getByRole("button", { name: /^Undo 2ndF event, / }).first().click();
+  await expect(page.getByRole("button", { name: /^Undo 2ndF event, / })).toHaveCount(0);
+
+  // Two entries on one line and day differ by their note.
+  await page.goto("/log");
+  for (const note of ["Fake One", "Fake Two"]) {
+    await page.getByRole("button", { name: /^Log Bring an FNG/ }).click();
+    await page.getByLabel("Note").fill(note);
+    await page.getByRole("button", { name: /^Log for .+: Bring an FNG/ }).click();
+    await expect(loggedNotice(page)).toBeVisible();
+    await expect(page.getByLabel("Note")).toHaveCount(0);
+  }
+  await page.goto("/me");
+  for (const note of ["Fake One", "Fake Two"]) {
+    const one = page.getByRole("button", { name: new RegExp(`^Undo Bring an FNG.*, ${note}, `) });
+    await expect(one).toHaveCount(1);
+    await one.click();
+    await expect(one).toHaveCount(0);
+  }
+});
+
 test("a new day found offline waits for the signal, then shows today", async ({ page, context }) => {
   const after = localToday(AHEAD);
   await page.clock.install();
