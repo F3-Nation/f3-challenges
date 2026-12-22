@@ -73,3 +73,7 @@ Every organizer page and every organizer action calls `requireOrganizer()` itsel
 ## PAX data
 
 This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data.
+
+## License
+
+The code is under the [MIT License](LICENSE). The F3 and Iron Clad names, logos and artwork are not covered: another region brings its own.
