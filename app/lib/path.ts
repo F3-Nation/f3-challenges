@@ -2,7 +2,7 @@
 // it. Tier names, dates and caps all come from the season and rule rows: nothing
 // in this file knows a tier name, an activity slug or a 2027 date.
 import type { Tier } from "@/db/schema";
-import { addDays } from "./dates";
+import { addDays, weekStart } from "./dates";
 import { aosFor, isUsedUp, lineOn, progressText, type AoChoice, type LiveCredit, type LogLine } from "./log-lines";
 
 const byPoints = (tiers: Tier[]) => [...tiers].sort((a, b) => a.points - b.points);
@@ -68,6 +68,29 @@ export function recentNoPostDays(
     if (!posted.has(day)) days.push(day);
   }
   return checked ? days : null;
+}
+
+export type WeekDay = {
+  day: string;
+  /** posted: a live post. open: a past day with none. today: none yet. later: not here yet. off: outside the season. */
+  state: "posted" | "open" | "today" | "later" | "off";
+};
+
+/** Monday to Sunday of the week that holds `today`, and how each day stands for a post. */
+export function weekOf(
+  live: Pick<LiveCredit, "day" | "isPost">[],
+  s: { startsOn: string; endsOn: string },
+  today: string,
+): WeekDay[] {
+  const posted = new Set(live.filter((c) => c.isPost).map((c) => c.day));
+  const state = (day: string): WeekDay["state"] => {
+    if (day < s.startsOn || day > s.endsOn) return "off";
+    if (posted.has(day)) return "posted";
+    if (day === today) return "today";
+    return day < today ? "open" : "later";
+  };
+  const monday = weekStart(today);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((day) => ({ day, state: state(day) }));
 }
 
 /** The cookie that holds a PAX's goal on one device: `<seasonId>:<tier name>`. */

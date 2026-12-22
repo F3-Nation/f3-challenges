@@ -608,7 +608,7 @@ export function voidText(changes: Pick<AwardChanges, "paid" | "voided">, when: "
 }
 
 export type AwardProgress = {
-  /** "6 Pack: 4 of 6 days this week, Monday to Saturday", or null when the 6 Pack is not open. */
+  /** "6 Pack: 4 of 6 days logged this week, Monday to Saturday", or null when the 6 Pack is not open. */
   sixPack: string | null;
   /** "Gauntlet: 2 of 3 AOs this month", or null when the Gauntlet is not open. */
   gauntlet: string | null;
@@ -659,7 +659,7 @@ export async function awardProgress(db: Db, paxId: string, seasonId: string, tod
     else if (new Date(`${today}T00:00:00Z`).getUTCDay() === 0) sixPack = sundaySixPack(days, today, s);
     else if (monday < s.startsOn) sixPack = `6 Pack: the season starts ${dot(s.startsOn)}, so this week cannot make a 6 Pack.`;
     else if (addDays(monday, 5) > s.endsOn) sixPack = `6 Pack: the season ends ${dot(s.endsOn)}, so this week cannot make a 6 Pack.`;
-    else sixPack = `6 Pack: ${days} of 6 days this week, Monday to Saturday`;
+    else sixPack = `6 Pack: ${days} of 6 days logged this week, Monday to Saturday`;
   }
 
   const gauntletLine = state.lines.get(GAUNTLET);

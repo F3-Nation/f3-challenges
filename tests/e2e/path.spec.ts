@@ -10,17 +10,26 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/me");
 });
 
-const path = (page: Page) => page.getByRole("region", { name: "Your path" });
-// A chip is a link to /log?day=YYYY-MM-DD.
-const chips = (page: Page) => path(page).locator('a[href^="/log?day="]');
-const goalButtons = (page: Page) => path(page).locator("form").getByRole("button");
-const paceLine = (page: Page) => path(page).locator("[data-pace]");
+const total = (page: Page) => page.getByRole("region", { name: "Your total" });
+const week = (page: Page) => page.getByRole("region", { name: "Your week" });
+// A past day with no post is a link to /log?day=YYYY-MM-DD, in the strip or under last week.
+const chips = (page: Page) => week(page).locator('a[href^="/log?day="]');
+const goalButtons = (page: Page) => total(page).locator("form").getByRole("button");
+const paceLine = (page: Page) => total(page).locator("[data-pace]");
+
+/** Unfolds last week's days, when there are any. On a Monday they are the only ones. */
+async function showLastWeek(page: Page) {
+  const summary = week(page).locator("summary");
+  if (await summary.count()) await summary.click();
+}
+
+const ofTier = (name: string) => new RegExp(`^${name} `);
 
 /** Presses a goal button. Like signIn, copies the Secure cookie over, which WebKit on Linux drops on plain http. */
 async function pickGoal(page: Page, name: string) {
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/me"),
-    goalButtons(page).filter({ hasText: new RegExp(`^${name}$`) }).click(),
+    goalButtons(page).filter({ hasText: ofTier(name) }).click(),
   ]);
   const goal = /(?:^|\n)ic_goal=([^;]+)/.exec((await response.headerValue("set-cookie")) ?? "")?.[1];
   if (!goal) throw new Error("the goal button set no cookie");
@@ -28,9 +37,10 @@ async function pickGoal(page: Page, name: string) {
 }
 
 test("a no-post day chip opens /log with that day picked", async ({ page }) => {
-  await expect(path(page).getByRole("heading", { name: "No post logged yet" })).toBeVisible();
-  await expect(path(page)).toContainText("Rest days show here too. Tap a day you worked out to log it.");
-  await expect(path(page)).not.toContainText(/closes|expires/i);
+  await expect(week(page).getByRole("heading", { name: "This week" })).toBeVisible();
+  await expect(week(page).locator("ol > li")).toHaveCount(7);
+  await showLastWeek(page);
+  await expect(week(page)).not.toContainText(/closes|expires/i);
   expect(await chips(page).count()).toBeGreaterThan(0);
 
   const chip = chips(page).first();
@@ -42,6 +52,7 @@ test("a no-post day chip opens /log with that day picked", async ({ page }) => {
 });
 
 test("after a day link, the menu's Log link goes back to today", async ({ page }) => {
+  await showLastWeek(page);
   const chip = chips(page).first();
   const day = new URL((await chip.getAttribute("href"))!, "http://localhost").searchParams.get("day")!;
   await chip.click();
@@ -55,7 +66,8 @@ test("after a day link, the menu's Log link goes back to today", async ({ page }
 });
 
 test("each Log it for link names its line", async ({ page }) => {
-  const links = path(page).getByRole("listitem").filter({ hasText: "Log it for" }).getByRole("link");
+  await page.locator("summary", { hasText: "Points still open" }).click();
+  const links = page.getByRole("link", { name: /^Log it for / });
   expect(await links.count()).toBeGreaterThan(0);
   const names = await links.evaluateAll((all) => all.map((a) => a.getAttribute("aria-label")));
   expect(names.every((n) => /^Log it for .+: .+/.test(n ?? ""))).toBe(true);
@@ -71,15 +83,9 @@ test("a day that is not one of the PAX's days leaves /log on Today", async ({ pa
   }
 });
 
-test("Earlier days goes to /log", async ({ page }) => {
-  await path(page).getByRole("link", { name: "Earlier days" }).click();
-  await page.waitForURL("**/log");
-  await expect(page.getByLabel("Day")).toBeVisible();
-});
-
 test("the goal buttons switch the pace line, and the goal survives a reload", async ({ page }) => {
   const buttons = goalButtons(page);
-  const names = (await buttons.allTextContents()).map((t) => t.trim());
+  const names = (await buttons.allTextContents()).map((t) => t.trim().split(" ")[0]);
   expect(names.length).toBeGreaterThan(1);
   const first = names[0];
   const last = names.at(-1)!;
@@ -87,7 +93,7 @@ test("the goal buttons switch the pace line, and the goal survives a reload", as
   // Another tier, then back: each press moves the pressed button and the sentence.
   for (const name of [last, first]) {
     await pickGoal(page, name);
-    await expect(buttons.filter({ hasText: new RegExp(`^${name}$`) })).toHaveAttribute("aria-pressed", "true");
+    await expect(buttons.filter({ hasText: ofTier(name) })).toHaveAttribute("aria-pressed", "true");
     await expect(paceLine(page)).toContainText(name);
     await expect(paceLine(page)).not.toContainText(/behind/i);
   }
@@ -96,13 +102,13 @@ test("the goal buttons switch the pace line, and the goal survives a reload", as
   await expect(paceLine(page)).toContainText(/points a week|more by|reached/);
 
   await page.reload();
-  await expect(buttons.filter({ hasText: new RegExp(`^${last}$`) })).toHaveAttribute("aria-pressed", "true");
-  await expect(buttons.filter({ hasText: new RegExp(`^${first}$`) })).toHaveAttribute("aria-pressed", "false");
+  await expect(buttons.filter({ hasText: ofTier(last) })).toHaveAttribute("aria-pressed", "true");
+  await expect(buttons.filter({ hasText: ofTier(first) })).toHaveAttribute("aria-pressed", "false");
   await expect(paceLine(page)).toContainText(last);
 });
 
 test("the reminder link downloads a calendar file with no personal link in it", async ({ page, baseURL }) => {
-  const link = path(page).getByRole("link", { name: "Add a daily reminder to your calendar" });
+  const link = page.getByRole("link", { name: "Add a daily reminder to your calendar" });
   await expect(link).toHaveAttribute("href", "/reminder.ics");
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   expect(download.suggestedFilename()).toBe("reminder.ics");
@@ -119,7 +125,9 @@ test("the reminder link downloads a calendar file with no personal link in it", 
 });
 
 test("the chips, goal buttons and links are 44 px tall, and nothing overflows at 390 px", async ({ page }) => {
-  const targets = path(page).locator("a, button");
+  await showLastWeek(page);
+  await page.locator("summary", { hasText: "Points still open" }).click();
+  const targets = page.locator("main").locator("a:visible, button:visible, summary:visible");
   expect(await targets.count()).toBeGreaterThan(3);
   for (const target of await targets.all()) {
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);

@@ -11,16 +11,21 @@ export const NOT_SAVED =
 
 /**
  * Undo for one entry. The request id is kept until an undo succeeds, so a tap
- * repeated after a dropped connection cannot undo twice.
+ * repeated after a dropped connection cannot undo twice. Its parent is a
+ * wrapping flex row: a message takes a line of its own under the row, so it
+ * never squeezes the text beside the button.
  */
 export function UndoButton({
   entryId,
   what,
+  quiet = false,
   onDone,
 }: {
   entryId: string;
   /** The entry, for a screen reader: "Post at an AO, Tue, Dec 22". */
   what: string;
+  /** Words only, for a long list where a box on every row is too much. */
+  quiet?: boolean;
   onDone?: (total: number, awards?: string) => void;
 }) {
   // On a new day nothing may undo until the new view lands.
@@ -63,20 +68,22 @@ export function UndoButton({
   }
 
   return (
-    <span className="inline-flex flex-col items-start">
+    <span className="contents">
       <button
         type="button"
         onClick={() => void undo()}
         disabled={busy || view.locked}
         aria-label={busy ? undefined : `Undo ${what}`}
-        className="min-h-11 rounded-xl border-2 border-line-strong px-4 font-semibold text-ink disabled:opacity-60"
+        className={`min-h-11 shrink-0 rounded-xl font-semibold disabled:opacity-60 ${
+          quiet ? "px-2 text-sm text-ink-muted underline underline-offset-2" : "border-2 border-line-strong px-4 text-ink"
+        }`}
       >
         {busy ? "Saving" : "Undo"}
       </button>
       {shown && (
         <span
           role={shown.error ? "alert" : "status"}
-          className={`mt-1 text-sm font-semibold ${shown.error ? "text-danger-ink" : "text-ink"}`}
+          className={`order-last basis-full pb-1 pr-3 text-sm font-semibold ${shown.error ? "text-danger-ink" : "text-ink"}`}
         >
           {shown.text}
         </span>
