@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Medal } from "@phosphor-icons/react/dist/ssr";
 import { and, asc, eq } from "drizzle-orm";
 import { countText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
+import { loadCopy } from "@/app/lib/load-copy";
 import { localToday } from "@/app/lib/dates";
 import { currentSeason } from "@/app/lib/season";
 import { Nav } from "@/app/nav";
@@ -32,7 +33,7 @@ export default async function Scorecard() {
 
   // Before the season opens, the rules of its first day, so early links see the full card.
   const day = scorecardDay(s, localToday(s.timezone));
-  const [activities, rules] = await Promise.all([
+  const [activities, rules, { scorecard: copy }] = await Promise.all([
     db
       .select()
       .from(activity)
@@ -43,6 +44,7 @@ export default async function Scorecard() {
       .from(activityRule)
       .innerJoin(activity, eq(activity.id, activityRule.activityId))
       .where(eq(activity.seasonId, s.id)),
+    loadCopy(),
   ]);
 
   const inForce = rulesOn(rules.map((x) => x.r), day);
@@ -56,13 +58,13 @@ export default async function Scorecard() {
     <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
       <Nav current="/scorecard" />
       <h1 className="text-2xl font-black">{s.name} scorecard</h1>
-      <p className="mt-1 text-ink-muted">Points for each line. Your own totals are on your page.</p>
+      <p className="mt-1 text-ink-muted">{copy.intro}</p>
 
       <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
         {(["core", "special"] as const).map((name) => (
           <section key={name} className="mt-6">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
-              {name === "core" ? "Every day lines" : "Specials"}
+              {name === "core" ? copy.core : copy.specials}
             </h2>
             <ul className="mt-2 space-y-2">
               {section(name).map(({ a, rule }) => (
@@ -81,7 +83,7 @@ export default async function Scorecard() {
       </div>
 
       <section className="mt-8 lg:max-w-3xl">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Podium levels</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">{copy.podium}</h2>
         <ul className="mt-2 space-y-2 md:grid md:grid-cols-3 md:gap-3 md:space-y-0">
           {s.tiers.map((t) => (
             <li key={t.name} className="flex items-center gap-3 rounded-xl bg-sunken p-3">

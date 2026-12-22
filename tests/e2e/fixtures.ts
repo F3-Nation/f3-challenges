@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test as base, expect, type Page } from "@playwright/test";
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
@@ -41,18 +43,28 @@ async function fakeF3Api() {
   return serveFakeF3(state);
 }
 
+/** The published site copy on a local port, in place of S3. */
+async function fakeCopyFile(text: string) {
+  const server = createServer((_, res) => res.end(text)).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => server.close() };
+}
+
 /**
  * Each worker runs `next start` on the fake database its tests ask for, so the
  * two databases never need two servers at once. With `fakeF3`, the server has
- * a made-up key and reads a fake F3 Nation API on this machine.
+ * a made-up key and reads a fake F3 Nation API on this machine. With
+ * `publishedCopy`, it reads that text as the published site copy.
  */
-export const test = base.extend<object, { database: string; fakeF3: boolean; server: string }>({
+export const test = base.extend<object, { database: string; fakeF3: boolean; publishedCopy: string; server: string }>({
   database: [MAIN, { option: true, scope: "worker" }],
   fakeF3: [false, { option: true, scope: "worker" }],
+  publishedCopy: ["", { option: true, scope: "worker" }],
   server: [
-    async ({ database, fakeF3 }, provide) => {
+    async ({ database, fakeF3, publishedCopy }, provide) => {
       const url = `http://localhost:${PORT}`;
       const f3 = fakeF3 ? await fakeF3Api() : null;
+      const copy = publishedCopy ? await fakeCopyFile(publishedCopy) : null;
       const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], {
         env: {
           ...process.env,
@@ -62,6 +74,7 @@ export const test = base.extend<object, { database: string; fakeF3: boolean; ser
           BETTER_AUTH_URL: url,
           BETTER_AUTH_SECRET: "e2e-only-better-auth-secret-not-used-anywhere-else",
           // apiBase obeys F3_NATION_API_URL only for localhost off Lambda.
+          COPY_URL: copy?.url ?? "",
           ...(f3 ? { F3_NATION_API_KEY: "e2e-fake-f3-key-not-a-real-one", F3_NATION_API_URL: f3.url } : {}),
         },
         stdio: ["ignore", "pipe", "inherit"],
@@ -76,6 +89,7 @@ export const test = base.extend<object, { database: string; fakeF3: boolean; ser
           await once(server, "exit");
         }
         await f3?.close();
+        copy?.close();
       }
     },
     { scope: "worker", timeout: 60_000 },

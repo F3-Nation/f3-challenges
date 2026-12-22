@@ -67,6 +67,8 @@ type Props = {
   live: LiveCredit[];
   /** The total and tier card, drawn first; on wide screens it sits in the sticky left column. */
   total?: ReactNode;
+  /** The heading over every line but the post. */
+  otherLines: string;
 };
 
 /**
@@ -100,7 +102,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, total }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, total, otherLines }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   // By data, never by slug: see postLineOf.
@@ -357,7 +359,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
       </div>
 
       <div>
-        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted lg:mt-2">Also log</h2>
+        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted lg:mt-2">{otherLines}</h2>
         <ul className={LINE_LIST}>{rows(others.filter((l) => !earlier.includes(l)))}</ul>
         {earlier.length > 0 && (
           <details className="mt-4">

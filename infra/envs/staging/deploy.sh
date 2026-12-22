@@ -8,6 +8,7 @@ terraform -chdir=infra/envs/staging init -input=false >/dev/null
 terraform -chdir=infra/envs/staging apply -input=false -auto-approve
 bucket="$(terraform -chdir=infra/envs/staging output -raw assets_bucket)"
 dist="$(terraform -chdir=infra/envs/staging output -raw distribution_id)"
+# content/ holds the published site copy. Never upload to it, and never add --delete.
 aws s3 sync out/assets/_next/static "s3://$bucket/_next/static" --cache-control 'public,max-age=31536000,immutable'
-aws s3 sync out/assets "s3://$bucket" --exclude '_next/*' --cache-control 'public,max-age=3600'
+aws s3 sync out/assets "s3://$bucket" --exclude '_next/*' --exclude 'content/*' --cache-control 'public,max-age=3600'
 aws cloudfront create-invalidation --distribution-id "$dist" --paths '/*' --query Invalidation.Id --output text
