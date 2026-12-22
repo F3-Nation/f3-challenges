@@ -9,6 +9,7 @@ import {
   useState,
   type ComponentProps,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { CaretDown, Medal } from "@phosphor-icons/react";
 import {
@@ -64,6 +65,8 @@ type Props = {
   /** The date this page was drawn for. It names the weeks in the Day picker. */
   today: string;
   live: LiveCredit[];
+  /** The total and tier card, drawn first; on wide screens it sits in the sticky left column. */
+  total?: ReactNode;
 };
 
 /**
@@ -97,7 +100,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, total }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   // By data, never by slug: see postLineOf.
@@ -160,8 +163,8 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
     }
     form.set("viewDay", view.viewDay);
     const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => {
-      const v = form.get(k);
-      return typeof v === "string" ? v : "";
+        const v = form.get(k);
+        return typeof v === "string" ? v : "";
     }).join("|");
     const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
     attempt.current = { key, id };
@@ -237,129 +240,139 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
     });
 
   return (
-    <div>
-      {notice && (
-        <div
-          role={notice.kind === "error" ? "alert" : "status"}
-          className={`sticky top-2 z-10 mb-4 rounded-xl border-2 p-3 ${
-            notice.kind === "error"
-              ? "border-danger-line bg-danger-surface text-danger-ink"
-              : notice.kind === "newDay"
-                ? "border-line-strong bg-sunken text-ink"
-                : "border-ok-line bg-ok-surface text-ok-ink"
-          }`}
-        >
-          {notice.kind === "logged" && (
-            <>
-              <p className="font-semibold">
-                Logged: {notice.name} for {shortDay(notice.day)}. {notice.points > 0 ? `+${notice.points}. ` : ""}
-                Total {notice.total}.
-              </p>
-              {notice.progress && (
-                <p>
-                  {notice.progress.text}
-                </p>
-              )}
-              {notice.awards && <p className="font-semibold">{notice.awards}</p>}
-              {notice.crossed && (
-                <p className="flex items-center gap-2 font-bold">
-                  <Medal weight="fill" aria-hidden className="size-6 shrink-0" />
-                  You reached {notice.crossed}.
-                </p>
-              )}
-              <div className="mt-2">
-                <UndoButton
-                  key={notice.entryId}
-                  entryId={notice.entryId}
-                  onDone={(total, awards) => setNotice({ kind: "undone", total, awards })}
-                />
-              </div>
-            </>
-          )}
-          {notice.kind === "undone" && (
-            <p className="font-semibold">
-              Undone. {notice.awards ? `${notice.awards} ` : ""}Total {notice.total}.
-            </p>
-          )}
-          {notice.kind === "newDay" && <p className="font-semibold">{NEW_DAY_MESSAGE}</p>}
-          {notice.kind === "error" && <p className="font-semibold">{notice.reason}</p>}
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block text-sm font-semibold">
-          Day
-          <Select ref={dayRef} value={day} onChange={(e) => setDay(e.target.value)}>
-            {dayGroups(days, today).map((g) => (
-              <optgroup key={g.label} label={g.label}>
-                {g.days.map((d) => (
-                  <option key={d.day} value={d.day}>
-                    {d.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-        </label>
-        <label className="block text-sm font-semibold">
-          AO
-          <Select id="ao-picker" ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
-            <option value="">Pick an AO</option>
-            {postAos.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-      </div>
-      {someHidden && (
-        <button
-          type="button"
-          aria-controls="ao-picker"
-          onClick={() => {
-            // The button goes away on press; focus moves to the picker it widened.
-            setAllFor(day);
-            aoRef.current?.focus();
-          }}
-          className="mt-1 min-h-11 text-sm font-semibold text-ink underline"
-        >
-          Show all AOs
-        </button>
-      )}
-
-      {post && (
-        <form onSubmit={send} autoComplete="off" className="mt-4">
-          <input type="hidden" name="activityId" value={post.id} />
-          <input type="hidden" name="aoId" value={aoId} />
-          <input type="hidden" name="day" value={day} />
-          <button
-            data-main-action
-            disabled={busy || postDone || !aoId || !postOn}
-            className="min-h-20 w-full rounded-2xl bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:bg-idle disabled:text-on-idle"
+    <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
+      {/* No box below lg, so the notice sticks over the whole form. From lg the column
+          scrolls by itself when the window is too short for it, so its button is always in reach. */}
+      <div className="contents lg:sticky lg:top-4 lg:-mx-1 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
+        {total}
+        {notice && (
+          <div
+            role={notice.kind === "error" ? "alert" : "status"}
+            className={`sticky top-2 z-10 mb-4 rounded-xl border-2 p-3 ${
+              notice.kind === "error"
+                ? "border-danger-line bg-danger-surface text-danger-ink"
+                : notice.kind === "newDay"
+                  ? "border-line-strong bg-sunken text-ink"
+                  : "border-ok-line bg-ok-surface text-ok-ink"
+            }`}
           >
-            {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
-            <span className="block text-base font-semibold">
-              {aoId ? `${aoName}, ${shortDay(day)}` : "Pick an AO first"}
-              {postOn?.points ? ` · ${postOn.points} point${postOn.points === 1 ? "" : "s"}` : ""}
-            </span>
-          </button>
-        </form>
-      )}
+            {notice.kind === "logged" && (
+              <>
+                <p className="font-semibold">
+                  Logged: {notice.name} for {shortDay(notice.day)}. {notice.points > 0 ? `+${notice.points}. ` : ""}
+                  Total {notice.total}.
+                </p>
+                {notice.progress && (
+                  <p>
+                    {notice.progress.text}
+                  </p>
+                )}
+                {notice.awards && <p className="font-semibold">{notice.awards}</p>}
+                {notice.crossed && (
+                  <p className="flex items-center gap-2 font-bold">
+                    <Medal weight="fill" aria-hidden className="size-6 shrink-0" />
+                    You reached {notice.crossed}.
+                  </p>
+                )}
+                <div className="mt-2">
+                  <UndoButton
+                    key={notice.entryId}
+                    entryId={notice.entryId}
+                    onDone={(total, awards) => setNotice({ kind: "undone", total, awards })}
+                  />
+                </div>
+              </>
+            )}
+            {notice.kind === "undone" && (
+              <p className="font-semibold">
+                Undone. {notice.awards ? `${notice.awards} ` : ""}Total {notice.total}.
+              </p>
+            )}
+            {notice.kind === "newDay" && <p className="font-semibold">{NEW_DAY_MESSAGE}</p>}
+            {notice.kind === "error" && <p className="font-semibold">{notice.reason}</p>}
+          </div>
+        )}
 
-      <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted">Also log</h2>
-      <ul className="mt-2 space-y-2">{rows(others.filter((l) => !earlier.includes(l)))}</ul>
-      {earlier.length > 0 && (
-        <details className="mt-4">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-ink-muted">
-            Earlier specials ({earlier.length})
-          </summary>
-          <ul className="mt-2 space-y-2">{rows(earlier)}</ul>
-        </details>
-      )}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm font-semibold">
+            Day
+            <Select ref={dayRef} value={day} onChange={(e) => setDay(e.target.value)}>
+              {dayGroups(days, today).map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.days.map((d) => (
+                    <option key={d.day} value={d.day}>
+                      {d.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+          </label>
+          <label className="block text-sm font-semibold">
+            AO
+            <Select id="ao-picker" ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
+              <option value="">Pick an AO</option>
+              {postAos.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </div>
+        {someHidden && (
+          <button
+            type="button"
+            aria-controls="ao-picker"
+            onClick={() => {
+              // The button goes away on press; focus moves to the picker it widened.
+              setAllFor(day);
+              aoRef.current?.focus();
+            }}
+            className="mt-1 min-h-11 text-sm font-semibold text-ink underline"
+          >
+            Show all AOs
+          </button>
+        )}
+
+        {post && (
+          <form onSubmit={send} autoComplete="off" className="mt-4">
+            <input type="hidden" name="activityId" value={post.id} />
+            <input type="hidden" name="aoId" value={aoId} />
+            <input type="hidden" name="day" value={day} />
+            <button
+              data-main-action
+              disabled={busy || postDone || !aoId || !postOn}
+              className="min-h-20 w-full rounded-2xl bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:bg-idle disabled:text-on-idle"
+            >
+              {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
+              <span className="block text-base font-semibold">
+                {aoId ? `${aoName}, ${shortDay(day)}` : "Pick an AO first"}
+                {postOn?.points ? ` · ${postOn.points} point${postOn.points === 1 ? "" : "s"}` : ""}
+              </span>
+            </button>
+          </form>
+        )}
+      </div>
+
+      <div>
+        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted lg:mt-2">Also log</h2>
+        <ul className={LINE_LIST}>{rows(others.filter((l) => !earlier.includes(l)))}</ul>
+        {earlier.length > 0 && (
+          <details className="mt-4">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-ink-muted">
+              Earlier specials ({earlier.length})
+            </summary>
+            <ul className={LINE_LIST}>{rows(earlier)}</ul>
+          </details>
+        )}
+      </div>
     </div>
   );
 }
+
+// One column on a phone; two side by side on a wide screen.
+const LINE_LIST = "mt-2 space-y-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-3 xl:space-y-0";
 
 function LineRow({
   line,

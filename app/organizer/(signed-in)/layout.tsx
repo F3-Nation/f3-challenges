@@ -18,7 +18,7 @@ const LINKS = [
 export default async function OrganizerLayout({ children }: { children: React.ReactNode }) {
   const { name } = await requireOrganizer();
   return (
-    <div className="mx-auto max-w-3xl p-4 pb-12">
+    <div className="mx-auto max-w-3xl p-4 pb-12 md:px-8 lg:max-w-6xl">
       <BackupBanner />
       <AttendanceBanner />
       <header className="mb-4 border-b border-line pb-2">

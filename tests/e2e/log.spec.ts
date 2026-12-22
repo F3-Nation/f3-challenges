@@ -206,6 +206,20 @@ test("a Logged notice and its Undo survive the new-day refresh", async ({ page }
   await expect(page.getByText(/^Undone\./)).toBeVisible();
 });
 
+test("on a phone, logging from far down Also log keeps the notice and its Undo on screen", async ({ page }) => {
+  await page.goto("/log");
+  // A one-tap line near the end of the list, so the page is scrolled well past the top.
+  const log = page.getByRole("listitem").filter({ hasText: "Read Freed to Lead" }).getByRole("button", { name: "Log" });
+  await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  await log.click();
+  const notice = loggedNotice(page);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(notice.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
+  await undoLogged(page);
+  await expect(page.getByText(/^Undone\./)).toBeInViewport({ ratio: 1 });
+});
+
 test("a new day found offline waits for the signal, then shows today", async ({ page, context }) => {
   const after = localToday(AHEAD);
   await page.clock.install();

@@ -23,7 +23,7 @@ export default async function Scorecard() {
   const s = await currentSeason(db);
   if (!s)
     return (
-      <main className="mx-auto max-w-md p-4">
+      <main className="mx-auto max-w-md p-4 md:max-w-3xl md:px-8 lg:max-w-6xl">
         <Nav current="/scorecard" />
         <h1 className="text-2xl font-black">Scorecard</h1>
         <p className="mt-2">No challenge is open right now.</p>
@@ -53,34 +53,36 @@ export default async function Scorecard() {
   const section = (name: "core" | "special") => lines.filter((l) => l.a.section === name);
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12">
+    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
       <Nav current="/scorecard" />
       <h1 className="text-2xl font-black">{s.name} scorecard</h1>
       <p className="mt-1 text-ink-muted">Points for each line. Your own totals are on your page.</p>
 
-      {(["core", "special"] as const).map((name) => (
-        <section key={name} className="mt-6">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
-            {name === "core" ? "Every day lines" : "Specials"}
-          </h2>
-          <ul className="mt-2 space-y-2">
-            {section(name).map(({ a, rule }) => (
-              <li key={a.id} className="flex items-start gap-3 rounded-xl border border-line bg-raised p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{a.name}</p>
-                  <p className="text-sm text-ink-muted">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
-                  {lineHint(a) && <p className="text-sm text-ink-muted">{lineHint(a)}</p>}
-                </div>
-                <p className="shrink-0 text-lg font-black">{rule.points}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        {(["core", "special"] as const).map((name) => (
+          <section key={name} className="mt-6">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
+              {name === "core" ? "Every day lines" : "Specials"}
+            </h2>
+            <ul className="mt-2 space-y-2">
+              {section(name).map(({ a, rule }) => (
+                <li key={a.id} className="flex items-start gap-3 rounded-xl border border-line bg-raised p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{a.name}</p>
+                    <p className="text-sm text-ink-muted">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
+                    {lineHint(a) && <p className="text-sm text-ink-muted">{lineHint(a)}</p>}
+                  </div>
+                  <p className="shrink-0 text-lg font-black">{rule.points}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
 
-      <section className="mt-8">
+      <section className="mt-8 lg:max-w-3xl">
         <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">Podium levels</h2>
-        <ul className="mt-2 space-y-2">
+        <ul className="mt-2 space-y-2 md:grid md:grid-cols-3 md:gap-3 md:space-y-0">
           {s.tiers.map((t) => (
             <li key={t.name} className="flex items-center gap-3 rounded-xl bg-sunken p-3">
               <Medal size={22} weight="fill" aria-hidden className={TIER_COLORS[t.name] ?? "text-ink-muted"} />
