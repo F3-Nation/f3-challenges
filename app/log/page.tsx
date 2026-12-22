@@ -39,6 +39,8 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
           <>
             <h1 className="sr-only">Log for {view.seasonName}</h1>
             <LogForm
+              // A link to another day, or the menu's Log link, starts the form over on that day.
+              key={typeof day === "string" ? day : ""}
               total={
                 <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-sunken p-4">
                   <TierProgress total={view.total} tiers={view.tiers} />

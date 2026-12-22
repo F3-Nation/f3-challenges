@@ -96,7 +96,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
 }
 
 /**
- * Not remounted on a new day, so the last "Logged" notice and its Undo, the
+ * Remounted only when the link's ?day changes, never on a new day, so the last "Logged" notice and its Undo, the
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
@@ -278,6 +278,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
                   <UndoButton
                     key={notice.entryId}
                     entryId={notice.entryId}
+                    what={`${notice.name}, ${shortDay(notice.day)}`}
                     onDone={(total, awards) => setNotice({ kind: "undone", total, awards })}
                   />
                 </div>
@@ -440,7 +441,7 @@ function LineRow({
               unit={line.unit ?? "amount"}
               inputProps={{ required: true }}
               button={
-                <button disabled={busy} className={LOG_BUTTON}>
+                <button disabled={busy} aria-label={saving ? undefined : `Log ${line.name}`} className={LOG_BUTTON}>
                   {saving ? "Saving" : "Log"}
                 </button>
               }
@@ -459,14 +460,19 @@ function LineRow({
             {status}
           </span>
         ) : needsForm ? (
-          <OpenFormButton onClick={onToggle} disabled={locked} aria-expanded={open}>
+          <OpenFormButton
+            onClick={onToggle}
+            disabled={locked}
+            aria-expanded={open}
+            aria-label={`${open ? "Close" : "Log"} ${line.name}`}
+          >
             {open ? "Close" : "Log"}
           </OpenFormButton>
         ) : (
           <form onSubmit={submit} autoComplete="off" className="shrink-0">
             <input type="hidden" name="activityId" value={line.id} />
             <input type="hidden" name="day" value={day} />
-            <LogButton disabled={busy} />
+            <LogButton disabled={busy} aria-label={`Log ${line.name}`} />
           </form>
         )}
       </LineHead>
@@ -504,7 +510,11 @@ function LineRow({
               />
             </label>
           )}
-          <button disabled={busy} className={`${LOG_BUTTON} w-full`}>
+          <button
+            disabled={busy}
+            aria-label={saving ? undefined : `Log for ${shortDay(day)}: ${line.name}`}
+            className={`${LOG_BUTTON} w-full`}
+          >
             {saving ? "Saving" : `Log for ${shortDay(day)}`}
           </button>
         </form>

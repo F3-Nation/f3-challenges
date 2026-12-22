@@ -107,7 +107,11 @@ export function PathCard({ path }: { path: PathView }) {
                   {r.points !== null ? `: ${r.points} points` : ""}
                 </p>
                 {r.progress && <p className="text-sm text-ink-muted">{r.progress}</p>}
-                <Link href={`/log?day=${r.openDay}`} className={LINK}>
+                <Link
+                  href={`/log?day=${r.openDay}`}
+                  aria-label={`Log it for ${shortDay(r.openDay)}: ${r.name}`}
+                  className={LINK}
+                >
                   Log it for {shortDay(r.openDay)}
                 </Link>
               </li>

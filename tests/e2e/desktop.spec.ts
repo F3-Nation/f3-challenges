@@ -28,7 +28,7 @@ test("on a wide screen /log puts the log button beside the Also log list, and it
   expect(heading.x).toBeGreaterThan(button.x + button.width);
   await noSidewaysScroll(page);
 
-  await page.getByLabel("AO").selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "AO" }).selectOption({ index: 1 });
   await main.click();
   const logged = page.getByRole("status").filter({ hasText: /^Logged:/ });
   await expect(logged).toBeVisible();
@@ -39,7 +39,7 @@ test("on a wide screen /log puts the log button beside the Also log list, and it
 test("in a short window the /log column scrolls to its log button, and the notice stays in view", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 500 });
   await page.goto("/log");
-  await page.getByLabel("AO").selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "AO" }).selectOption({ index: 1 });
   const main = page.locator("[data-main-action]");
   await main.click();
   const logged = page.getByRole("status").filter({ hasText: /^Logged:/ });

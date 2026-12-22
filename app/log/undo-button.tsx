@@ -15,11 +15,12 @@ export const NOT_SAVED =
  */
 export function UndoButton({
   entryId,
-  label = "Undo",
+  what,
   onDone,
 }: {
   entryId: string;
-  label?: string;
+  /** The entry, for a screen reader: "Post at an AO, Tue, Dec 22". */
+  what: string;
   onDone?: (total: number, awards?: string) => void;
 }) {
   // On a new day nothing may undo until the new view lands.
@@ -67,9 +68,10 @@ export function UndoButton({
         type="button"
         onClick={() => void undo()}
         disabled={busy || view.locked}
+        aria-label={busy ? undefined : `Undo ${what}`}
         className="min-h-11 rounded-xl border-2 border-line-strong px-4 font-semibold text-ink disabled:opacity-60"
       >
-        {busy ? "Saving" : label}
+        {busy ? "Saving" : "Undo"}
       </button>
       {shown && (
         <span

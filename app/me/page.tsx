@@ -80,7 +80,12 @@ export default async function Me() {
                             {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
                             {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
                           </div>
-                          {r.canUndo && <UndoButton entryId={r.id} />}
+                          {r.canUndo && (
+                            <UndoButton
+                              entryId={r.id}
+                              what={[r.name, r.aoName, r.amount, shortDay(day)].filter(Boolean).join(", ")}
+                            />
+                          )}
                         </div>
                       </li>
                     ))}
