@@ -264,6 +264,8 @@ To roll back to the version before this one, or to one from the list it prints:
 npm run copy:rollback -- prod [version id]
 ```
 
+A rollback publishes the earlier text as a new version, so running it twice returns to the version you just left. To go further back, name a version id. The first publish has nothing earlier to roll back to: publish the built-in text instead.
+
 To return to the built-in text, save it with `npm run copy:get -- defaults ~/defaults.json` and publish that file.
 
 ## Migrations
