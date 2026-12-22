@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isRealDate } from "@/app/lib/dates";
+import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Nav } from "@/app/nav";
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 export default async function Log({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const who = await currentPax();
   if (!who) redirect("/connect");
-  const view = await loadLogView(getDb(), who.id);
+  const [view, { log: copy }] = await Promise.all([loadLogView(getDb(), who.id), loadCopy()]);
   // A link from My page opens on its day, when that is a real day this PAX may pick.
   const { day } = await searchParams;
   const initialDay =
@@ -33,7 +34,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
         {view.state === "closed" ? (
           <>
             <h1 className="mt-2 text-3xl font-black">{view.message}</h1>
-            {view.upcoming && <p className="mt-2 text-ink-muted">Come back then and tap once to log your post.</p>}
+            {view.upcoming && <p className="mt-2 text-ink-muted">{copy.beforeOpening}</p>}
           </>
         ) : (
           <>
@@ -53,6 +54,7 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
               initialDay={initialDay}
               today={view.today}
               live={view.live}
+              otherLines={copy.otherLines}
             />
           </>
         )}

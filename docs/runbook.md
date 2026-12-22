@@ -240,6 +240,34 @@ aws lambda list-versions-by-function --function-name ironclad-prod --query 'Vers
 
 A branch goes only to staging: `bash scripts/lambda/build-commit.sh && bash scripts/lambda/ship.sh staging`. Staging infrastructure changes wait for whoever holds the staging Terraform state.
 
+## Site copy
+
+The opening page, and the headings and help text on /log, /me and /scorecard, can change without a deploy. The app reads one JSON file, `content/site-copy.json` in its own environment's assets bucket, at most once a minute. `app/lib/site-copy.ts` lists the strings, their limits and their built-in text. Points, rules and tiers are not among them.
+
+- A string the file leaves out shows its built-in text. A published string wins over the code.
+- If the file is missing, slow or invalid, pages keep the last good copy, or the built-in text. `Site copy not refreshed` in the app log says why. Before the first publish it says 403, which is expected.
+- Deploys never touch the file. The bucket keeps earlier versions; the script refuses to write until Terraform has turned that on.
+- The file is public text: no PAX data.
+
+Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back.
+
+```bash
+aws sso login --profile f3muletown
+npm run copy:get -- prod ~/site-copy.json          # what shows now; it never replaces a file
+npm run copy:publish -- staging ~/site-copy.json   # after editing it
+npm run copy:publish -- prod ~/site-copy.json
+```
+
+To roll back to the version before this one, or to one from the list it prints:
+
+```bash
+npm run copy:rollback -- prod [version id]
+```
+
+A rollback publishes the earlier text as a new version, so running it twice returns to the version you just left. To go further back, name a version id. The first publish has nothing earlier to roll back to: publish the built-in text instead.
+
+To return to the built-in text, save it with `npm run copy:get -- defaults ~/defaults.json` and publish that file.
+
 ## Migrations
 
 A person runs prod migrations by hand before a deploy, from a clean worktree of the merged `origin/main`. deploy.sh refuses while any are pending.

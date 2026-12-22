@@ -30,6 +30,10 @@ locals {
   # Top-level files in public/ are served from S3; icons/ as a folder.
   public_paths = concat([for f in fileset("${path.module}/../../../public", "*") : "/${f}"], ["/icons/*"])
   lwa_layer    = "arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:27"
+
+  # The published site copy (docs/runbook.md, Site copy). scripts/copy-store.ts
+  # writes this key; no CloudFront path serves it and no deploy uploads to it.
+  copy_key = "content/site-copy.json"
 }
 
 data "aws_route53_zone" "root" {
@@ -72,6 +76,19 @@ resource "aws_iam_role_policy" "ssm" {
   })
 }
 
+resource "aws_iam_role_policy" "copy" {
+  name = "read-site-copy"
+  role = aws_iam_role.fn.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = ["${aws_s3_bucket.assets.arn}/${local.copy_key}"]
+    }]
+  })
+}
+
 resource "aws_cloudwatch_log_group" "fn" {
   name              = "/aws/lambda/${local.name}"
   retention_in_days = 14
@@ -100,6 +117,7 @@ resource "aws_lambda_function" "app" {
       BETTER_AUTH_URL              = "https://${local.domain}"
       PG_POOL_MAX                  = "2"
       NODE_OPTIONS                 = "--enable-source-maps"
+      COPY_URL                     = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
     }
   }
 
@@ -123,6 +141,27 @@ resource "aws_s3_bucket_public_access_block" "assets" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+# Keeps earlier site copy for rollback, whoever writes it. Deploys rewrite the
+# public files too, so old versions expire, except each file's newest ten.
+resource "aws_s3_bucket_versioning" "assets" {
+  bucket = aws_s3_bucket.assets.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "assets" {
+  bucket     = aws_s3_bucket.assets.id
+  depends_on = [aws_s3_bucket_versioning.assets]
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration {
+      noncurrent_days           = 30
+      newer_noncurrent_versions = 10
+    }
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "assets" {

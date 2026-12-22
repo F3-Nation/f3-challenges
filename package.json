@@ -22,10 +22,14 @@
     "import:aos": "tsx scripts/import-aos.ts",
     "organizer:add": "tsx scripts/add-organizer.ts",
     "import:form": "tsx scripts/import-form.ts",
+    "copy:get": "tsx scripts/site-copy.ts get",
+    "copy:publish": "tsx scripts/site-copy.ts publish",
+    "copy:rollback": "tsx scripts/site-copy.ts rollback",
     "package:lambda": "bash scripts/lambda/package.sh"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
+    "aws4fetch": "1.0.20",
     "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.3",
