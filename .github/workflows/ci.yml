@@ -61,3 +61,20 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
+  infra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra
+      - run: terraform -chdir=infra/envs/prod init -backend=false -input=false
+      - run: terraform -chdir=infra/envs/prod validate
+      - run: terraform -chdir=infra/envs/staging init -backend=false -input=false
+      - run: terraform -chdir=infra/envs/staging validate
+      - run: for f in infra/envs/*/deploy.sh scripts/lambda/*.sh; do bash -n "$f"; done

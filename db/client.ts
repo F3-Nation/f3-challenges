@@ -17,7 +17,7 @@ const CONNECT_MS = 10_000;
 
 /** The app's connection pool. Migrations and the backup scripts use their own. */
 export function appPool(url: string, connectMs = CONNECT_MS): Pool {
-  const pool = new Pool({ connectionString: url, max: 5, connectionTimeoutMillis: connectMs });
+  const pool = new Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5), connectionTimeoutMillis: connectMs });
   // Neon drops idle connections when it sleeps. Without a listener that is an
   // uncaught exception. The pool opens a new connection on the next query.
   pool.on("error", (e) => console.warn(`Database connection closed: ${e.message}`));

@@ -2,17 +2,12 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { headers } from "next/headers";
-import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
 import { sendCode } from "./email";
 
-const baseURL =
-  process.env.BETTER_AUTH_URL ??
-  (process.env.VERCEL_BRANCH_URL
-    ? `https://${process.env.VERCEL_BRANCH_URL}`
-    : "http://localhost:3000");
+const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
 function build() {
   return betterAuth({
@@ -27,11 +22,17 @@ function build() {
         storeOTP: "hashed",
         expiresIn: 60 * 10,
         allowedAttempts: 3,
-        // Sent after the response, so a listed address answers as fast as an
-        // unknown one, which gets no email.
-        sendVerificationOTP: ({ email, otp }) => {
-          after(() => sendCode(email, otp));
-          return Promise.resolve();
+        // Awaited, because Lambda freezes work left after the response. The
+        // send is cut off below the route's floor, and a failure or timeout is
+        // logged and answered like a success, so neither shows which
+        // addresses are listed. Known limit: a cut-off send may not arrive;
+        // the organizer asks for a new code.
+        sendVerificationOTP: async ({ email, otp }) => {
+          try {
+            await sendCode(email, otp, AbortSignal.timeout(Number(process.env.SENDGRID_TIMEOUT_MS ?? 1500)));
+          } catch (e) {
+            console.error(`Sign-in email failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
         },
       }),
     ],

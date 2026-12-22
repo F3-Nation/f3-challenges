@@ -19,7 +19,7 @@ npm run import:aos       # AO names and meeting days from F3 Nation's public lis
 npm run dev
 ```
 
-Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values go in Vercel settings, never in this repo.
+Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values live in SSM Parameter Store (see `docs/runbook.md`, Secrets), never in this repo.
 
 ## Fake data
 
@@ -41,9 +41,9 @@ DATABASE_URL=$FAKE npm run dev
 | `npm run test:e2e` | Browser tests in Chromium and WebKit at 390 px, on a production build. Run `npx playwright install chromium webkit` once. It rebuilds the fake databases `f3_challenges_e2e` and `f3_challenges_e2e_opens` each run and starts `next start` on port 3217 (`E2E_PORT` to change it). |
 | `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
-| `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Vercel runs migrations on deploy, so a person runs this by hand only with the production settings loaded on purpose. |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Prod migrations are run by a person before a deploy; see `docs/runbook.md`, Migrations. |
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
-| `npm run import:aos` | Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set (no key needed). Run it again any time: it never changes days an organizer set. |
+| `npm run import:aos` | Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set. No key is needed, but private AOs are found only when `F3_NATION_API_KEY` is set, and an organizer sets their days. Run it again any time: it never changes days an organizer set. |
 | `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
 | `npm run import:form -- /path/to/rows.csv` | Credit the rows of a Google Form export as source `form`. The file must be outside the repo. A second run adds nothing, and rows it cannot match are printed. See `docs/runbook.md`. |
 | `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
@@ -54,7 +54,7 @@ The seed and import scripts stop on an unknown flag or a bad date with one line.
 
 ## Organizers
 
-Organizers sign in at `/organizer/sign-in` with an emailed code. A row in the `user` table is the allowlist: an address that is not there gets the same "a code is on its way" answer and no email. Outside production the code is printed in the server log instead of sent, so local work needs no mail account.
+Organizers sign in at `/organizer/sign-in` with an emailed code. A row in the `user` table is the allowlist: an address that is not there gets the same "a code is on its way" answer and no email. The code is emailed only when `SEND_EMAIL=1` (prod); anywhere else it is printed in the server log, so local work needs no mail account.
 
 ```bash
 npm run organizer:add        # type a name, then an address such as you@example.com

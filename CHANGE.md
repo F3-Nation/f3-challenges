@@ -8,6 +8,8 @@ change_policy:
     rp_id: vepqvjs2wqfeya7fzcb2jyjn3i0sctcn.lambda-url.us-east-1.on.aws
   admin_bypass:
     allowed: true
+  gate:
+    require_on: promotion
 ---
 
 # CHANGE.md

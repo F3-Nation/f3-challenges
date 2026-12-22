@@ -143,11 +143,11 @@ describe("the F3 Nation client", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("sends the key only to F3 Nation, or to this machine off Vercel", () => {
+  it("sends the key only to F3 Nation, or to this machine off Lambda", () => {
     expect(apiBase({})).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010/x" })).toBe("http://localhost:4010");
     expect(apiBase({ F3_NATION_API_URL: "http://127.0.0.1:4010" })).toBe("http://127.0.0.1:4010");
-    expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010", VERCEL: "1" })).toBe("https://api.f3nation.com");
+    expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010", AWS_LAMBDA_FUNCTION_NAME: "ironclad-prod" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "https://evil.example.com" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "http://localhost.example.com" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "not a url" })).toBe("https://api.f3nation.com");

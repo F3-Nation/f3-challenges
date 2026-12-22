@@ -76,7 +76,7 @@ function refusal(status: number, path: string): F3Error {
   if (status === 401 || status === 403)
     return new F3Error("F3 Nation did not accept the key.", {
       detail,
-      next: "Check that F3_NATION_API_KEY in Vercel's settings is right and has not expired.",
+      next: "Check that F3_NATION_API_KEY in the server's settings (SSM) is right and has not expired.",
     });
   return new F3Error("F3 Nation refused the request.", { detail });
 }
@@ -92,12 +92,12 @@ type Options = { key: string; fetch?: typeof fetch; base?: string; retryAfterMs?
 
 /**
  * Where requests go. F3_NATION_API_URL points a local run at a fake API, and
- * is obeyed only off Vercel and only for this machine, so the key can never be
+ * is obeyed only off AWS Lambda and only for this machine, so the key can never be
  * sent anywhere but F3 Nation or localhost.
  */
 export function apiBase(env: Record<string, string | undefined> = process.env): string {
   const asked = env.F3_NATION_API_URL;
-  if (!asked || env.VERCEL) return BASE;
+  if (!asked || env.AWS_LAMBDA_FUNCTION_NAME) return BASE;
   try {
     const url = new URL(asked);
     if (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)) return url.origin;
