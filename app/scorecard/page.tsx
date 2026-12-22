@@ -45,10 +45,7 @@ export default async function Scorecard() {
       .where(eq(activity.seasonId, s.id)),
   ]);
 
-  const inForce = rulesOn(
-    rules.map((x) => x.r),
-    day,
-  );
+  const inForce = rulesOn(rules.map((x) => x.r), day);
   const lines = activities.flatMap((a) => {
     const rule = inForce.get(a.id);
     return rule ? [{ a, rule }] : [];

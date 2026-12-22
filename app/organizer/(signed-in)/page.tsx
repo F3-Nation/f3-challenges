@@ -43,9 +43,7 @@ export default async function Roster() {
 
         <div className="lg:sticky lg:top-4">
           <h2 className="mt-8 text-lg font-bold lg:mt-4">Add PAX</h2>
-          <p className="mb-2 text-sm text-ink-muted">
-            F3 names only. A name already on the roster is skipped, in any letter case.
-          </p>
+          <p className="mb-2 text-sm text-ink-muted">F3 names only. A name already on the roster is skipped, in any letter case.</p>
           <RosterImport />
         </div>
       </div>

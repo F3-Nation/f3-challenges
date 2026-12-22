@@ -30,9 +30,7 @@ export default async function Me() {
   const [history, path] = await Promise.all([loadHistory(db, who.id), loadPathView(db, who.id, goalCookie)]);
   // This week and this month mean nothing once the season's last day has passed.
   const progress =
-    history && history.today <= history.endsOn
-      ? await awardProgress(db, who.id, history.seasonId, history.today)
-      : null;
+    history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
 
   const byDay = new Map<string, HistoryRow[]>();
   for (const row of history?.rows ?? []) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
@@ -80,9 +78,7 @@ export default async function Me() {
                               </span>
                             </p>
                             {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
-                            {r.voidedBy && (
-                              <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>
-                            )}
+                            {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
                           </div>
                           {r.canUndo && <UndoButton entryId={r.id} />}
                         </div>

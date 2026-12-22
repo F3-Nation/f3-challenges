@@ -162,12 +162,10 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
       return false;
     }
     form.set("viewDay", view.viewDay);
-    const key = ["activityId", "aoId", "day", "note", "amount"]
-      .map((k) => {
+    const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => {
         const v = form.get(k);
         return typeof v === "string" ? v : "";
-      })
-      .join("|");
+    }).join("|");
     const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
     attempt.current = { key, id };
     form.set("requestId", id);
@@ -243,7 +241,9 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
-      <div className="lg:sticky lg:top-4">
+      {/* No box below lg, so the notice sticks over the whole form. From lg the column
+          scrolls by itself when the window is too short for it, so its button is always in reach. */}
+      <div className="contents lg:sticky lg:top-4 lg:-mx-1 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
         {total}
         {notice && (
           <div
@@ -262,7 +262,11 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
                   Logged: {notice.name} for {shortDay(notice.day)}. {notice.points > 0 ? `+${notice.points}. ` : ""}
                   Total {notice.total}.
                 </p>
-                {notice.progress && <p>{notice.progress.text}</p>}
+                {notice.progress && (
+                  <p>
+                    {notice.progress.text}
+                  </p>
+                )}
                 {notice.awards && <p className="font-semibold">{notice.awards}</p>}
                 {notice.crossed && (
                   <p className="flex items-center gap-2 font-bold">
