@@ -28,6 +28,7 @@ data "aws_caller_identity" "me" {}
 locals {
   name         = "ironclad-prod"
   domain       = "ironclad.f3muletown.com"
+  old_domain   = "challenges.f3muletown.com" # the 2026 name; viewer-request.js redirects it
   account_id   = data.aws_caller_identity.me.account_id
   zip          = "${path.module}/../../../out/lambda.zip"
   public_paths = concat([for f in fileset("${path.module}/../../../public", "*") : "/${f}"], ["/icons/*"])
@@ -49,11 +50,29 @@ data "aws_route53_zone" "root" {
   name = "f3muletown.com."
 }
 
-# The cert for the host already exists (it is on the old distribution).
-data "aws_acm_certificate" "site" {
-  domain      = local.domain
-  statuses    = ["ISSUED"]
-  most_recent = true
+# One certificate for both names, because a distribution holds only one.
+resource "aws_acm_certificate" "site" {
+  domain_name               = local.domain
+  subject_alternative_names = [local.old_domain]
+  validation_method         = "DNS"
+  lifecycle { create_before_destroy = true }
+}
+
+# allow_overwrite: the validation record for local.domain already exists, made
+# for the old distribution's certificate. ACM uses the same one for both.
+resource "aws_route53_record" "cert" {
+  for_each        = { for o in aws_acm_certificate.site.domain_validation_options : o.domain_name => o }
+  zone_id         = data.aws_route53_zone.root.zone_id
+  name            = each.value.resource_record_name
+  type            = each.value.resource_record_type
+  ttl             = 300
+  records         = [each.value.resource_record_value]
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "site" {
+  certificate_arn         = aws_acm_certificate.site.arn
+  validation_record_fqdns = [for r in aws_route53_record.cert : r.fqdn]
 }
 
 # --- Lambda ---------------------------------------------------------------
@@ -167,6 +186,9 @@ resource "aws_s3_bucket_policy" "assets" {
 
 # --- DNS ------------------------------------------------------------------
 
+# challenges.f3muletown.com is not managed here. Its A and AAAA records are
+# swapped in by hand from the old CNAME, in one change batch (docs/runbook.md).
+
 import {
   for_each = toset(["A", "AAAA"])
   to       = aws_route53_record.site[each.key]
@@ -187,19 +209,11 @@ resource "aws_route53_record" "site" {
 
 # --- CloudFront -----------------------------------------------------------
 
-# Server actions compare Origin with X-Forwarded-Host; the Function URL sees its
-# own host, so pass the viewer's along.
 resource "aws_cloudfront_function" "forward_host" {
   name    = "${local.name}-forward-host"
   runtime = "cloudfront-js-2.0"
   publish = true
-  code    = <<-JS
-    function handler(event) {
-      var req = event.request;
-      req.headers["x-forwarded-host"] = { value: req.headers.host.value };
-      return req;
-    }
-  JS
+  code    = file("${path.module}/viewer-request.js")
 }
 
 data "aws_cloudfront_cache_policy" "disabled" {
@@ -217,7 +231,7 @@ data "aws_cloudfront_origin_request_policy" "all_but_host" {
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
   is_ipv6_enabled = true
-  aliases         = var.serve_prod_host ? [local.domain] : []
+  aliases         = var.serve_prod_host ? [local.domain, local.old_domain] : []
   comment         = "Iron Clad prod (Next on Lambda)"
   price_class     = "PriceClass_100"
   http_version    = "http2and3"
@@ -273,7 +287,7 @@ resource "aws_cloudfront_distribution" "site" {
 
   viewer_certificate {
     cloudfront_default_certificate = !var.serve_prod_host
-    acm_certificate_arn            = var.serve_prod_host ? data.aws_acm_certificate.site.arn : null
+    acm_certificate_arn            = var.serve_prod_host ? aws_acm_certificate_validation.site.certificate_arn : null
     ssl_support_method             = var.serve_prod_host ? "sni-only" : null
     minimum_protocol_version       = var.serve_prod_host ? "TLSv1.2_2021" : "TLSv1"
   }
