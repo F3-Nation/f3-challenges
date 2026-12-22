@@ -8,11 +8,11 @@ The public site still shows the opening page. This repo holds the database, the 
 
 ## Setup
 
-Needs Node 22 with npm 10 or later, and Docker. `tests/backup.test.ts` runs the backup and recovery scripts with Postgres 16 tools: the machine's own if they are version 16 (CI installs `postgresql-client-16`), otherwise the `postgres:16` image beside the `f3-challenges-db` container. Backups and recovery are in `docs/runbook.md`.
+Needs Node 22 with npm 10 or later, and Docker. `tests/backup.test.ts` runs the backup and recovery scripts with Postgres 18 tools: the machine's own if they are version 18 (CI installs `postgresql-client-18`), otherwise the `postgres:18` image beside the `f3-challenges-db` container. Backups and recovery are in `docs/runbook.md`.
 
 ```bash
 npm ci
-npm run db:local:up      # Postgres 16 on localhost:5432, from docker-compose.yml
+npm run db:local:up      # Postgres 18 on localhost:5432, from docker-compose.yml
 npm run db:migrate       # apply db/migrations
 npm run seed:scorecard   # the 2027 season, scorecard lines and rules
 npm run import:aos       # AO names and meeting days from F3 Nation's public lists

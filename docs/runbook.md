@@ -33,11 +33,11 @@ ls ~/ironclad-recovery    # must show result.txt and season.dump
   . ~/.config/ironclad/prod.sh
   export LIVE_URL="$DATABASE_URL_UNPOOLED"
   export RESTORE_URL="$(sed -E 's#/[^/?]+(\?|$)#/ironclad_check\1#' <<<"$LIVE_URL")"
-  docker run --rm -e LIVE_URL postgres:16 \
+  docker run --rm -e LIVE_URL postgres:18 \
     sh -c 'psql "$LIVE_URL" -c "create database ironclad_check"' &&
   docker run --rm -it -e LIVE_URL -e RESTORE_URL \
     -v "$PWD/ops/backup:/ops:ro" -v "$HOME/ironclad-recovery:/work" \
-    postgres:16 bash /ops/recover.sh /work
+    postgres:18 bash /ops/recover.sh /work
 )
 ```
 
@@ -53,7 +53,7 @@ The scripts run inside the container, which sees `~/ironclad-recovery` as `/work
   . ~/.config/ironclad/prod.sh
   export DATABASE_URL_UNPOOLED
   export cutoff="$(sed -n 's/^cutoff: //p' ~/ironclad-recovery/result.txt)"
-  docker run --rm -e DATABASE_URL_UNPOOLED -e cutoff -v "$PWD/ops/backup:/ops:ro" postgres:16 \
+  docker run --rm -e DATABASE_URL_UNPOOLED -e cutoff -v "$PWD/ops/backup:/ops:ro" postgres:18 \
     sh -c 'psql "$DATABASE_URL_UNPOOLED" -XAt -v cutoff="$cutoff" -f /ops/totals.sql'
   sed -n 's/^live: //p' ~/ironclad-recovery/result.txt
 )
@@ -66,7 +66,7 @@ The scripts run inside the container, which sees `~/ironclad-recovery` as `/work
 (
   damaged=damaged-20270105-013000.dump
   docker run -d --name ironclad-damaged -e POSTGRES_PASSWORD=postgres \
-    -v "$HOME/ironclad-recovery:/work:ro" postgres:16
+    -v "$HOME/ironclad-recovery:/work:ro" postgres:18
   until docker exec ironclad-damaged pg_isready -U postgres -q; do sleep 1; done; sleep 2
   docker exec ironclad-damaged pg_restore -U postgres --no-owner --no-privileges -d postgres "/work/$damaged"
   docker exec -i ironclad-damaged psql -U postgres -X \
@@ -93,7 +93,7 @@ To run it again, drop `ironclad_check` first. The script refuses a check databas
 (
   . ~/.config/ironclad/prod.sh
   export DATABASE_URL_UNPOOLED
-  docker run --rm -e DATABASE_URL_UNPOOLED postgres:16 \
+  docker run --rm -e DATABASE_URL_UNPOOLED postgres:18 \
     sh -c 'psql "$DATABASE_URL_UNPOOLED" -X -c "drop database ironclad_check"'
 )
 ```
@@ -102,7 +102,7 @@ The other way: point `/ironclad/prod/DATABASE_URL` and `/ironclad/prod/DATABASE_
 
 ### Recovery cases
 
-`tests/backup.test.ts` runs every case below on every CI run, against local databases it makes, with Postgres 16 tools and a database owner who is not a superuser. It is never skipped.
+`tests/backup.test.ts` runs every case below on every CI run, against local databases it makes, with Postgres 18 tools and a database owner who is not a superuser. It is never skipped.
 
 | Case | Result |
 |---|---|
@@ -129,7 +129,7 @@ The database owner does this once, before the nightly backup first runs. From th
 (
   . ~/.config/ironclad/prod.sh
   export DATABASE_URL_UNPOOLED
-  docker run --rm -it -e DATABASE_URL_UNPOOLED -v "$PWD/ops/backup:/ops:ro" postgres:16 \
+  docker run --rm -it -e DATABASE_URL_UNPOOLED -v "$PWD/ops/backup:/ops:ro" postgres:18 \
     sh -c 'psql "$DATABASE_URL_UNPOOLED" -X -v ON_ERROR_STOP=1 -f /ops/reader-role.sql'
 )
 ```

@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -30,9 +30,11 @@ jobs:
           node-version: 22
           cache: npm
       # tests/backup.test.ts runs the backup and recovery scripts, which refuse
-      # any Postgres tools but version 16.
-      - run: sudo apt-get update -q && sudo apt-get install -yq postgresql-client-16
-      - run: echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+      # any Postgres tools but version 18.
+      # Ubuntu 24.04 stops at 16, so 18 comes from the Postgres project's own list.
+      - run: sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+      - run: sudo apt-get install -yq postgresql-client-18
+      - run: echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
       - run: npm ci
       - run: npx drizzle-kit check
       - run: npm run check
@@ -43,7 +45,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
