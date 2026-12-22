@@ -62,14 +62,33 @@ describe("saveAos", () => {
       [940001, `IMPORT HAND ${tag}`],
       [940002, `Import Outpost ${tag}`],
     ]);
-    expect(await saveAos(db, found)).toEqual({ added: [`Import Outpost ${tag}`], linked: [`Import Hand ${tag}`] });
+    expect(await saveAos(db, found)).toEqual({ added: [`Import Outpost ${tag}`], linked: [`Import Hand ${tag}`], conflicts: [] });
     const after = [
       { id: `hand-${tag}`, name: `Import Hand ${tag}`, f3OrgId: 940001 },
       { id: "f3-940002", name: `Import Outpost ${tag}`, f3OrgId: 940002 },
     ];
     expect(await rows()).toEqual(after);
-    expect(await saveAos(db, found)).toEqual({ added: [], linked: [] });
+    expect(await saveAos(db, found)).toEqual({ added: [], linked: [], conflicts: [] });
     expect(await rows()).toEqual(after);
+  });
+
+  it.each([
+    ["old id listed first, with a key", false, true],
+    ["new id listed first, with a key", true, true],
+    ["old id listed first, no key", false, false],
+    ["new id listed first, no key", true, false],
+  ])("links the id with the newest workout when a name has two: %s", async (_what, newFirst, keyed) => {
+    const name = `Import Again ${tag}`;
+    await db.insert(ao).values({ id: `hand-${tag}`, name });
+    const state = fixtureState();
+    const [first] = state.events;
+    const old = { ...first, id: 840001, orgId: 940021, aoName: name, startDate: "2033-02-02" };
+    const current = { ...first, id: 840002, orgId: 940022, aoName: name, startDate: "2033-02-10" };
+    state.events = newFirst ? [current, old] : [old, current];
+    const { fetch } = fakeF3(state);
+    const found = await findAos(keyed ? f3Nation({ key: "fake", fetch }) : null, FROM, TO, fetch);
+    expect(await saveAos(db, found)).toEqual({ added: [], linked: [name], conflicts: [{ orgId: 940021, name }] });
+    expect(await rows()).toEqual([{ id: `hand-${tag}`, name, f3OrgId: 940022 }]);
   });
 
   it("never changes an F3 id already stored", async () => {
@@ -84,7 +103,11 @@ describe("saveAos", () => {
       [940013, `Import Taken ${tag}`],
       [940012, `Import New Name ${tag}`],
     ]);
-    expect(await saveAos(db, found)).toEqual({ added: [], linked: [] });
+    expect(await saveAos(db, found)).toEqual({
+      added: [],
+      linked: [],
+      conflicts: [{ orgId: 940013, name: `Import Taken ${tag}` }],
+    });
     expect(await rows()).toEqual(before);
   });
 });

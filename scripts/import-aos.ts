@@ -42,13 +42,15 @@ async function main() {
   if (found.size === 0) throw new Error("F3 Nation listed no workouts. Nothing was written.");
 
   const db = getDb();
-  const { added, linked } = await saveAos(db, found);
-  const skipped = found.size - added.length - linked.length;
+  const { added, linked, conflicts } = await saveAos(db, found);
+  const skipped = found.size - added.length - linked.length - conflicts.length;
   console.log(
     `Found ${found.size} AOs. Added ${added.length}, linked ${linked.length} added by hand to their F3 id, skipped ${skipped} already here.`,
   );
   if (added.length) console.log(`Added: ${added.join(", ")}`);
   if (linked.length) console.log(`Linked: ${linked.join(", ")}`);
+  if (conflicts.length)
+    console.log(`Not added, the name has another F3 id here: ${conflicts.map((c) => `${c.name} (${c.orgId})`).join(", ")}`);
 
   // Meeting days fill only where an AO has none yet, so an organizer's choice stays.
   const series = [];

@@ -238,6 +238,23 @@ test("each Log button and Undo button names its line", async ({ page }) => {
   await page.goto("/me");
   await page.getByRole("button", { name: /^Undo 2ndF event, / }).first().click();
   await expect(page.getByRole("button", { name: /^Undo 2ndF event, / })).toHaveCount(0);
+
+  // Two entries on one line and day differ by their note.
+  await page.goto("/log");
+  for (const note of ["Fake One", "Fake Two"]) {
+    await page.getByRole("button", { name: /^Log Bring an FNG/ }).click();
+    await page.getByLabel("Note").fill(note);
+    await page.getByRole("button", { name: /^Log for .+: Bring an FNG/ }).click();
+    await expect(loggedNotice(page)).toBeVisible();
+    await expect(page.getByLabel("Note")).toHaveCount(0);
+  }
+  await page.goto("/me");
+  for (const note of ["Fake One", "Fake Two"]) {
+    const one = page.getByRole("button", { name: new RegExp(`^Undo Bring an FNG.*, ${note}, `) });
+    await expect(one).toHaveCount(1);
+    await one.click();
+    await expect(one).toHaveCount(0);
+  }
 });
 
 test("a new day found offline waits for the signal, then shows today", async ({ page, context }) => {

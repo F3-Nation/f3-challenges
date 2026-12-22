@@ -9,7 +9,7 @@ const MAX_PAGES = 20;
 
 const Page = z.object({
   totalCount: z.number(),
-  eventInstances: z.array(z.object({ orgId: z.number(), aoName: z.string() })),
+  eventInstances: z.array(z.object({ orgId: z.number(), aoName: z.string(), startDate: z.string() })),
 });
 
 function kindFor(name: string): "regular" | "black_ops" | "outpost" {
@@ -32,9 +32,20 @@ async function publicPage(send: typeof fetch, from: string, to: string, index: n
   return Page.parse(await res.json());
 }
 
+type Workout = { orgId: number; aoName: string; day: string };
+
+function newestFirst(workouts: Workout[]): Map<number, string> {
+  const found = new Map<number, string>();
+  for (const w of workouts.toSorted((a, b) => b.day.localeCompare(a.day)))
+    if (!found.has(w.orgId)) found.set(w.orgId, w.aoName);
+  return found;
+}
+
 /**
  * AO org id to name, for every AO with a workout from `from` to `to`. With a
- * keyed client private AOs are listed too; with null, only the public ones.
+ * keyed client private AOs are listed too; with null, only the public ones. The
+ * newest workout comes first, so when F3 Nation made an AO again under a new id,
+ * saveAos takes the one in use.
  */
 export async function findAos(
   f3: Pick<F3Api, "events"> | null,
@@ -42,27 +53,26 @@ export async function findAos(
   to: string,
   send: typeof fetch = fetch,
 ): Promise<Map<number, string>> {
-  const found = new Map<number, string>();
-  if (f3) {
-    for (const e of await f3.events(from, to)) found.set(e.orgId, e.aoName);
-    return found;
-  }
+  if (f3) return newestFirst(await f3.events(from, to));
+  const all: Workout[] = [];
   for (let index = 0; index < MAX_PAGES; index++) {
     const page = await publicPage(send, from, to, index);
-    for (const e of page.eventInstances) found.set(e.orgId, e.aoName);
+    all.push(...page.eventInstances.map((e) => ({ ...e, day: e.startDate })));
     if ((index + 1) * PAGE >= page.totalCount) break;
   }
-  return found;
+  return newestFirst(all);
 }
 
 /**
  * Adds the AOs not here yet. One added by hand has no F3 id, and the attendance
  * sync skips it, so a match by name in any letter case gets the id. An F3 id
- * already stored is never changed. Returns AO names.
+ * already stored is never changed: when the name has another one, nothing is
+ * written and the AO is in `conflicts`.
  */
-export async function saveAos(db: Db, found: Map<number, string>): Promise<{ added: string[]; linked: string[] }> {
+export async function saveAos(db: Db, found: Map<number, string>): Promise<{ added: string[]; linked: string[]; conflicts: { orgId: number; name: string }[] }> {
   const added: string[] = [];
   const linked: string[] = [];
+  const conflicts: { orgId: number; name: string }[] = [];
   for (const [orgId, name] of found) {
     if (await db.$count(ao, eq(ao.f3OrgId, orgId))) continue;
     const link = await db
@@ -72,13 +82,14 @@ export async function saveAos(db: Db, found: Map<number, string>): Promise<{ add
       .returning({ name: ao.name });
     linked.push(...link.map((r) => r.name));
     if (link.length) continue;
-    // Skips a name already linked to another F3 id (ao_name_unq).
+    // No row comes back when the name is linked to another F3 id (ao_name_unq).
     const rows = await db
       .insert(ao)
       .values({ id: `f3-${orgId}`, name, kind: kindFor(name), f3OrgId: orgId })
       .onConflictDoNothing()
       .returning({ name: ao.name });
     added.push(...rows.map((r) => r.name));
+    if (!rows.length) conflicts.push({ orgId, name });
   }
-  return { added, linked };
+  return { added, linked, conflicts };
 }

@@ -83,7 +83,7 @@ export default async function Me() {
                           {r.canUndo && (
                             <UndoButton
                               entryId={r.id}
-                              what={[r.name, r.aoName, r.amount, shortDay(day)].filter(Boolean).join(", ")}
+                              what={[r.name, r.aoName, r.amount, r.note, shortDay(day)].filter(Boolean).join(", ")}
                             />
                           )}
                         </div>
