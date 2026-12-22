@@ -2,6 +2,7 @@ import Link from "next/link";
 import { longDay, shortDay } from "@/app/lib/log-lines";
 import type { Pace } from "@/app/lib/path";
 import type { PathView } from "@/app/lib/path-view";
+import type { SiteCopy } from "@/app/lib/site-copy";
 import { setGoalAction } from "./actions";
 
 const HEADING = "text-sm font-bold uppercase tracking-wide text-ink-muted";
@@ -25,7 +26,7 @@ function paceLine(pace: Pace, goal: string): string {
 }
 
 /** The path under the total on My page: days to log, the goal, and what is still open. */
-export function PathCard({ path }: { path: PathView }) {
+export function PathCard({ path, copy }: { path: PathView; copy: SiteCopy["me"] }) {
   const { phase, lastDay, recent, goal, tiers, pace, unclaimed } = path;
 
   // A form action returns nothing; a refusal only happens when the form was tampered with.
@@ -59,12 +60,10 @@ export function PathCard({ path }: { path: PathView }) {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-sm text-ink-muted">
-                Rest days show here too. Tap a day you worked out to log it.
-              </p>
+              <p className="mt-2 text-sm text-ink-muted">{copy.restDays}</p>
             </>
           ) : (
-            <p className="mt-2">Every day this past week has a post. Nice work.</p>
+            <p className="mt-2">{copy.allPosted}</p>
           )}
           <Link href="/log" className={`${LINK} mt-1`}>
             Earlier days
@@ -74,7 +73,7 @@ export function PathCard({ path }: { path: PathView }) {
 
       {goal && pace && (
         <div>
-          <h2 className={HEADING}>Your goal</h2>
+          <h2 className={HEADING}>{copy.goal}</h2>
           <form action={setGoal} className="mt-2 flex flex-wrap gap-2">
             {tiers
               .toSorted((a, b) => a.points - b.points)
@@ -98,7 +97,7 @@ export function PathCard({ path }: { path: PathView }) {
 
       {unclaimed.rows.length > 0 && (
         <div>
-          <h2 className={HEADING}>Points still open</h2>
+          <h2 className={HEADING}>{copy.openPoints}</h2>
           <ul className="mt-2 space-y-2">
             {unclaimed.rows.map((r) => (
               <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
@@ -123,7 +122,7 @@ export function PathCard({ path }: { path: PathView }) {
       {/* In the grace days there is no day left to remind about. */}
       {phase !== "closing" && (
         <a href="/reminder.ics" className={LINK}>
-          Add a daily reminder to your calendar
+          {copy.reminder}
         </a>
       )}
     </section>

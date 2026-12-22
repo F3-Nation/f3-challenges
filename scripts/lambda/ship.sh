@@ -18,8 +18,9 @@ dist="$(aws cloudfront list-distributions \
   --query "DistributionList.Items[?Comment=='Iron Clad $env (Next on Lambda)'].Id | [0]" --output text)"
 [ -n "$dist" ] && [ "$dist" != "None" ] || { echo "No distribution for $env." >&2; exit 1; }
 
+# content/ holds the published site copy. Never upload to it, and never add --delete.
 aws s3 sync out/assets/_next/static "s3://$bucket/_next/static" --cache-control 'public,max-age=31536000,immutable'
-aws s3 sync out/assets "s3://$bucket" --exclude '_next/*' --cache-control 'public,max-age=3600'
+aws s3 sync out/assets "s3://$bucket" --exclude '_next/*' --exclude 'content/*' --cache-control 'public,max-age=3600'
 aws lambda update-function-code --function-name "$fn" --zip-file fileb://out/lambda.zip --query LastUpdateStatus --output text
 aws lambda wait function-updated --function-name "$fn"
 version="$(aws lambda publish-version --function-name "$fn" --description "$commit" --query Version --output text)"
