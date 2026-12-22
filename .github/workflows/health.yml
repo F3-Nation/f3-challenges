@@ -15,4 +15,6 @@ jobs:
           # safe in a public log. A failed request prints nothing from the body.
           body="$(curl --silent --show-error --max-time 30 https://ironclad.f3muletown.com/api/health || true)"
           echo "$body" | jq -c . || echo "The health route did not return JSON."
-          echo "$body" | jq -e '.ok == true' >/dev/null
+          # The old stub answered ok without backupAgeHours, so a number there
+          # means the real app answered.
+          echo "$body" | jq -e '.ok == true and (.backupAgeHours | type) == "number"' >/dev/null
