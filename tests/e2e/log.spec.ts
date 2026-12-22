@@ -20,7 +20,7 @@ const newDayMessage = (page: Page) =>
 
 /** Undoes the newest Logged notice, which leaves the database as it was. */
 async function undoLogged(page: Page) {
-  await loggedNotice(page).getByRole("button").click();
+  await loggedNotice(page).getByRole("button", { name: /^Undo/ }).click();
   await expect(page.getByText(/^Undone\./)).toBeVisible();
 }
 
@@ -220,6 +220,47 @@ test("on a phone, logging from far down Also log keeps the notice and its Undo o
   await expect(page.getByText(/^Undone\./)).toBeInViewport({ ratio: 1 });
 });
 
+test("the Logged notice slims to one line after a few seconds, moves nothing, and keeps Undo until it is closed", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/log");
+  const log = page.getByRole("button", { name: "Log 2ndF event", exact: true });
+  // The line, not its button: once logged, the button gives way to the word.
+  const line = page.getByRole("listitem").filter({ hasText: "2ndF event" });
+  const y = async () => (await line.boundingBox())!.y;
+  const at = await y();
+  await log.click();
+  const notice = loggedNotice(page);
+  await expect(notice).toHaveAttribute("data-slim", "false");
+  await expect(notice.getByText(/Total/)).toBeVisible();
+  const full = (await notice.boundingBox())!.height;
+  expect(await y()).toBe(at);
+
+  await page.clock.runFor(3_100);
+  await expect(notice).toHaveAttribute("data-slim", "true");
+  await expect(notice.getByText(/Total/)).toBeHidden();
+  expect((await notice.boundingBox())!.height).toBeLessThan(full);
+  expect(await y()).toBe(at);
+  await page.clock.runFor(60_000);
+  for (const name of [/^Undo 2ndF event/, "Close this message"]) {
+    const box = (await notice.getByRole("button", { name }).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await undoLogged(page);
+  await page.getByRole("button", { name: "Close this message" }).click();
+  await expect(page.getByText(/^Undone\./)).toBeHidden();
+  await expect(page.getByLabel("Day")).toBeFocused();
+});
+
+test("the menu's Log link puts a day picked by hand back to today", async ({ page }) => {
+  await page.goto("/log");
+  const dayPicker = page.getByLabel("Day");
+  const today = await dayPicker.inputValue();
+  await dayPicker.selectOption({ index: 3 });
+  await expect(dayPicker).not.toHaveValue(today);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Log", exact: true }).click();
+  await expect(dayPicker).toHaveValue(today);
+});
+
 test("each Log button and Undo button names its line", async ({ page }) => {
   await page.goto("/log");
   const buttons = page.getByRole("listitem").getByRole("button", { name: /^Log / });
@@ -365,7 +406,8 @@ test("Log and Undo say Saving and are disabled from the tap until the answer", a
   await expect(loggedNotice(page)).toBeVisible();
   expect(posts).toBe(1);
 
-  const undo = loggedNotice(page).getByRole("button");
+  // Undo comes before Close. By place, because its name changes to Saving.
+  const undo = loggedNotice(page).getByRole("button").first();
   await undo.click();
   await expect(undo).toBeDisabled({ timeout: 100 });
   await expect(undo).toHaveText("Saving", { timeout: 100 });

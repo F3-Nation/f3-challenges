@@ -737,7 +737,7 @@ describe("/me progress", () => {
     await posts(me, WEEK_2.slice(0, 4));
     await post(me, "2038-01-12", A2);
     expect(await awardProgress(db, me, SEASON, "2038-01-15")).toEqual({
-      sixPack: "6 Pack: 4 of 6 days this week, Monday to Saturday",
+      sixPack: "6 Pack: 4 of 6 days logged this week, Monday to Saturday",
       gauntlet: "Gauntlet: 2 of 3 AOs this month",
     });
   });

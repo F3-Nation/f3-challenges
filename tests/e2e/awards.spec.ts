@@ -67,7 +67,7 @@ test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page
   // On a Sunday the line says how the week that just ended went.
   await expect(box).toContainText(
     week.includes(today)
-      ? "6 Pack: 4 of 6 days this week, Monday to Saturday"
+      ? "6 Pack: 4 of 6 days logged this week, Monday to Saturday"
       : "6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.",
   );
   // On a month's 1st the list can still change, so the line says "so far".

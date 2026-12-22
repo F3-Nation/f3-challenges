@@ -1,4 +1,9 @@
+"use client";
+
 import Link from "next/link";
+
+/** Sent when the menu link of the page already open is tapped, so that page can start over. */
+export const NAV_AGAIN = "navagain";
 
 const LINKS = [
   { href: "/log", label: "Log" },
@@ -14,6 +19,9 @@ export function Nav({ current }: { current: string }) {
         <Link
           key={l.href}
           href={l.href}
+          onNavigate={() => {
+            if (l.href === current) window.dispatchEvent(new Event(NAV_AGAIN));
+          }}
           aria-current={l.href === current ? "page" : undefined}
           className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 md:flex-none md:px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
             l.href === current ? "bg-ink text-page" : "text-ink"

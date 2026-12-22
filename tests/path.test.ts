@@ -10,6 +10,7 @@ import {
   RECENT_DAYS,
   recentNoPostDays,
   unclaimedOf,
+  weekOf,
 } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
 import { reminderCalendar, reminderOpen } from "@/app/lib/reminder";
@@ -47,6 +48,20 @@ beforeAll(async () => {
 // The fork season has other tier names, another zone and other dates than 2027.
 const FORK_DAYS = { startsOn: FORK.startsOn, endsOn: FORK.endsOn };
 const post = (day: string): Pick<LiveCredit, "day" | "isPost"> => ({ day, isPost: true });
+
+describe("weekOf", () => {
+  const s = { startsOn: "2039-03-08", endsOn: "2039-03-12" };
+  const states = (today: string, live: Parameters<typeof weekOf>[0] = []) => weekOf(live, s, today).map((d) => d.state);
+  it("runs Monday to Sunday and tells posted, missed, today, later and outside the season apart", () => {
+    // 2039-03-07 is a Monday.
+    expect(weekOf([], s, "2039-03-10")[0].day).toBe("2039-03-07");
+    expect(states("2039-03-10", [post("2039-03-08")])).toEqual(["off", "posted", "open", "today", "later", "later", "off"]);
+  });
+  it("shows today as posted once it is, and ignores a credit that is not a post", () => {
+    const live = [post("2039-03-10"), { day: "2039-03-09", isPost: false }];
+    expect(states("2039-03-10", live).slice(2, 4)).toEqual(["open", "posted"]);
+  });
+});
 
 describe("recentNoPostDays", () => {
   const today = "2039-03-10";

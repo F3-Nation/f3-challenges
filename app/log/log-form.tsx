@@ -11,7 +11,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { CaretDown, Medal } from "@phosphor-icons/react";
+import { CaretDown } from "@phosphor-icons/react";
 import {
   aosFor,
   aosOn,
@@ -31,28 +31,12 @@ import {
 } from "@/app/lib/log-lines";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
+import { NAV_AGAIN } from "@/app/nav";
 import { logActivity, logProgress } from "./actions";
 import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm } from "./log-line";
-import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
-import { NOT_SAVED, UndoButton } from "./undo-button";
-
-type Notice =
-  | {
-      kind: "logged";
-      entryId: string;
-      name: string;
-      day: string;
-      points: number;
-      total: number;
-      progress?: { text: string };
-      awards?: string;
-      crossed?: string;
-    }
-  | { kind: "undone"; total: number; awards?: string }
-  | { kind: "newDay" }
-  // An error belongs to the day it happened on, and goes when the day turns.
-  | { kind: "error"; reason: string; viewDay: string }
-  | null;
+import { LogNotice, type Notice } from "./log-notice";
+import { useViewDay } from "./new-day-check";
+import { NOT_SAVED } from "./undo-button";
 
 type Props = {
   lines: LogLine[];
@@ -128,7 +112,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
   // A picked AO stays while it is still offered; otherwise the newest recent one that is offered.
   const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
   const aoId = offered(pickedAo) ? pickedAo : (defaultAoFor(recentAoIds, postAos) ?? "");
-  const [stored, setNotice] = useState<Notice>(null);
+  const [stored, setNotice] = useState<Notice | null>(null);
   const notice = stored?.kind === "error" && stored.viewDay !== view.viewDay ? null : stored;
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
@@ -154,6 +138,14 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
     const onShow = () => adoptRestored();
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
+  // The menu's Log link, tapped while already here, goes back to today.
+  const backToToday = useEffectEvent(() => setDay(days[0].day));
+  useEffect(() => {
+    const onAgain = () => backToToday();
+    window.addEventListener(NAV_AGAIN, onAgain);
+    return () => window.removeEventListener(NAV_AGAIN, onAgain);
   }, []);
 
   /** True when it saved. */
@@ -242,60 +234,11 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
     });
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
-      {/* No box below lg, so the notice sticks over the whole form. From lg the column
-          scrolls by itself when the window is too short for it, so its button is always in reach. */}
-      <div className="contents lg:sticky lg:top-4 lg:-mx-1 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
+    // Room under the last line, so the notice never covers it for good.
+    <div className="pb-28 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
+      {/* From lg the column scrolls by itself when the window is too short for it, so its button is always in reach. */}
+      <div className="lg:sticky lg:top-4 lg:-mx-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
         {total}
-        {notice && (
-          <div
-            role={notice.kind === "error" ? "alert" : "status"}
-            className={`sticky top-2 z-10 mb-4 rounded-xl border-2 p-3 ${
-              notice.kind === "error"
-                ? "border-danger-line bg-danger-surface text-danger-ink"
-                : notice.kind === "newDay"
-                  ? "border-line-strong bg-sunken text-ink"
-                  : "border-ok-line bg-ok-surface text-ok-ink"
-            }`}
-          >
-            {notice.kind === "logged" && (
-              <>
-                <p className="font-semibold">
-                  Logged: {notice.name} for {shortDay(notice.day)}. {notice.points > 0 ? `+${notice.points}. ` : ""}
-                  Total {notice.total}.
-                </p>
-                {notice.progress && (
-                  <p>
-                    {notice.progress.text}
-                  </p>
-                )}
-                {notice.awards && <p className="font-semibold">{notice.awards}</p>}
-                {notice.crossed && (
-                  <p className="flex items-center gap-2 font-bold">
-                    <Medal weight="fill" aria-hidden className="size-6 shrink-0" />
-                    You reached {notice.crossed}.
-                  </p>
-                )}
-                <div className="mt-2">
-                  <UndoButton
-                    key={notice.entryId}
-                    entryId={notice.entryId}
-                    what={`${notice.name}, ${shortDay(notice.day)}`}
-                    onDone={(total, awards) => setNotice({ kind: "undone", total, awards })}
-                  />
-                </div>
-              </>
-            )}
-            {notice.kind === "undone" && (
-              <p className="font-semibold">
-                Undone. {notice.awards ? `${notice.awards} ` : ""}Total {notice.total}.
-              </p>
-            )}
-            {notice.kind === "newDay" && <p className="font-semibold">{NEW_DAY_MESSAGE}</p>}
-            {notice.kind === "error" && <p className="font-semibold">{notice.reason}</p>}
-          </div>
-        )}
-
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm font-semibold">
             Day
@@ -370,6 +313,19 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
           </details>
         )}
       </div>
+
+      {notice && (
+        <LogNotice
+          key={notice.kind === "logged" ? notice.entryId : notice.kind}
+          notice={notice}
+          onUndone={(total, awards) => setNotice({ kind: "undone", total, awards })}
+          onClose={() => {
+            setNotice(null);
+            // The button goes away on press. Focus moves to the Day picker, which is never disabled, without a jump.
+            dayRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </div>
   );
 }

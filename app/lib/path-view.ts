@@ -2,7 +2,7 @@ import type { Db } from "@/db/client";
 import type { Tier } from "@/db/schema";
 import { lastLoggableDay, seasonPhase, type SeasonPhase } from "./dates";
 import { loadHistory, loadLogView } from "./log-view";
-import { goalTier, paceOf, recentNoPostDays, unclaimedOf, type Pace, type Unclaimed } from "./path";
+import { goalTier, paceOf, recentNoPostDays, unclaimedOf, weekOf, type Pace, type Unclaimed, type WeekDay } from "./path";
 
 export type PathView = {
   seasonId: string;
@@ -11,6 +11,8 @@ export type PathView = {
   lastDay: string;
   /** Days of the last week with no post, newest first; null on the first day. */
   recent: string[] | null;
+  /** This week, Monday to Sunday. */
+  week: WeekDay[];
   /** The goal tier, or null when the season has no tiers. */
   goal: Tier | null;
   tiers: Tier[];
@@ -46,6 +48,7 @@ export async function loadPathView(
     phase: seasonPhase(history, today),
     lastDay,
     recent: recentNoPostDays(live, history, today),
+    week: weekOf(live, history, today),
     goal,
     tiers,
     pace: goal ? paceOf({ total, goal, today, startsOn, endsOn, lastDay }) : null,
