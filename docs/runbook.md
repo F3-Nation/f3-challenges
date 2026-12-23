@@ -165,7 +165,7 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 
 - The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/envs/prod/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
 - It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key is in SSM as `/ironclad/prod/F3_NATION_API_KEY`, never in this repo, Slack or a chat, and the app loads it because `F3_NATION_API_KEY` is in the prod `ssm_names` list (`infra/envs/prod/main.tf`). It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
-- It can read F3 Nation's BigQuery instead, which is read-only. `ATTENDANCE_SOURCE=bigquery` on the Lambda picks it, and it needs `GOOGLE_SA_JSON`. Unset means the API. It never falls back from one to the other. To switch prod, in one reviewed change to `infra/envs/prod/main.tf`: add `GOOGLE_SA_JSON` to `ssm_names`, set `ATTENDANCE_SOURCE = "bigquery"` in the Lambda's environment, and deploy. Then press "Run key test" on the Attendance page. To go back, remove `ATTENDANCE_SOURCE` and deploy. Keep `F3_NATION_API_KEY` until a week in shadow mode has matched.
+- On prod it reads F3 Nation's BigQuery instead, which is read-only: `ATTENDANCE_SOURCE = "bigquery"` and `GOOGLE_SA_JSON` in `infra/envs/prod/main.tf`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, remove `ATTENDANCE_SOURCE` and deploy. Keep `F3_NATION_API_KEY` until a week in shadow mode has matched.
 - BigQuery leaves out workouts with no PAX count, so a run counts fewer workouts than the API does. A run also fails if no F3 workout anywhere has changed for a day, because that means F3 Nation's copy has stopped.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next daily run removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
@@ -212,9 +212,9 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 4. Then turn off the nightly backup and the `health.yml` schedule.
 5. 4.30: the F3 Nation key expires. Keep this order, because `ssm_names` is also the list the app requires at a cold start:
    1. Set the attendance mode to off. In `infra/envs/prod/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
-   2. In the same reviewed change, remove `CRON_SECRET` and `F3_NATION_API_KEY` from `ssm_names`.
+   2. In the same reviewed change, remove `ATTENDANCE_SOURCE`, and take `CRON_SECRET`, `F3_NATION_API_KEY` and `GOOGLE_SA_JSON` out of `ssm_names`.
    3. Merge, run `bash infra/envs/prod/deploy.sh`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
-   4. Only then delete `/ironclad/prod/F3_NATION_API_KEY` and `/ironclad/prod/CRON_SECRET`.
+   4. Only then delete `/ironclad/prod/F3_NATION_API_KEY`, `/ironclad/prod/GOOGLE_SA_JSON` and `/ironclad/prod/CRON_SECRET`, and delete the service account's keys in Google Cloud.
 6. Revoke every personal link.
 
 ## Deploy
@@ -294,8 +294,8 @@ Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes the
 
 | Name | Loaded by the web Lambda |
 |---|---|
-| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `F3_NATION_API_KEY` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
-| `DATABASE_URL_UNPOOLED`, `GOOGLE_SA_JSON` | No |
+| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `F3_NATION_API_KEY`, `GOOGLE_SA_JSON` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
+| `DATABASE_URL_UNPOOLED` | No |
 
 `OPS_SECRET` is also a secret of the `ironclad-backups` repo, with the same value. To change a parameter without the value reaching shell history, then make the app read it:
 
