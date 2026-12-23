@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { evaluateEveryone } from "@/app/lib/awards";
 import { recordFailure, recordRun, syncAttendance, syncRange, syncSummary } from "@/app/lib/attendance";
 import { localToday } from "@/app/lib/dates";
-import { f3FromEnv } from "@/app/lib/f3-nation";
+import { attendanceSource } from "@/app/lib/f3-bigquery";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 
@@ -54,10 +54,10 @@ type Season = Awaited<ReturnType<typeof currentSeason>>;
 /** The attendance sync's own answer, as it was before awards ran after it. */
 async function runSync(db: ReturnType<typeof getDb>, s: Season): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!s || s.autopilot === "off") return { status: 200, body: { ran: false, reason: "The attendance sync is off." } };
-  const api = f3FromEnv();
-  if (!api) return { status: 503, body: { ran: false, error: "F3_NATION_API_KEY is not set." } };
+  const source = attendanceSource();
+  if (!source.api) return { status: 503, body: { ran: false, error: `${source.missing} is not set.` } };
 
-  const result = await syncAttendance(db, api, syncRange(localToday(s.timezone)));
+  const result = await syncAttendance(db, source.api, syncRange(localToday(s.timezone)));
   if (!result.ok) {
     // The good-run heartbeat is left alone, so the organizer banner turns red
     // if this keeps failing. The reason, in plain words, shows on the attendance page.

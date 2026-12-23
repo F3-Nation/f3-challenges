@@ -2,6 +2,7 @@ import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { compare, removalHold, RUNS_AT, syncRange, syncStatus } from "@/app/lib/attendance";
 import { requireOrganizer } from "@/app/lib/auth";
+import { attendanceSource } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
@@ -18,7 +19,7 @@ export default async function Attendance() {
   await requireOrganizer();
   const db = getDb();
   const s = await organizerSeason(db);
-  const hasKey = Boolean(process.env.F3_NATION_API_KEY?.trim());
+  const hasKey = attendanceSource().api !== null;
   const byName = asc(sql`lower(${pax.name})`);
   const linked = await db
     .select({ id: pax.id, name: pax.name, f3UserId: pax.f3UserId })

@@ -7,7 +7,7 @@ import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from 
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
 import { CENTRAL, localToday } from "@/app/lib/dates";
-import { f3FromEnv } from "@/app/lib/f3-nation";
+import { attendanceSource } from "@/app/lib/f3-bigquery";
 import { getDb } from "@/db/client";
 import { eventAttendance, pax, season } from "@/db/schema";
 
@@ -30,7 +30,7 @@ const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
-const NO_KEY: Failed = { ok: false, reason: "No F3 Nation key is set yet. It goes in the server's settings (SSM) as F3_NATION_API_KEY." };
+const noKey = (name: string): Failed => ({ ok: false, reason: `No F3 Nation key is set yet. It goes in the server's settings (SSM) as ${name}.` });
 
 /** Postgres error 23505 is a unique index refusing a repeat. */
 function isRepeat(e: unknown) {
@@ -65,10 +65,10 @@ export async function keyTestAction(_: unknown, form: FormData): Promise<KeyTest
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
-  const api = f3FromEnv();
-  if (!api) return NO_KEY;
+  const source = attendanceSource();
+  if (!source.api) return noKey(source.missing);
   const range = keyTestRange(localToday(CENTRAL));
-  const result = await keyTest(api, range);
+  const result = await keyTest(source.api, range);
   return result.ok ? { ...result, ...range } : result;
 }
 
@@ -80,9 +80,9 @@ export async function findF3NamesAction(_: unknown, form: FormData): Promise<Fin
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
-  const api = f3FromEnv();
-  if (!api) return NO_KEY;
-  return unlinkedUsers(getDb(), api, syncRange(localToday(CENTRAL)));
+  const source = attendanceSource();
+  if (!source.api) return noKey(source.missing);
+  return unlinkedUsers(getDb(), source.api, syncRange(localToday(CENTRAL)));
 }
 
 /** Links one PAX to one F3 user, as an organizer confirmed. A PAX already linked is unlinked first. */
