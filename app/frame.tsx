@@ -25,8 +25,9 @@ export function Frame({
   return (
     <div className="flex min-h-[calc(100dvh-env(safe-area-inset-top))] flex-col lg:flex-row-reverse lg:justify-end">
       <main
-        className={`mx-auto w-full min-w-0 flex-1 px-4.5 pt-4 has-data-notice:pb-28 max-[359px]:px-3.5 lg:pt-6 ${width} ${
-          tab ? "pb-8 lg:mx-0" : "pb-[max(2rem,env(safe-area-inset-bottom))]"
+        className={`mx-auto w-full min-w-0 flex-1 px-4.5 pt-4 max-[359px]:px-3.5 lg:pt-6 ${width} ${
+          // Room for a notice, always: a page that shrank when one closed would move the buttons at its end.
+          tab ? "pb-28 lg:mx-0" : "pb-[max(2rem,env(safe-area-inset-bottom))]"
         }`}
       >
         {tab === null && (

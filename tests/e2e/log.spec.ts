@@ -256,6 +256,36 @@ test("the Logged notice slims to one line after a few seconds, moves nothing, an
   await expect(page.getByLabel("Day")).toBeFocused();
 });
 
+test("closing a notice at the end of the page moves no line", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  await undoLogged(page);
+  const close = page.getByRole("button", { name: "Close this message" });
+  await expect(close).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = page.locator("main li:visible").last();
+  const at = (await last.boundingBox())!.y;
+  await close.click();
+  await expect(close).toBeHidden();
+  expect((await last.boundingBox())!.y).toBe(at);
+});
+
+test("with text at 200% the total stays on one line and nothing scrolls sideways", async ({ page }) => {
+  for (const path of ["/log", "/me"]) {
+    await page.goto(path);
+    await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+    const number = page.getByRole("region", { name: "Your total" }).getByText(/^\d+ points$/);
+    const lines = await number.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.firstChild!);
+      return range.getClientRects().length;
+    });
+    expect(lines, path).toBe(1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});
+
 test("a button reached by keyboard is never under the Logged notice or the bottom bar", async ({ page }) => {
   await page.goto("/log");
   await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();

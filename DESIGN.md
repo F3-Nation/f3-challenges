@@ -62,7 +62,7 @@ System, Light and Dark share one set of roles, set before paint. The dark values
 ## Accessibility commitments
 
 WCAG 2.2 AA. Targets are 44 px; strip days are 44 px tall and at least 34 px wide so a week fits 320 px. [evidence: cf:wcag#checkable-at-design-time]
-Focus is a 2 px ink ring with a 2 px offset, and never sits behind the bottom bar. [proposal]
+Focus is a 2 px ink ring with a 2 px offset, and never sits behind the bottom bar. On a menu tab it is drawn inside, where an outside ring would be cut off. [proposal]
 Every state has a word or a mark besides color. Buttons are named in full: "Log Pre-party, 1 point". Saves and undos are read out. [evidence: cf:wcag#indicative-on-frames]
 
 ```

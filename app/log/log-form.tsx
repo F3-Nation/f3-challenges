@@ -237,7 +237,6 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
   };
 
   return (
-    // Room under the last line, so the notice never covers it for good.
     <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
       <div>
         <div className="grid grid-cols-2 gap-3">

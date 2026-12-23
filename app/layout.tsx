@@ -90,7 +90,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${saira.variable} scroll-pb-24 has-data-notice:scroll-pb-44 lg:scroll-pb-8 lg:has-data-notice:scroll-pb-44`}
+      className={`${saira.variable} scroll-pb-24 has-data-notice:scroll-pb-44 lg:scroll-pb-8`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
