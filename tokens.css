@@ -1,0 +1,49 @@
+/* Iron Clad design tokens. Role names match app/theme.css. When the new look is
+   built, the themed colors go into its two dark blocks and the fixed block
+   stays apart, since tests/theme.test.ts expects a hex in both themes. */
+:root {
+  --page: #ffffff;           --raised: #ffffff;        --sunken: #eceeef;      --chip: #dfe3e5;
+  --ink: #121416;            --ink-muted: #50575c;
+  --line: #cdd2d5;           --line-strong: #757c81;
+  --accent: #121416;         --on-accent: #ffffff;
+  --on-chip: #2b3034;
+  --ok-surface: #f0fdf4;     --ok-ink: #052e16;        --ok-line: #166534;
+  --warn-surface: #fffbeb;   --warn-ink: #78350f;      --warn-line: #b45309;
+  --danger-surface: #fef2f2; --danger-ink: #7f1d1d;    --danger-line: #991b1b;
+}
+
+/* Fixed: the same in every theme. */
+:root {
+  /* The plate is black in every theme. Tier colors are only ever drawn on it. */
+  --plate: #121416;          --on-plate: #e8eaea;      --plate-muted: #b4babd; --plate-line: #6f767b;
+  --tier-bronze: #b87440;    --tier-silver: #d5dadd;   --tier-gold: #d9a820;
+
+  --font: "Saira", system-ui, sans-serif;
+  --head-width: 75%;
+  --text-s: 0.875rem; --text-m: 1rem; --text-l: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-total: 5.5rem;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --radius: 4px; --target: 44px; --focus: 2px solid var(--ink); --motion: 160ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0c0d;           --raised: #1b1e20;        --sunken: #1b1e20;      --chip: #2b3034;
+    --ink: #e8eaea;            --ink-muted: #a5abaf;
+    --line: #3a3f43;           --line-strong: #8a9196;
+    --accent: #e8eaea;         --on-accent: #0b0c0d;
+    --on-chip: #cfd4d6;
+    --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
+    --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
+    --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0c0d;           --raised: #1b1e20;        --sunken: #1b1e20;      --chip: #2b3034;
+  --ink: #e8eaea;            --ink-muted: #a5abaf;
+  --line: #3a3f43;           --line-strong: #8a9196;
+  --accent: #e8eaea;         --on-accent: #0b0c0d;
+  --on-chip: #cfd4d6;
+  --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
+  --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
+  --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
+}

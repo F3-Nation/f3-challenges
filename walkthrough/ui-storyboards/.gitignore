@@ -1,0 +1,6 @@
+.cache/
+flats/
+*.mp4
+overview*.png
+.cache
+*.vtt

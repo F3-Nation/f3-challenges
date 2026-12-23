@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Iron Clad clickable mocks</title>
+<meta name="claude:search" content="Clickable mock screens for the Iron Clad challenge log, on invented F3 names. Tap through a working phone, see season goals folded on the log and the leaderboard with its new header, then every other state at phone and desktop width, in light or dark.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="screens/tokens.css">
+<style>
+@font-face { font-family: Saira; src: url(screens/assets/saira.woff2) format("woff2"); font-weight: 400 800; font-stretch: 75% 100%; font-display: swap; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--text-m)/1.5 var(--font), system-ui, sans-serif; overflow-x: clip; }
+h1, h2, h3, p, figure, ul { margin: 0; padding: 0; }
+h1, h2, h3 { font-stretch: 75%; font-weight: 800; line-height: 1.05; }
+.in { max-width: 1240px; margin: 0 auto; padding: 0 18px; }
+header { background: var(--plate); color: var(--on-plate); padding: 40px 0; }
+header .in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px 56px; align-items: center; }
+h1 { font-size: 52px; } header p { max-width: 54ch; margin-top: 16px; } header .mu { color: var(--plate-muted); }
+h2 { font-size: 34px; } h3 { font-size: 20px; }
+section { padding: 48px 0 0; } section:last-of-type { padding-bottom: 64px; }
+section > .in > p { max-width: 68ch; margin-top: 8px; }
+.set { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+.set button { min-height: 44px; padding: 0 16px; border: 1px solid var(--plate-line); border-radius: 4px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.set button[aria-pressed=true] { background: var(--on-plate); color: var(--plate); }
+button:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 36px 28px; margin-top: 24px; }
+.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); }
+figcaption { margin-top: 12px; } figcaption p { color: var(--ink-muted); font-size: 15px; margin-top: 4px; }
+.pick { font-weight: 600; color: var(--ink) !important; }
+.fr { overflow: hidden; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--page); max-width: 390px; }
+.wide .fr { max-width: none; }
+.fr iframe { border: 0; display: block; transform-origin: 0 0; }
+#live { width: 390px; max-width: 100%; border-color: var(--plate-line); }
+@media (max-width: 860px) { header .in { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 40px; } }
+</style>
+</head>
+<body>
+<header><div class="in"><div>
+<h1>Iron Clad mock screens</h1>
+<p>The phone works. Log a post, undo it, pick an Outpost, tick off a goal, open another PAX and pin them. Reload to start over.</p>
+<p class="mu">Every name, AO and number here is invented. Today is Wednesday, February 10, 2027.</p>
+<div class="set" id="who" role="group" aria-label="Whose view"><button id="w-log" data-s="log" aria-pressed="true">PAX</button><button id="w-org" data-s="org-home" aria-pressed="false">Organizer</button><button id="w-pub" data-s="public" aria-pressed="false">Public board</button></div>
+<div class="set" id="tone" role="group" aria-label="Theme for every screen"><button id="t-light" data-t="light" aria-pressed="true">Light</button><button id="t-dark" data-t="dark" aria-pressed="false">Dark</button></div>
+</div><div class="fr" id="live" data-w="390" data-h="844" data-s="log"></div></div></header>
+<main id="out"></main>
+<script>
+{
+const P = [
+ ["Season goals, folded on the Log", "A row at the bottom of the Log says how many are done and what ends next. It opens in place.", [
+  ["goals-a-log", "Folded", "The last row, under More ways to earn. You scroll a little to reach it."],
+  ["goals-a", "Open", "Tick one off, or add miles, without leaving the Log."]]],
+ ["Board, with a header", "Everyone's points together, on the same black plate as Me. Your own place comes right after it.", [
+  ["board", "A usual day", "Around you, then your pins, then everyone."]]],
+ ["Logging", "One tap logs, one tap undoes. The button keeps its size, so nothing jumps under your thumb.", [
+  ["log", "A normal day", "The AO is your last one that meets today."], ["log-ao", "Picking an AO", "Outposts are in the same list, marked 3 points."], ["log-outpost", "An Outpost picked", "The button says 3 points. The Q row is gone."], ["log-done", "Logged", "Undo sits right under it. No popup."],
+  ["log-past", "Catching up on Tuesday", "Every row now counts for that day."], ["log-more", "More ways to earn, open", "Six less common ones, folded by default."], ["log-note", "Adding an FNG", "Notes are only for you and organizers."], ["log-error", "A save that failed", "Try again is right there."],
+  ["log-first", "First time in", "Says once, in plain words, what others can see."], ["log-tier", "Reaching Bronze", "The wing fills in as you climb."]]],
+ ["Me", "", [["me", "On a usual week", "Posts, Qs, AOs and FNGs, then history, your tier goal and settings."], ["me-behind", "Early or behind", "Shows what you have done. No warning, no red."], ["me-new", "Nothing logged yet", "One line on how to start."]]],
+ ["Head-to-head", "", [["h2h-first", "First place", "Out front by 7."], ["h2h-last", "Last place", "It shows the next PAX up and your posts so far, and never says last."], ["h2h-tie", "A tie", "Both share 8th, and the next PAX is 10th."], ["h2h-nopins", "Nobody pinned", "Says how to pin, and that pins are private."], ["h2h-new", "No points yet", "One post puts you on the board."]]],
+ ["Other PAX and the public", "", [["pax", "Another PAX's activity", "Their points, tier and wing, then what and when. No notes."], ["public", "Public board, no sign-in", "Name, points and tier only. Rows do not open."]]],
+ ["Organizer", "Home replaces the row of tabs with what needs you.", [
+  ["org-home", "Home", "Each line opens the fix."], ["org-clear", "Nothing to do", ""], ["org-add", "Adding PAX", "Type or paste names. Repeats are skipped."], ["org-links", "Sending links", "Copy one at a time and see which are done."], ["org-out", "Not signed in yet", "Make a new link from the list."],
+  ["org-specials", "Specials", "Live and hidden, in one list."], ["org-special", "Editing a special", "Shows what PAX will see, and when new points start."], ["org-new", "A new special", "Starts hidden, so you can take your time."], ["org-pax", "One PAX", "Correcting points is here, one step down."], ["org-fix", "Correcting points", "Always asks for a reason."]]],
+ ["Set aside", "The options you did not pick, kept in case you change your mind.", [
+  ["goals-b", "Goals on Me", ""], ["goals-c", "Goals on their own screen", ""], ["board-b-me", "Split board, the Me half", ""], ["board-b", "Split board, the Board half", ""], ["board-c", "Board all on Me", ""]]],
+];
+const wide = [["log", "Log"], ["me", "Me"], ["board", "Board"], ["pax", "Another PAX"], ["org-home", "Organizer home"], ["org-special", "Editing a special"]];
+let tone = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; if (document.documentElement.dataset.theme) tone = document.documentElement.dataset.theme;
+const fig = ([s, t, d, pick], w = 390, h = 844) => `<figure><div class="fr" data-s="${s}" data-w="${w}" data-h="${h}"></div><figcaption><h3>${t}</h3>${d ? `<p>${d}</p>` : ""}${pick ? `<p class="pick">${pick}</p>` : ""}</figcaption></figure>`;
+document.getElementById("out").innerHTML = P.map(([t, d, L]) => `<section><div class="in"><h2>${t}</h2>${d ? `<p>${d}</p>` : ""}<div class="grid">${L.map((x) => fig(x)).join("")}</div></div></section>`).join("") + `<section><div class="in"><h2>On a computer</h2><p>The menu moves to the left and the page uses two columns. These work too.</p><div class="grid wide">${wide.map((x) => fig(x, 1280, 800)).join("")}</div></div></section>`;
+const src = (el) => `screens/app.html#${el.dataset.s}.${tone}`;
+const fit = (el) => { const f = el.firstElementChild; if (!f) return; const k = Math.min(1, el.clientWidth / el.dataset.w); f.style.transform = `scale(${k})`; el.style.height = el.dataset.h * k + 2 + "px"; };
+const size = new ResizeObserver((L) => L.forEach((x) => fit(x.target)));
+const load = (el) => { const f = document.createElement("iframe"); f.width = el.dataset.w; f.height = el.dataset.h; f.loading = "lazy"; f.title = el.nextElementSibling?.querySelector("h3")?.textContent || "Working phone"; f.src = src(el); el.replaceChildren(f); fit(el); };
+const all = [...document.querySelectorAll(".fr")]; all.forEach((el) => { load(el); size.observe(el); });
+const press = (box, b) => box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+const who = document.getElementById("who"), tones = document.getElementById("tone"); press(tones, document.getElementById("t-" + tone));
+who.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; press(who, b); const el = document.getElementById("live"); el.dataset.s = b.dataset.s; load(el); });
+tones.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; tone = b.dataset.t; press(tones, b); all.forEach(load); });
+}
+</script>
+</body>
+</html>
