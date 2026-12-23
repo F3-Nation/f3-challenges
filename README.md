@@ -52,6 +52,27 @@ DATABASE_URL=$FAKE npm run dev
 
 The seed and import scripts stop on an unknown flag or a bad date with one line. A seed or import that writes to a database other than localhost prints the host and asks for it to be typed back. Only a person runs those, in their own terminal.
 
+## Release checks and screenshots
+
+`CHANGE.md` sets up two [Change Fabric](https://github.com/change-fabric) tools that run on your machine, not in CI. They need its toolkit, Docker and `npm run db:local:up`.
+
+```bash
+ruby ~/.claude/cf/bin/change_run.rb all                     # accessibility, layout, light load and a passive ZAP scan
+ruby ~/.claude/cf/bin/change_screenshot.rb --no-upload      # before and after pictures, in cf-screenshots/
+```
+
+Both start the app with `scripts/cf-boot.ts`: a production build on port 3231, with its own fake database, `f3_challenges_cf_3231`. It refuses to start in a checkout that holds settings files, so run them from a worktree. A commit that changes `boot.up` or `boot.down` needs a phone approval first: `ruby ~/.claude/cf/bin/change_approve.rb <sha> --remote`.
+
+`change_screenshot.rb` starts the older commit the same way. If that commit has no `scripts/cf-boot.ts`, copy the file into a worktree of it, start it there on another port, and point the tool at it:
+
+```bash
+CF_BOOT_PORT=3241 npx tsx scripts/cf-boot.ts up             # in the older worktree, after npm ci
+ruby ~/.claude/cf/bin/change_screenshot.rb --no-upload --base-url http://host.docker.internal:3241
+CF_BOOT_PORT=3241 npx tsx scripts/cf-boot.ts down           # in the older worktree
+```
+
+Read the ZAP lines in the output: a scan that never started (`exit 127`) is reported as a pass.
+
 ## Organizers
 
 Organizers sign in at `/organizer/sign-in` with an emailed code. A row in the `user` table is the allowlist: an address that is not there gets the same "a code is on its way" answer and no email. The code is emailed only when `SEND_EMAIL=1` (prod); anywhere else it is printed in the server log, so local work needs no mail account.

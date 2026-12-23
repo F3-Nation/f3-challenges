@@ -1,4 +1,62 @@
 ---
+change_config:
+  project: f3-challenges
+  boot:
+    # A production build on its own fake database, in the background. It needs
+    # the f3-challenges-db container (npm run db:local:up).
+    up: "{ [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npx tsx scripts/cf-boot.ts up"
+    down: npx tsx scripts/cf-boot.ts down
+    target_url: http://host.docker.internal:3231
+    health:
+      # Not /api/health: that is 503 until a nightly backup reports in.
+      url: http://localhost:3231/scorecard
+      timeout_seconds: 60
+  lanes:
+    a11y:
+      threshold: serious
+      routes: [/, /scorecard, /install, /connect, /organizer/sign-in, /log, /me, /organizer]
+      # Signs in as a fake PAX with a personal link, then as a fake organizer.
+      # scripts/cf-boot.ts makes both, and answers /cf-boot/organizer.
+      auth:
+        steps:
+          - url: /p/fake-alpha
+            submit_selector: main form button
+            wait_for_selector: 'nav a[href="/log"][aria-current="page"]'
+          - url: /cf-boot/organizer
+            submit_selector: 'a[href="/organizer"]'
+            wait_for_selector: 'a[href="/organizer/activity"]'
+    browserless:
+      # cf:screenshot photographs these same routes and sizes.
+      routes:
+        - /
+        - /scorecard
+        - /install
+        - /connect
+        - /organizer/sign-in
+        - { path: /log, auth: true }
+        - { path: /me, auth: true }
+        - { path: /organizer, auth: true }
+      viewports:
+        - { name: phone, width: 390, height: 844 }
+        - { name: desktop, width: 1280, height: 800 }
+      # The same sign-in as a11y: the config reader takes no YAML aliases.
+      auth:
+        steps:
+          - url: /p/fake-alpha
+            submit_selector: main form button
+            wait_for_selector: 'nav a[href="/log"][aria-current="page"]'
+          - url: /cf-boot/organizer
+            submit_selector: 'a[href="/organizer"]'
+            wait_for_selector: 'a[href="/organizer/activity"]'
+    k6:
+      # Two readers for 15 seconds, on the public page that reads the database.
+      env: { HEALTH_PATH: /scorecard, VUS: "2", DURATION: "15s" }
+      thresholds:
+        http_req_failed: "rate<0.01"
+        http_req_duration: "p(95)<500"
+    zap:
+      # The passive baseline: it sends no attacks. Its spider reaches / from here.
+      targets: [/scorecard]
 change_policy:
   protected_branches: [main]
   # Phone approvals (cf approval console) are verified against this list. Any
