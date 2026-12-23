@@ -100,7 +100,7 @@ export default async function Me() {
         {path && path.phase !== "closing" && (
           <a
             href="/reminder.ics"
-            className="mt-2 inline-flex min-h-11 items-center rounded-lg font-semibold text-accent-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            className="mt-2 inline-flex min-h-11 items-center rounded-lg font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {copy.reminder}
           </a>

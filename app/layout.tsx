@@ -1,6 +1,16 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import { BAR, THEME_SCRIPT } from "./theme-script";
+
+const saira = localFont({
+  src: "./fonts/saira.woff2",
+  weight: "400 800",
+  // One file holds both widths. Without this the browser cannot use the condensed one.
+  declarations: [{ prop: "font-stretch", value: "75% 100%" }],
+  variable: "--font-saira",
+  display: "swap",
+});
 
 const SITE = process.env.BETTER_AUTH_URL || "https://ironclad.f3muletown.com";
 const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. Log your posts and see the leaderboard.";
@@ -75,7 +85,7 @@ export default function RootLayout({
 }>) {
   return (
     // While a notice floats at the bottom, a control reached by keyboard scrolls clear of it.
-    <html lang="en" suppressHydrationWarning className="has-data-notice:scroll-pb-40">
+    <html lang="en" suppressHydrationWarning className={`${saira.variable} has-data-notice:scroll-pb-40`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

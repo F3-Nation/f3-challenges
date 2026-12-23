@@ -8,3 +8,13 @@ html {
 body {
   -webkit-font-smoothing: antialiased;
 }
+
+/* Headings use Saira's condensed width. */
+@layer base {
+  h1,
+  h2 {
+    font-stretch: 75%;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+}

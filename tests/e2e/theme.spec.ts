@@ -24,6 +24,30 @@ test("the theme script is in the server HTML, before the body", async ({ request
   expect(at).toBeLessThan(html.indexOf("<body"));
 });
 
+test("headings are set in Saira's condensed width", async ({ page }) => {
+  await page.goto("/install");
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toBeVisible();
+  const { loaded, condensed, normal } = await heading.evaluate(async (el) => {
+    await document.fonts.ready;
+    const width = (stretch: string) => {
+      const range = document.createRange();
+      el.style.fontStretch = stretch;
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width;
+    };
+    el.style.whiteSpace = "nowrap";
+    return {
+      loaded: [...document.fonts].some((f) => /saira/i.test(f.family) && f.status === "loaded"),
+      condensed: width(""),
+      normal: width("100%"),
+    };
+  });
+  expect(loaded).toBe(true);
+  // The same words at the normal width take clearly more room.
+  expect(normal).toBeGreaterThan(condensed * 1.1);
+});
+
 test("Dark on My page sets the attribute, paints dark right after load elsewhere, and survives client navigation", async ({ page }) => {
   await signIn(page, process.env.E2E_TOKEN_MAIN);
   await page.goto("/me");

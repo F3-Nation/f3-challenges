@@ -62,7 +62,7 @@ export function TotalCard({
           <span className="ml-2 text-base font-semibold tracking-normal text-ink-muted">points</span>
         </p>
         {reached && (
-          <p className="flex items-center gap-1 font-bold text-gold">
+          <p className="flex items-center gap-1 font-bold text-tier-gold">
             <Medal weight="fill" aria-hidden className="size-7 shrink-0" />
             {reached}
           </p>
@@ -80,7 +80,7 @@ export function TotalCard({
           aria-valuenow={Math.max(0, Math.min(total, top))}
           className="relative mt-3 h-4 overflow-hidden rounded-full bg-chip"
         >
-          <div className="h-full bg-accent-ink" style={{ width: `${Math.max(0, Math.min(100, (total / top) * 100))}%` }} />
+          <div className="h-full bg-ink" style={{ width: `${Math.max(0, Math.min(100, (total / top) * 100))}%` }} />
           {ladder.slice(0, -1).map((t) => (
             <span
               key={t.name}

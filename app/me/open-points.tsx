@@ -28,7 +28,7 @@ export function OpenPoints({
             <Link
               href={`/log?day=${r.openDay}`}
               aria-label={`Log it for ${shortDay(r.openDay)}: ${r.name}`}
-              className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 font-semibold text-accent-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
             >
               Log it
             </Link>

@@ -24,7 +24,7 @@ export function Nav({ current }: { current: string }) {
           }}
           aria-current={l.href === current ? "page" : undefined}
           className={`flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 md:flex-none md:px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
-            l.href === current ? "bg-ink text-page" : "text-ink"
+            l.href === current ? "bg-chip text-ink inset-ring-2 inset-ring-ink" : "text-ink"
           }`}
         >
           {l.label}

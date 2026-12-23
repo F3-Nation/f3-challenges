@@ -13,12 +13,6 @@ export const metadata: Metadata = { title: "Scorecard | Iron Clad 2027" };
 // Reads the database, so it must not be built ahead of time.
 export const dynamic = "force-dynamic";
 
-const TIER_COLORS: Record<string, string> = {
-  Bronze: "text-accent-ink",
-  Silver: "text-ink-muted",
-  Gold: "text-gold",
-};
-
 export default async function Scorecard() {
   const db = getDb();
   const s = await currentSeason(db);
@@ -87,7 +81,7 @@ export default async function Scorecard() {
         <ul className="mt-2 space-y-2 md:grid md:grid-cols-3 md:gap-3 md:space-y-0">
           {s.tiers.map((t) => (
             <li key={t.name} className="flex items-center gap-3 rounded-xl bg-sunken p-3">
-              <Medal size={22} weight="fill" aria-hidden className={TIER_COLORS[t.name] ?? "text-ink-muted"} />
+              <Medal size={22} weight="fill" aria-hidden className="text-ink" />
               <span className="font-semibold">{t.name}</span>
               <span className="ml-auto">{t.points} points</span>
             </li>
