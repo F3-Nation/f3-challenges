@@ -319,9 +319,7 @@ aws sns publish --topic-arn "$topic" --subject "Iron Clad alert test" --message 
 
 ## Rollback
 
-There are two kinds. Do not mix them up.
-
-**App rollback**, for a bad deploy, at any time. Both hostnames stay up. Find the last good version in the version list (see "Deploy"), then:
+For a bad deploy, at any time. Both hostnames stay up. Find the last good version in the version list (see "Deploy"), then:
 
 ```bash
 curl -s -o /tmp/ironclad-good.zip "$(aws lambda get-function --function-name ironclad-prod --qualifier <version> --query Code.Location --output text)"
@@ -331,13 +329,6 @@ aws lambda publish-version --function-name ironclad-prod --description "rollback
 ```
 
 Old static chunks are still in S3. Then revert the bad change on `main` by PR before the next deploy.
-
-**Host rollback**, only if the first cutover fails, before the challenges swap, and only until 1.15:
-
-1. `TF_VAR_serve_prod_host=false bash infra/envs/prod/deploy.sh infra`
-2. Put the saved `old-config.json` `DistributionConfig` back on distribution `EALWOQXGOVOXU` with `aws cloudfront update-distribution` and its current ETag.
-
-Backup heartbeats answer 404 again, so backups fail until the next cutover. Do not run a plain deploy.sh while rolled back: the committed default cuts over again. After the challenges swap, use the app rollback. A host rollback would also drop the challenges alias, so if one is ever needed, apply `unswap.json` first.
 
 ## challenges.f3muletown.com
 
