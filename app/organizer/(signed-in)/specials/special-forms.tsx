@@ -98,7 +98,7 @@ function Preview(p: {
       <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">PAX will see</h2>
       <div data-testid="preview-line" className="mt-2 rounded-xl border border-line bg-raised p-3">
         <LineHead line={line} detail={detail}>
-          {line.kind === "award" || counter || detail !== undefined ? null : opensForm({ aoKind: p.aoKind ?? null, noteRequired: p.noteRequired }) ? (
+          {line.kind === "award" || counter || detail !== undefined ? null : opensForm(p) ? (
             <OpenFormButton {...picture} />
           ) : (
             <span className="shrink-0">

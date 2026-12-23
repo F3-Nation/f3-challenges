@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { undoEntry } from "./actions";
@@ -19,6 +20,7 @@ export function UndoButton({
   entryId,
   what,
   quiet = false,
+  ignore,
   onDone,
 }: {
   entryId: string;
@@ -26,10 +28,13 @@ export function UndoButton({
   what: string;
   /** Words only, for a long list where a box on every row is too much. */
   quiet?: boolean;
+  /** True while a tap should do nothing, such as just after a save. */
+  ignore?: () => boolean;
   onDone?: (total: number, awards?: string) => void;
 }) {
   // On a new day nothing may undo until the new view lands.
   const view = useViewDay();
+  const router = useRouter();
   const requestId = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   // An error belongs to the day it happened on, and goes when the day turns.
@@ -38,6 +43,7 @@ export function UndoButton({
   const say = (text: string, error: boolean) => setMessage({ text, error, viewDay: view.viewDay });
 
   async function undo() {
+    if (ignore?.()) return;
     if (view.turned()) {
       say(NEW_DAY_MESSAGE, false);
       return;
@@ -59,6 +65,8 @@ export function UndoButton({
         say(NEW_DAY_MESSAGE, false);
       } else {
         say(result.reason, true);
+        // Most often undone on another phone or tab, so this page is behind.
+        router.refresh();
       }
     } catch {
       say(NOT_SAVED, true);
@@ -75,7 +83,7 @@ export function UndoButton({
         disabled={busy || view.locked}
         aria-label={busy ? undefined : `Undo ${what}`}
         className={`min-h-11 shrink-0 rounded-xl font-semibold disabled:opacity-60 ${
-          quiet ? "px-2 text-sm text-ink-muted underline underline-offset-2" : "border-2 border-line-strong px-4 text-ink"
+          quiet ? "min-w-11 px-2 text-sm text-ink-muted underline underline-offset-2" : "border-2 border-line-strong px-4 text-ink"
         }`}
       >
         {busy ? "Saving" : "Undo"}

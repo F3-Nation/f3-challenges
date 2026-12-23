@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
-import { addOrganizer, BEHIND, clearOfTurn, MAIN, setZone } from "./db";
+import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
 
 // The seed leaves two hidden, unpriced placeholders. The two browsers share one
@@ -117,6 +117,7 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
 
   await line.getByRole("button", { name: "Log" }).click();
   await expect(line.getByText("Logged", { exact: true })).toBeVisible();
+  expect(await lastRow(MAIN)).toMatchObject({ day: today, kind: "credit" });
 
   // The PAX's total, as an organizer reads it.
   const total = async () => {

@@ -1,5 +1,7 @@
-import { addOrganizer, addPlaceholder, BEHIND, clearOfTurn, MAIN, setZone } from "./db";
+import { localToday } from "@/app/lib/dates";
+import { addOrganizer, addPlaceholder, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
+import { said } from "./log-page";
 
 test("an organizer publishes a counter, and a PAX crosses its target, undoes below it, and crosses it again", async ({
   page,
@@ -50,14 +52,23 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   const button = line.getByRole("button", { name: "Log" });
   for (const target of [box, button]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-  const logged = pax.getByRole("status").filter({ hasText: /^Logged:/ });
+  const logged = said(pax);
   // The total at the top of /log and /me.
   const shownTotal = pax.getByRole("region", { name: "Your total" }).locator("p").first();
-  const totalIn = async (text: RegExp) => Number(text.exec((await logged.textContent()) ?? "")?.[1]);
+  const total = async () => Number(/(-?\d+) points?\.$/.exec((await logged.textContent()) ?? "")?.[1]);
+  const today = localToday(BEHIND);
   const addMiles = async (amount: string) => {
     await box.fill(amount);
+    // The read-out empties at the tap, so the same words twice in a row are heard twice.
+    const emptied = await pax.locator("main p.sr-only[role=status]").evaluateHandle((el) => {
+      const seen = { empty: el.textContent === "" };
+      new MutationObserver(() => (seen.empty ||= el.textContent === "")).observe(el, { childList: true, characterData: true, subtree: true });
+      return seen;
+    });
     await button.click();
-    await expect(logged).toContainText(`${amount} miles for`);
+    await expect(logged).toContainText(`, ${amount} miles`);
+    expect(await emptied.evaluate((seen) => seen.empty)).toBe(true);
+    expect((await lastRow(MAIN)).day).toBe(today);
   };
 
   // A bad amount is refused and writes nothing.
@@ -66,24 +77,25 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await expect(pax.getByRole("alert").filter({ hasText: "Enter an amount above 0, like 3 or 2.5." })).toBeVisible();
 
   await addMiles("60");
-  await expect(logged).toContainText("60 of 100 miles.");
-  const before = await totalIn(/Total (-?\d+)\./);
   await expect(line).toContainText("60 of 100 miles");
+  const before = await total();
 
   // Across the target: 10 points, once.
   await addMiles("50");
-  await expect(logged).toContainText("+10.");
-  await expect(logged).toContainText("110 of 100 miles. Target reached.");
-  expect(await totalIn(/Total (-?\d+)\./)).toBe(before + 10);
+  await expect(logged).toContainText("10 points.");
+  await expect(line).toContainText("110 of 100 miles. Target reached.");
+  expect(await total()).toBe(before + 10);
   await addMiles("5");
-  expect(await totalIn(/Total (-?\d+)\./)).toBe(before + 10);
+  expect(await total()).toBe(before + 10);
   await expect(line).toContainText("115 of 100 miles. Target reached.");
 
   // Undo the 5, then the 50: below the target, the 10 points go with it.
   const undone = pax.getByRole("status").filter({ hasText: /^Undone\./ });
-  await logged.getByRole("button", { name: "Undo" }).click();
-  await expect(undone).toHaveText(`Undone. Total ${before + 10}.`);
   await pax.goto("/me");
+  const five = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<![\d.])5 miles/ });
+  await five.getByRole("button", { name: "Undo" }).click();
+  await expect(five).toHaveCount(0);
+  await expect(undone).toHaveText(`Undone. Total ${before + 10}.`);
   await expect(shownTotal).toHaveText(`${before + 10} points`);
   const fifty = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<!\d)50 miles/ });
   await fifty.getByRole("button", { name: "Undo" }).click();
@@ -98,8 +110,8 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await pax.goto("/log");
   await expect(line).toContainText("60 of 100 miles");
   await addMiles("45");
-  await expect(logged).toContainText("+10.");
-  expect(await totalIn(/Total (-?\d+)\./)).toBe(before + 10);
+  await expect(logged).toContainText("10 points.");
+  expect(await total()).toBe(before + 10);
   await phone.close();
 });
 
@@ -156,7 +168,7 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   const line = pax.getByRole("listitem").filter({ hasText: name });
   const box = line.getByLabel("Merkins to add");
   const button = line.getByRole("button", { name: "Log" });
-  const logged = pax.getByRole("status").filter({ hasText: /^Logged:/ });
+  const logged = said(pax);
 
   // Refused, the amount stays to be fixed.
   await box.fill("1001");
@@ -167,21 +179,22 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   // ".5" is half, "1" is one merkin, and a save empties the box.
   await box.fill(".5");
   await button.click();
-  await expect(logged).toContainText(`${name}, 0.5 merkins for`);
+  await expect(logged).toContainText(`${name}, 0.5 merkins`);
   await expect(box).toHaveValue("");
+  await expect(line).toContainText("0.5 of 1,000 merkins");
   await box.fill("1");
   await button.click();
-  await expect(logged).toContainText(`${name}, 1 merkin for`);
+  await expect(logged).toContainText(`${name}, 1 merkin.`);
   await box.fill("999");
   await button.click();
-  await expect(logged).toContainText("+10.");
-  await expect(logged).toContainText("1,000.5 of 1,000 merkins. Target reached.");
-  // After the target, the notice says what the line says.
+  await expect(logged).toContainText("10 points.");
+  await expect(line).toContainText("1,000.5 of 1,000 merkins. Target reached.");
+  // After the target, more still adds.
   await box.fill("5.");
   await button.click();
-  await expect(logged).toContainText(`${name}, 5 merkins for`);
-  await expect(logged).toContainText("1,005.5 of 1,000 merkins. Target reached.");
+  await expect(logged).toContainText(`${name}, 5 merkins`);
   await expect(line).toContainText("1,005.5 of 1,000 merkins. Target reached.");
+  expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
   await phone.close();
 
   // Logged, the target can go up but not down from tomorrow. The editor says so before it asks to confirm.
@@ -200,6 +213,7 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   await page.getByLabel("Amount, for lines that add up to a target").fill("3");
   await page.getByRole("button", { name: "Log it" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  expect((await lastRow(MAIN)).day).toBe(await page.locator("#log-day").inputValue());
   await expect(page.getByRole("listitem").filter({ hasText: `${name}, 3 merkins` }).first()).toContainText("By Fake Organizer");
   await expect(page.getByRole("listitem").filter({ hasText: `${name}, target reached` })).toContainText("+10");
 });

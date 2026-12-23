@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
-import { clearOfTurn } from "./db";
+import { localToday } from "@/app/lib/dates";
+import { BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, test } from "./fixtures";
+import { mainButton, pickAo, tapMain, undoMain } from "./log-page";
 
 // A laptop screen: the pages use the width instead of one phone column.
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -19,8 +21,9 @@ const noSidewaysScroll = async (page: Page) => {
 };
 
 test("on a wide screen /log puts the log button beside the Also log list, and it logs", async ({ page }) => {
+  await setZone(MAIN, BEHIND);
   await page.goto("/log");
-  const main = page.locator("[data-main-action]");
+  const main = mainButton(page);
   await expect(main).toBeVisible();
   const button = (await main.boundingBox())!;
   const heading = (await page.getByRole("heading", { name: "Also log" }).boundingBox())!;
@@ -28,12 +31,10 @@ test("on a wide screen /log puts the log button beside the Also log list, and it
   expect(heading.x).toBeGreaterThan(button.x + button.width);
   await noSidewaysScroll(page);
 
-  await page.getByRole("combobox", { name: "AO" }).selectOption({ index: 1 });
-  await main.click();
-  const logged = page.getByRole("status").filter({ hasText: /^Logged:/ });
-  await expect(logged).toBeVisible();
-  await logged.getByRole("button", { name: /^Undo/ }).click();
-  await expect(page.getByText(/^Undone\./)).toBeVisible();
+  await pickAo(page, "Fake AO South");
+  await tapMain(page);
+  expect(await lastRow(MAIN)).toEqual({ day: localToday(BEHIND), aoId: "fake-ao-2", kind: "credit" });
+  await undoMain(page);
 });
 
 for (const [path, left, right] of [

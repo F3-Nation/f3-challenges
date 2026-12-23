@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { lastLoggableDay } from "@/app/lib/dates";
 import { credit, LOGGING_CLOSED } from "@/app/lib/ledger";
-import { dayChoices, dayGroups, isUsedUp, capText, lineNewest, lineOn, longDay, postLineOf } from "@/app/lib/log-lines";
+import { dayChoices, isUsedUp, capText, lineNewest, lineOn, longDay, postLineOf } from "@/app/lib/log-lines";
 import { currentSeason, latestStartedSeason, seasonForPax } from "@/app/lib/season";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
 import { loadHistory, loadLogView } from "@/app/lib/log-view";
@@ -251,7 +251,11 @@ describe("log view and history", () => {
     expect(view.days[0].day).toBe("2027-01-20");
     expect(view.days.at(-1)?.day).toBe("2026-12-01");
     expect(view.days[0].label).toMatch(/^Today, Wed/);
-    expect(view.live).toEqual([{ activityId: ACT, aoId: AO1, day: TODAY, isPost: true }]);
+    expect(view.live.map(({ id, ...c }) => [typeof id, c])).toEqual([
+      ["string", { activityId: ACT, aoId: AO1, day: TODAY, isPost: true, source: "pax" }],
+    ]);
+    expect(view.phase).toBe("open");
+    expect(view.lastDay >= TODAY).toBe(true);
 
     const history = await loadHistory(db, me, NOW);
     expect(history?.rows.map((r) => [r.day, r.voidedBy, r.canUndo])).toEqual([
@@ -276,40 +280,23 @@ describe("log view and history", () => {
 describe("log-lines", () => {
   const line = { id: "x", capCount: 1, capPeriod: "day" as const, perAo: true, seasonCap: null };
   it("marks a per-AO line used up only for the AO and day that were logged", () => {
-    const live = [{ activityId: "x", aoId: "a", day: "2027-01-05", isPost: false }];
+    const live = [{ id: "c", activityId: "x", aoId: "a", day: "2027-01-05", isPost: false, source: "pax" as const }];
     expect(isUsedUp(line, live, "2027-01-05", "a")).toBe(true);
     expect(isUsedUp(line, live, "2027-01-05", "b")).toBe(false);
     expect(isUsedUp(line, live, "2027-01-06", "a")).toBe(false);
   });
   it("honors a weekly cap and a season cap", () => {
     const week = { ...line, perAo: false, capPeriod: "week" as const, seasonCap: 2 };
-    const live = [{ activityId: "x", aoId: null, day: "2027-01-04", isPost: false }];
+    const live = [{ id: "c", activityId: "x", aoId: null, day: "2027-01-04", isPost: false, source: "pax" as const }];
     expect(isUsedUp(week, live, "2027-01-09", null)).toBe(true);
     expect(isUsedUp(week, live, "2027-01-11", null)).toBe(false);
-    const two = [...live, { activityId: "x", aoId: null, day: "2027-01-12", isPost: false }];
+    const two = [...live, { id: "c", activityId: "x", aoId: null, day: "2027-01-12", isPost: false, source: "pax" as const }];
     expect(isUsedUp(week, two, "2027-01-20", null)).toBe(true);
   });
   it("words caps and days", () => {
     expect(capText(line)).toBe("Once per AO a day");
     expect(capText({ ...line, perAo: false, capCount: 3 })).toBe("3 times a day");
     expect(dayChoices("2027-01-01", "2027-03-31", "2027-03-31")).toHaveLength(90);
-  });
-});
-
-describe("dayGroups", () => {
-  // 2027-01-20 is a Wednesday. The days run Mon 1.11 to Wed 1.20 and back to Fri 1.1.
-  const days = dayChoices("2027-01-01", "2027-01-20", "2027-01-20");
-  const groups = dayGroups(days, "2027-01-20");
-
-  it("splits Monday to Sunday, newest first, and names the weeks", () => {
-    expect(groups.map((g) => g.label)).toEqual(["This week", "Last week", "Week of Mon, Jan 4", "Week of Mon, Dec 28"]);
-    expect(groups[0].days.map((d) => d.day)).toEqual(["2027-01-20", "2027-01-19", "2027-01-18"]);
-    expect(groups[1].days.map((d) => d.day)).toEqual(["2027-01-17", "2027-01-16", "2027-01-15", "2027-01-14", "2027-01-13", "2027-01-12", "2027-01-11"]);
-    expect(groups.at(-1)?.days.map((d) => d.day)).toEqual(["2027-01-03", "2027-01-02", "2027-01-01"]);
-  });
-
-  it("holds every day once, in the order it came", () => {
-    expect(groups.flatMap((g) => g.days)).toEqual(days);
   });
 });
 

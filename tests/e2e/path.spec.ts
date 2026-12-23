@@ -12,8 +12,6 @@ test.beforeEach(async ({ page }) => {
 
 const goalCard = (page: Page) => page.getByRole("region", { name: "Your goal" });
 const week = (page: Page) => page.getByRole("region", { name: "Your week" });
-// A past day with no post is a link to /log?day=YYYY-MM-DD, in the strip or under last week.
-const chips = (page: Page) => week(page).locator('a[href^="/log?day="]');
 const goalButtons = (page: Page) => goalCard(page).locator("form").getByRole("button");
 const paceLine = (page: Page) => goalCard(page).locator("[data-pace]");
 
@@ -35,53 +33,6 @@ async function pickGoal(page: Page, name: string) {
   if (!goal) throw new Error("the goal button set no cookie");
   await page.context().addCookies([{ name: "ic_goal", value: goal, domain: "localhost", path: "/" }]);
 }
-
-test("a no-post day chip opens /log with that day picked", async ({ page }) => {
-  await expect(week(page).getByRole("heading", { name: "This week" })).toBeVisible();
-  await expect(week(page).locator("ol > li")).toHaveCount(7);
-  await showLastWeek(page);
-  await expect(week(page)).not.toContainText(/closes|expires/i);
-  expect(await chips(page).count()).toBeGreaterThan(0);
-
-  const chip = chips(page).first();
-  const day = new URL((await chip.getAttribute("href"))!, "http://localhost").searchParams.get("day")!;
-  expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  await chip.click();
-  await page.waitForURL(`**/log?day=${day}`);
-  await expect(page.getByLabel("Day")).toHaveValue(day);
-});
-
-test("after a day link, the menu's Log link goes back to today", async ({ page }) => {
-  await showLastWeek(page);
-  const chip = chips(page).first();
-  const day = new URL((await chip.getAttribute("href"))!, "http://localhost").searchParams.get("day")!;
-  await chip.click();
-  await page.waitForURL(`**/log?day=${day}`);
-  await expect(page.getByLabel("Day")).toHaveValue(day);
-  const today = await page.getByLabel("Day").locator("option").first().getAttribute("value");
-  expect(today).not.toBe(day);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Log" }).click();
-  await page.waitForURL("**/log");
-  await expect(page.getByLabel("Day")).toHaveValue(today!);
-});
-
-test("each Log it for link names its line", async ({ page }) => {
-  await page.locator("summary", { hasText: "Points still open" }).click();
-  const links = page.getByRole("link", { name: /^Log it for / });
-  expect(await links.count()).toBeGreaterThan(0);
-  const names = await links.evaluateAll((all) => all.map((a) => a.getAttribute("aria-label")));
-  expect(names.every((n) => /^Log it for .+: .+/.test(n ?? ""))).toBe(true);
-  expect(new Set(names).size).toBe(names.length);
-});
-
-test("a day that is not one of the PAX's days leaves /log on Today", async ({ page }) => {
-  await page.goto("/log");
-  const today = await page.getByLabel("Day").inputValue();
-  for (const day of ["2999-01-01", "2020-01-01", "2027-02-30", "not-a-day"]) {
-    await page.goto(`/log?day=${day}`);
-    await expect(page.getByLabel("Day")).toHaveValue(today);
-  }
-});
 
 test("the goal buttons switch the pace line, and the goal survives a reload", async ({ page }) => {
   const buttons = goalButtons(page);

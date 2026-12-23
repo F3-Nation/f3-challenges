@@ -1,134 +1,116 @@
 "use client";
 
+import { startTransition, useActionState, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { MapPin } from "@phosphor-icons/react";
 import {
-  startTransition,
-  useActionState,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type ComponentProps,
-  type FormEvent,
-} from "react";
-import { CaretDown } from "@phosphor-icons/react";
-import {
+  aoForDay,
   aosFor,
-  aosOn,
-  dayGroups,
-  defaultAoFor,
   isLoggedOut,
-  isUsedUp,
   lineNewest,
   lineOn,
+  longDay,
+  mainLineFor,
+  mainStateOf,
+  outpostLineOf,
   postLineOf,
   shortDay,
+  stripWeek,
   type AoChoice,
   type DayChoice,
   type DayLine,
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
-import { NEW_DAY } from "@/app/lib/dates";
+import { NEW_DAY, type SeasonPhase } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { NAV_AGAIN } from "@/app/nav";
 import { logActivity, logProgress } from "./actions";
-import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm } from "./log-line";
-import { LogNotice, type Notice } from "./log-notice";
+import { AoSheet } from "./ao-sheet";
+import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm, pointsText } from "./log-line";
+import { LogNotice, type Notice, type Sent } from "./log-notice";
+import { MainButton } from "./main-button";
 import { useViewDay } from "./new-day-check";
-import { NOT_SAVED } from "./undo-button";
+import { WeekStrip } from "./week-strip";
+
+/** What a save that got no answer says. Try again sends the same request id, so it cannot count twice. */
+const NO_ANSWER = "That did not save. Check your signal.";
+/** The server's refusals that mean the entry is already there, so the page is behind. */
+const ALREADY_THERE = /^(Already logged|Limit reached)/;
+/** A tap on Undo this soon after a save is the save's own tap, landing again. */
+const UNDO_WAIT_MS = 1000;
 
 type Props = {
   lines: LogLine[];
   aos: AoChoice[];
-  /** The AOs the PAX last logged at, newest first. The default is the newest that meets on the picked day. */
+  /** The AOs the PAX last logged at, newest first. */
   recentAoIds: string[];
+  /** The days the PAX may log, newest first. */
   days: DayChoice[];
-  /** The day a link asked for, when it is one of `days`. Otherwise the form opens on the newest. */
-  initialDay?: string;
-  /** The date this page was drawn for. It names the weeks in the Day picker. */
   today: string;
+  phase: SeasonPhase;
+  lastDay: string;
   live: LiveCredit[];
   /** The heading over every line but the post. */
   otherLines: string;
 };
 
 /**
- * A native select drawn by hand. WebKit ignores min-height on a native select
- * and draws it 23 px tall, so this sets the height and the arrow itself.
- * autocomplete off stops Chromium restoring an old choice on Back; WebKit
- * ignores it, so LogForm also checks what the pickers show.
+ * The log screen around one selected day. It is never remounted on a new day,
+ * so a notice and the focus survive the refresh; only the day goes back to the
+ * new Today.
  */
-function Select({ children, ...props }: ComponentProps<"select">) {
-  return (
-    <span className="relative mt-1 block">
-      <select
-        autoComplete="off"
-        {...props}
-        className="h-11 w-full appearance-none rounded-xl border border-line-strong bg-raised py-2 pl-3 pr-9 text-base text-ink"
-      >
-        {children}
-      </select>
-      <CaretDown
-        size={18}
-        weight="bold"
-        aria-hidden
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
-      />
-    </span>
-  );
-}
-
-/**
- * Remounted only when the link's ?day changes, never on a new day, so the last "Logged" notice and its Undo, the
- * picked AO and the focus all survive the refresh. Only the day goes back to
- * the new Today.
- */
-export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, otherLines }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, otherLines }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
-  // By data, never by slug: see postLineOf.
-  const post = postLineOf(lines);
-  const [pickedAo, setAoId] = useState<string | null>(null);
-  const [pickedDay, setPickedDay] = useState({ day: initialDay ?? days[0].day, viewDay: view.viewDay });
-  const dayRef = useRef<HTMLSelectElement>(null);
-  const aoRef = useRef<HTMLSelectElement>(null);
-  const day =
-    pickedDay.viewDay === view.viewDay && days.some((d) => d.day === pickedDay.day) ? pickedDay.day : days[0].day;
+  const router = useRouter();
+  const from = days[days.length - 1].day;
+  const to = days[0].day;
+  // A day picked on another view day is dropped.
+  const [selected, setSelected] = useState({ day: to, viewDay: view.viewDay });
+  const day = selected.viewDay === view.viewDay && selected.day >= from && selected.day <= to ? selected.day : to;
+  // A failed tap's Try again goes once the page shows something else, so it never logs unseen.
+  const dropFailed = () => setNotice((n) => (n?.kind === "error" ? null : n));
   const setDay = (d: string) => {
-    setPickedDay({ day: d, viewDay: view.viewDay });
-    // A pick the new day hides is dropped, so Show all AOs cannot bring it back unasked.
-    if (pickedAo && !(post && aosOn(aosFor(post, aos), d, false).some((a) => a.id === pickedAo))) setAoId(null);
+    setSelected({ day: d, viewDay: view.viewDay });
+    // A sheet left from an earlier day must not open again when its day is picked.
+    setSheet(null);
+    dropFailed();
   };
-  // "Show all AOs" holds for the day it was pressed on, and lets go when the Day changes.
-  const [allFor, setAllFor] = useState<string | null>(null);
-  const showAll = allFor === day;
-  const postAos = post ? aosOn(aosFor(post, aos), day, showAll) : [];
-  // Only AOs some picker on the page could offer count, so the button always widens one.
-  const someHidden =
-    !showAll && lines.some((l) => l.aoKind && aosOn(aosFor(l, aos), day, false).length < aosFor(l, aos).length);
-  // A picked AO stays while it is still offered; otherwise the newest recent one that is offered.
-  const offered = (id: string | null): id is string => id === "" || postAos.some((a) => a.id === id);
-  const aoId = offered(pickedAo) ? pickedAo : (defaultAoFor(recentAoIds, postAos) ?? "");
+  const dateRef = useRef<HTMLInputElement>(null);
+  /** The AO picked by hand, for each day. */
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [sheet, setSheet] = useState<{ opener: HTMLElement; day: string } | null>(null);
   const [stored, setNotice] = useState<Notice | null>(null);
-  const notice = stored?.kind === "error" && stored.viewDay !== view.viewDay ? null : stored;
+  const notice = stored?.kind === "error" && (stored.viewDay !== view.viewDay || view.locked) ? null : stored;
+  // Read out by a screen reader for every save and undo; the page itself shows it.
+  const [said, setSaid] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
+  // True for a moment after a save or an undo, while a tap on Undo does nothing.
+  const justSaved = useRef(false);
+  const [sendingId, setSendingId] = useState("");
+  // The main button takes the focus once the page shows the save, or no longer
+  // holds the entry `gone`. Dropped when the PAX has moved to another day or AO.
+  const focusAfter = useRef<{ day: string; aoId?: string; gone?: string } | null>(null);
 
-  // Safari ignores autocomplete="off": after Back it shows the choices made
-  // before leaving, while the button still logs the defaults. Take what the
-  // pickers show when it is still offered, and put the pickers back otherwise.
+  const post = postLineOf(lines);
+  const outpost = outpostLineOf(lines);
+  const place = aoForDay({ picked: picked[day], day, live, recentAoIds, aos });
+  const mainLine = place ? mainLineFor(place, lines) : post;
+  const mainOn = mainLine ? lineOn(mainLine, day) : null;
+  const { state: at, mine } = mainStateOf(mainOn, live, day, place?.id);
+  const when = day === today ? "today" : shortDay(day);
+  const what = place ? `${place.name}, ${when}` : "";
+
+  // Safari ignores autocomplete="off": after Back the date picker can hold a day
+  // from before leaving. Take it when it may be logged, and put it back otherwise.
   const adoptRestored = useEffectEvent(() => {
-    const dayPicker = dayRef.current;
-    if (dayPicker && dayPicker.value !== day) {
-      if (days.some((d) => d.day === dayPicker.value)) setDay(dayPicker.value);
-      else dayPicker.value = day;
-    }
-    const aoPicker = aoRef.current;
-    if (aoPicker && aoPicker.value !== aoId) {
-      if (offered(aoPicker.value)) setAoId(aoPicker.value);
-      else aoPicker.value = aoId;
-    }
+    const picker = dateRef.current;
+    if (!picker || picker.value === day) return;
+    if (picker.value >= from && picker.value <= to) setDay(picker.value);
+    else picker.value = day;
   });
   useEffect(() => {
     adoptRestored();
@@ -138,73 +120,115 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
   }, []);
 
   // The menu's Log link, tapped while already here, goes back to today.
-  const backToToday = useEffectEvent(() => setDay(days[0].day));
+  const backToToday = useEffectEvent(() => {
+    setDay(to);
+    setPicked({});
+  });
   useEffect(() => {
     const onAgain = () => backToToday();
     window.addEventListener(NAV_AGAIN, onAgain);
     return () => window.removeEventListener(NAV_AGAIN, onAgain);
   }, []);
 
+  const focusMain = () => document.querySelector<HTMLElement>("[data-main-action]")?.focus({ preventScroll: true });
+
+  const field = (form: FormData, name: string) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value : "";
+  };
+
+  const holdUndo = () => {
+    justSaved.current = true;
+    window.setTimeout(() => (justSaved.current = false), UNDO_WAIT_MS);
+  };
+
   /** True when it saved. */
-  async function submit(form: FormData): Promise<boolean> {
+  async function submit(sent: Sent): Promise<boolean> {
+    const { form } = sent;
     // The clock may have passed midnight since the last check.
     if (view.turned()) {
       setNotice({ kind: "newDay" });
       return false;
     }
     form.set("viewDay", view.viewDay);
-    const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => {
-        const v = form.get(k);
-        return typeof v === "string" ? v : "";
-    }).join("|");
-    const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
+    const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => field(form, k)).join("|");
+    // Try again sends the same form, which already carries its id.
+    const id = field(form, "requestId") || (attempt.current?.key === key ? attempt.current.id : newRequestId());
     attempt.current = { key, id };
     form.set("requestId", id);
+    // The main button's tap is named by its AO. Read from the form: a retry may come later.
+    const isMain = [post?.id, outpost?.id].includes(field(form, "activityId"));
+    const tappedAt = isMain ? aos.find((a) => a.id === form.get("aoId")) : undefined;
+    const failed = (reason: string, retry?: Sent) => setNotice({ kind: "error", reason, viewDay: view.viewDay, retry });
     try {
       // A counter's form sends an amount; every other line is one tap.
       const result = form.has("amount") ? await logProgress(null, form) : await logActivity(null, form);
       if (result.ok) {
         attempt.current = null;
+        holdUndo();
         setOpenId(null);
-        setNotice({ kind: "logged", ...result });
+        const name = tappedAt?.name ?? result.name;
+        const points = result.points ? `, ${pointsText(result.points)}` : "";
+        setSaid(`Logged ${name}${points}. ${pointsText(result.total)}.`);
+        const tier = result.crossed && `You reached ${result.crossed}. ${pointsText(result.total)}.`;
+        setNotice(tier || result.awards ? { kind: "news", tier, awards: result.awards } : null);
+        if (isMain) focusAfter.current = { day: field(form, "day"), aoId: field(form, "aoId") };
         return true;
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
         view.newDay();
         setNotice({ kind: "newDay" });
       } else {
-        setNotice({ kind: "error", reason: result.reason, viewDay: view.viewDay });
+        if (ALREADY_THERE.test(result.reason)) {
+          holdUndo();
+          router.refresh();
+        }
+        failed(result.reason);
       }
     } catch {
-      setNotice({ kind: "error", reason: NOT_SAVED, viewDay: view.viewDay });
+      failed(NO_ANSWER, sent);
     }
     return false;
   }
   // Every form shares this action, so isPending marks all the buttons busy from
   // the tap until the answer. A flag set inside the action would not show until
   // the action ends.
-  const [, act, saving] = useActionState(async (_: null, sent: { form: FormData; el: HTMLFormElement }) => {
+  const [, act, saving] = useActionState(async (_: null, sent: Sent) => {
     // Emptied only after a save. A refused amount or note stays, to fix and send again.
-    if (await submit(sent.form)) sent.el.reset();
+    if (await submit(sent)) sent.el.reset();
     return null;
   }, null);
+  const dispatch = (sent: Sent) => {
+    // Emptied at the tap, so the same words twice in a row are read out twice.
+    setSaid("");
+    setSendingId(field(sent.form, "activityId"));
+    startTransition(() => act(sent));
+  };
   // Sent from onSubmit, not a form action: React empties a form after every
   // action run, which would clear a refused amount.
-  const send = (e: FormEvent<HTMLFormElement>) => {
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const el = e.currentTarget;
-    const form = new FormData(el);
-    startTransition(() => act({ form, el }));
+    dispatch({ form: new FormData(el), el });
   };
   const busy = saving || view.locked;
 
-  const aoName = aos.find((a) => a.id === aoId)?.name;
-  // Each line is read for the picked day: its price, caps and dates then.
-  const postOn = post ? lineOn(post, day) : null;
-  const postDone = postOn ? isUsedUp(postOn, live, day, aoId || null) : false;
-  const others = lines.filter((l) => l !== post);
+  const state = saving && sendingId === mainLine?.id ? "saving" : at;
+  useEffect(() => {
+    const after = focusAfter.current;
+    if (!after) return;
+    const moved = after.day !== day || (after.aoId && after.aoId !== place?.id);
+    if (!moved && (after.gone ? live.some((c) => c.id === after.gone) : state !== "done")) return;
+    focusAfter.current = null;
+    if (!moved) focusMain();
+  });
+
+  const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
+
+  // The two lines the main button logs are not in the list. Nor is a line the picked AO cannot take.
+  const others = lines.filter((l) => l !== post && l !== outpost && (!l.aoKind || !place || aosFor(l, [place]).length > 0));
   // A special whose dates ended before the newest day moves to a folded group.
-  const earlier = others.filter((l) => l.section === "special" && l.to < days[0].day);
+  const earlier = others.filter((l) => l.section === "special" && l.to < to);
   const rows = (group: LogLine[]) =>
     group.map((line) => {
       const on = lineOn(line, day);
@@ -214,91 +238,66 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
         <LineRow
           key={line.id}
           line={shown}
-          aos={aos}
           day={day}
-          showAll={showAll}
-          defaultAo={aoId}
-          logged={on ? isLoggedOut(on, live, day, aos, aoId) : false}
+          place={place}
+          logged={on ? isLoggedOut(on, live, day, aos, place?.id ?? "") : false}
+          count={live.filter((c) => c.activityId === line.id && c.day === day).length}
           outside={!on}
           busy={busy}
           locked={view.locked}
           saving={saving}
           open={openId === line.id}
           onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-          submit={send}
+          onPick={openSheet}
+          submit={onSubmit}
         />
       );
     });
 
-  // Undo and Close go away on press. Focus moves to the Day picker, which is never disabled, without a jump.
-  const replaceNotice = (next: Notice | null) => {
-    setNotice(next);
-    dayRef.current?.focus({ preventScroll: true });
-  };
-
   return (
     <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
       <div>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm font-semibold">
-            Day
-            <Select ref={dayRef} value={day} onChange={(e) => setDay(e.target.value)}>
-              {dayGroups(days, today).map((g) => (
-                <optgroup key={g.label} label={g.label}>
-                  {g.days.map((d) => (
-                    <option key={d.day} value={d.day}>
-                      {d.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </Select>
-          </label>
-          <label className="block text-sm font-semibold">
-            AO
-            <Select id="ao-picker" ref={aoRef} value={aoId} onChange={(e) => setAoId(e.target.value)}>
-              <option value="">Pick an AO</option>
-              {postAos.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-        {someHidden && (
-          <button
-            type="button"
-            aria-controls="ao-picker"
-            onClick={() => {
-              // The button goes away on press; focus moves to the picker it widened.
-              setAllFor(day);
-              aoRef.current?.focus();
-            }}
-            className="mt-1 min-h-11 text-sm font-semibold text-ink underline"
-          >
-            Show all AOs
-          </button>
-        )}
-
-        {post && (
-          <form onSubmit={send} autoComplete="off" className="mt-4">
-            <input type="hidden" name="activityId" value={post.id} />
-            <input type="hidden" name="aoId" value={aoId} />
-            <input type="hidden" name="day" value={day} />
-            <button
-              data-main-action
-              disabled={busy || postDone || !aoId || !postOn}
-              className="min-h-20 w-full rounded-2xl border border-accent bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:border-line-strong disabled:bg-page disabled:text-ink"
-            >
-              {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
-              <span className="block text-base font-semibold">
-                {aoId ? `${aoName}, ${shortDay(day)}` : "Pick an AO first"}
-                {postOn?.points ? ` · ${postOn.points} point${postOn.points === 1 ? "" : "s"}` : ""}
-              </span>
-            </button>
-          </form>
-        )}
+        {phase === "closing" && <p className="mb-2 font-semibold">Last day to log is {longDay(lastDay)}</p>}
+        <WeekStrip
+          week={stripWeek(day, { from, to }, today, live)}
+          selected={day}
+          today={today}
+          from={from}
+          to={to}
+          dateRef={dateRef}
+          onPick={setDay}
+        />
+        <button
+          type="button"
+          onClick={(e) => openSheet(e.currentTarget)}
+          className="my-3 flex min-h-13 w-full items-center gap-2.5 rounded-lg border border-line-strong px-3.5 py-1 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          <MapPin size={20} weight="bold" aria-hidden className="shrink-0" />
+          <span className="min-w-0 flex-1 wrap-anywhere">{place?.name ?? "No AO picked"}</span>
+          <span className="shrink-0 underline underline-offset-2">{place ? "Change" : "Pick"}</span>
+        </button>
+        <MainButton
+          state={state}
+          detail={place ? `${what}${mainOn ? `, ${pointsText(mainOn.points)}` : ""}` : ""}
+          fields={mainLine && place ? { activityId: mainLine.id, aoId: place.id, day } : null}
+          busy={busy}
+          credit={mine}
+          what={what}
+          unlogged={live.length === 0}
+          ignoreUndo={() => justSaved.current}
+          onPick={openSheet}
+          onSubmit={onSubmit}
+          onUndone={(total, awards) => {
+            setSaid(`Undone ${what}. ${pointsText(total)}.`);
+            setNotice(awards ? { kind: "news", awards } : null);
+            // Another post of the day may now show here, with its own Undo.
+            holdUndo();
+            focusAfter.current = { day, gone: mine?.id };
+          }}
+        />
+        <p role="status" className="sr-only">
+          {said}
+        </p>
       </div>
 
       <div>
@@ -314,12 +313,32 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
         )}
       </div>
 
+      {sheet && sheet.day === day && (
+        <AoSheet
+          aos={aos}
+          lines={lines}
+          day={day}
+          today={today}
+          current={place?.id}
+          opener={sheet.opener}
+          onPick={(aoId) => {
+            setPicked({ ...picked, [day]: aoId });
+            dropFailed();
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+
       {notice && (
         <LogNotice
-          key={notice.kind === "logged" ? notice.entryId : notice.kind}
           notice={notice}
-          onUndone={(total, awards) => replaceNotice({ kind: "undone", total, awards })}
-          onClose={() => replaceNotice(null)}
+          busy={busy}
+          onRetry={dispatch}
+          onClose={() => {
+            setNotice(null);
+            focusMain();
+          }}
         />
       )}
     </div>
@@ -330,38 +349,47 @@ const LINE_LIST = "mt-2 space-y-2";
 
 function LineRow({
   line,
-  aos,
   day,
-  showAll,
-  defaultAo,
+  place,
   logged,
+  count,
   outside,
   busy,
   locked,
   saving,
   open,
   onToggle,
+  onPick,
   submit,
 }: {
   line: DayLine;
-  aos: AoChoice[];
   day: string;
-  showAll: boolean;
-  defaultAo: string;
+  /** The AO picked above, where a line that needs one is logged. */
+  place: AoChoice | null;
   logged: boolean;
+  /** How many times this PAX has logged it on the picked day. */
+  count: number;
   outside: boolean;
   busy: boolean;
   locked: boolean;
   saving: boolean;
   open: boolean;
   onToggle: () => void;
+  onPick: (opener: HTMLElement) => void;
   submit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
-  const choices = aosOn(aosFor(line, aos), day, showAll);
   const needsForm = opensForm(line);
+  const needsPlace = !!line.aoKind && !place;
   const award = line.kind === "award";
   // Award lines have no control: their hint says organizers award them.
   const status = logged ? "Logged" : outside ? "Not open that day" : null;
+  const fields = (
+    <>
+      <input type="hidden" name="activityId" value={line.id} />
+      {line.aoKind && <input type="hidden" name="aoId" value={place?.id ?? ""} />}
+      <input type="hidden" name="day" value={day} />
+    </>
+  );
 
   if (line.kind === "counter") {
     return (
@@ -412,6 +440,8 @@ function LineRow({
           <span className="shrink-0 rounded-lg bg-chip px-3 py-2 text-center text-sm font-semibold text-ink">
             {status}
           </span>
+        ) : needsPlace ? (
+          <OpenFormButton onClick={(e) => onPick(e.currentTarget)} disabled={locked} aria-label={`Log ${line.name}`} />
         ) : needsForm ? (
           <OpenFormButton
             onClick={onToggle}
@@ -423,34 +453,20 @@ function LineRow({
           </OpenFormButton>
         ) : (
           <form onSubmit={submit} autoComplete="off" className="shrink-0">
-            <input type="hidden" name="activityId" value={line.id} />
-            <input type="hidden" name="day" value={day} />
+            {fields}
             <LogButton disabled={busy} aria-label={`Log ${line.name}`} />
           </form>
         )}
       </LineHead>
-      {open && !award && !status && needsForm && (
+      {line.aoKind && place && !award && !status && <p className="text-sm text-ink-muted wrap-anywhere">At {place.name}</p>}
+      {line.capCount > 1 && line.capPeriod === "day" && count > 0 && (
+        <p className="text-sm font-semibold">
+          {count} of {line.capCount} logged
+        </p>
+      )}
+      {open && !award && !status && needsForm && !needsPlace && (
         <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-line pt-3">
-          <input type="hidden" name="activityId" value={line.id} />
-          <input type="hidden" name="day" value={day} />
-          {line.aoKind && (
-            <label className="block text-sm font-semibold">
-              {line.aoKind === "outpost" ? "Outpost AO" : "AO"}
-              <Select
-                key={`${day}-${showAll}`}
-                name="aoId"
-                required
-                defaultValue={choices.some((a) => a.id === defaultAo) ? defaultAo : ""}
-              >
-                <option value="">Pick an AO</option>
-                {choices.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
+          {fields}
           {line.noteRequired && (
             <label className="block text-sm font-semibold">
               Note

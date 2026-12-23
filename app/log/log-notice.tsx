@@ -1,88 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Medal, X } from "@phosphor-icons/react";
-import { shortDay } from "@/app/lib/log-lines";
 import { NEW_DAY_MESSAGE } from "./new-day-check";
-import { UndoButton } from "./undo-button";
+
+/** One tap on its way to the server: what it sends and the form it came from. */
+export type Sent = { form: FormData; el: HTMLFormElement };
 
 export type Notice =
-  | {
-      kind: "logged";
-      entryId: string;
-      name: string;
-      day: string;
-      points: number;
-      total: number;
-      progress?: { text: string };
-      awards?: string;
-      crossed?: string;
-    }
+  /** A tier reached, or an award paid or taken back. */
+  | { kind: "news"; tier?: string; awards?: string }
   | { kind: "undone"; total: number; awards?: string }
   | { kind: "newDay" }
   // An error belongs to the day it happened on, and goes when the day turns.
-  | { kind: "error"; reason: string; viewDay: string };
-
-/** How long a Logged notice shows in full before it slims down to one line. */
-export const FULL_MS = 3000;
+  // `retry` is the tap itself, kept for a save that got no answer.
+  | { kind: "error"; reason: string; viewDay: string; retry?: Sent };
 
 const LOOK = {
-  logged: "border-ok-line bg-ok-surface text-ok-ink",
+  news: "border-ok-line bg-ok-surface text-ok-ink",
   undone: "border-ok-line bg-ok-surface text-ok-ink",
   newDay: "border-line-strong bg-sunken text-ink",
   error: "border-danger-line bg-danger-surface text-danger-ink",
 };
 
 /**
- * What the last tap did. It floats above the bottom bar, near the
- * thumb, so showing it, slimming it and closing it never move a Log button
- * that is about to be tapped. A Logged notice slims after FULL_MS and keeps its
- * Undo until it is closed or the next log replaces it. Slimming only hides
- * words, so a screen reader does not read the notice out again.
+ * What needs saying, when the page itself does not already show it. It floats
+ * above the bottom bar, near the thumb, so showing and closing it never move a
+ * button that is about to be tapped.
  */
 export function LogNotice({
   notice,
-  onUndone,
+  busy = false,
   onClose,
+  onRetry,
 }: {
   notice: Notice;
-  onUndone: (total: number, awards?: string) => void;
+  /** A save is on its way, so Try again waits. */
+  busy?: boolean;
   onClose: () => void;
+  onRetry?: (sent: Sent) => void;
 }) {
-  const [slim, setSlim] = useState(false);
-  const logged = notice.kind === "logged";
-  useEffect(() => {
-    if (!logged) return;
-    const timer = setTimeout(() => setSlim(true), FULL_MS);
-    return () => clearTimeout(timer);
-  }, [logged]);
-  const extra = slim ? "hidden" : "";
-
+  const retry = notice.kind === "error" ? notice.retry : undefined;
   return (
     <div
       role={notice.kind === "error" ? "alert" : "status"}
       data-notice
-      data-slim={logged ? slim : undefined}
-      className={`fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border-2 pl-4 pr-1 shadow-lg lg:bottom-6 lg:left-58 lg:right-auto lg:mx-0 lg:w-md ${
-        slim ? "py-1" : "py-3"
-      } ${LOOK[notice.kind]}`}
+      className={`fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border-2 py-3 pl-4 pr-1 shadow-lg lg:bottom-6 lg:left-58 lg:right-auto lg:mx-0 lg:w-md ${
+        LOOK[notice.kind]
+      }`}
     >
-      <div className="min-w-0 flex-1 font-semibold">
-        {notice.kind === "logged" && (
+      <div className="min-w-0 flex-1 font-semibold wrap-anywhere">
+        {notice.kind === "news" && (
           <>
-            <p className={slim ? "truncate" : "wrap-anywhere"}>
-              Logged: {notice.name}
-              <span className={extra}> for {shortDay(notice.day)}</span>.{notice.points > 0 ? ` +${notice.points}.` : ""}
-              <span className={extra}> Total {notice.total}.</span>
-            </p>
-            {notice.progress && <p className={`font-normal ${extra}`}>{notice.progress.text}</p>}
-            {notice.awards && <p>{notice.awards}</p>}
-            {notice.crossed && (
+            {notice.tier && (
               <p className="flex items-center gap-2 font-bold">
                 <Medal weight="fill" aria-hidden className="size-6 shrink-0" />
-                You reached {notice.crossed}.
+                {notice.tier}
               </p>
             )}
+            {notice.awards && <p>{notice.awards}</p>}
           </>
         )}
         {notice.kind === "undone" && (
@@ -93,8 +68,15 @@ export function LogNotice({
         {notice.kind === "newDay" && <p>{NEW_DAY_MESSAGE}</p>}
         {notice.kind === "error" && <p>{notice.reason}</p>}
       </div>
-      {notice.kind === "logged" && (
-        <UndoButton entryId={notice.entryId} what={`${notice.name}, ${shortDay(notice.day)}`} onDone={onUndone} />
+      {retry && (
+        <button
+          type="button"
+          onClick={() => onRetry?.(retry)}
+          disabled={busy}
+          className="min-h-11 shrink-0 rounded-xl border-2 border-danger-line px-3 font-semibold disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-ink"
+        >
+          Try again
+        </button>
       )}
       <button
         type="button"

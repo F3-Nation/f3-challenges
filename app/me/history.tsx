@@ -27,7 +27,7 @@ export function History({ heading, children }: { heading: string; children: Reac
         {heading}
       </h2>
       {children}
-      {notice && <LogNotice notice={notice} onUndone={undone} onClose={() => show(null)} />}
+      {notice && <LogNotice notice={notice} onClose={() => show(null)} />}
     </Undone>
   );
 }
