@@ -54,7 +54,7 @@ The seed and import scripts stop on an unknown flag or a bad date with one line.
 
 ## Release checks and screenshots
 
-`CHANGE.md` sets up two [Change Fabric](https://github.com/change-fabric) tools that run on your machine, not in CI. They need its toolkit, Docker and `npm run db:local:up`.
+`CHANGE.md` sets up two [Change Fabric](https://github.com/change-fabric) tools that run on your machine, not in CI. They need its toolkit (v0.78.0 or later), Docker and `npm run db:local:up`.
 
 ```bash
 ruby ~/.claude/cf/bin/change_run.rb all                     # accessibility, layout, light load and a passive ZAP scan
@@ -70,8 +70,6 @@ CF_BOOT_PORT=3241 npx tsx scripts/cf-boot.ts up             # in the older workt
 ruby ~/.claude/cf/bin/change_screenshot.rb --no-upload --base-url http://host.docker.internal:3241
 CF_BOOT_PORT=3241 npx tsx scripts/cf-boot.ts down           # in the older worktree
 ```
-
-Read the ZAP lines in the output: a scan that never started (`exit 127`) is reported as a pass.
 
 ## Organizers
 
