@@ -79,7 +79,7 @@ plate text 15.29, muted 9.41, line 4.00, bronze 4.93, silver 13.10, gold 8.42
 - **Climb**: the crest's right wing. Three hollow bars that fill from the bottom: Bronze, Silver, Gold. Always beside words. [evidence: public/iron-clad-2027.jpg#wing]
 - **Strip**: Monday to Saturday, then Sunday set apart. The selected day has a 2 px ink edge on `--chip`; Today and the check stay visible on it. Later days are disabled. A full week says 6 Pack. [proposal]
 - **Row**: name, one short detail, then a value or one control at the right. [proposal]
-- **Button**: solid, outline, or a text link. The solid one keeps its height while it says Saving and Logged. Undo sits on its own line below, its space always reserved, and ignores taps for 1 s after a save. On a row, Undo sits left of where the control was. [proposal]
+- **Button**: solid, outline, or a text link. The solid one keeps its height while it says Saving and Logged. Undo sits on its own line below, its space always reserved, and ignores taps for 1 s after a save or an undo. On a row, Undo sits left of where the control was. [proposal]
 - **Sheet**: rises from the bottom on a phone, sits centered on a desktop. Always has a close button. [proposal]
 - **Notice**: only when something needs saying, such as a save that failed or a tier reached. It floats above the bottom bar and moves nothing. [proposal]
 
