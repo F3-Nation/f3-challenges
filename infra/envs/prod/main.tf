@@ -40,8 +40,8 @@ locals {
 
   ssm_prefix = "/ironclad/prod/"
   # The only parameters the web Lambda may read, all required at a cold start.
-  # GOOGLE_SA_JSON and DATABASE_URL_UNPOOLED never load here.
-  ssm_names = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL", "F3_NATION_API_KEY"]
+  # DATABASE_URL_UNPOOLED never loads here. GOOGLE_SA_JSON reads F3 Nation's BigQuery.
+  ssm_names = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL", "F3_NATION_API_KEY", "GOOGLE_SA_JSON"]
 
   cloudfront_zone = "Z2FDTNDATAQYW2"
   zone_id         = "Z07905843TYUWPBDCDR3R"
@@ -146,7 +146,9 @@ resource "aws_lambda_function" "app" {
       SEND_EMAIL                   = "1"
       PG_POOL_MAX                  = "2"
       NODE_OPTIONS                 = "--enable-source-maps"
-      COPY_URL                     = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
+      # Where the attendance sync reads from. Remove it to go back to F3 Nation's API.
+      ATTENDANCE_SOURCE = "bigquery"
+      COPY_URL          = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
     }
   }
 
