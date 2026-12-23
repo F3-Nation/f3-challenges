@@ -14,7 +14,7 @@ if [ -n "$hits" ]; then
 fi
 
 # Six or eight hex digits only: a link such as #add is not a color.
-value='#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})([^0-9A-Za-z_-]|$)|(rgba?|hsla?|oklch)\('
+value='#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})([^0-9A-Za-z-]|$)|(rgba?|hsla?|oklch)\('
 hits="$(git grep -nIE "$value" -- 'app/*.ts' 'app/*.tsx' 'app/*.css' ':!app/theme.css' ':!app/theme-script.ts' || true)"
 if [ -n "$hits" ]; then
   echo "Color values found. Add a token to app/theme.css and use it:"

@@ -91,7 +91,7 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
             tabIndex={platform === p ? 0 : -1}
             onClick={() => setChosen(p)}
             className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg font-semibold ${
-              platform === p ? "bg-raised text-ink shadow-sm" : "text-ink-muted"
+              platform === p ? "bg-raised text-ink inset-ring-2 inset-ring-ink" : "text-ink-muted"
             }`}
           >
             {p === "ios" ? <AppleLogo size={18} weight="fill" aria-hidden /> : <AndroidLogo size={18} weight="fill" aria-hidden />}

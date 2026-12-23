@@ -21,7 +21,7 @@ function Day({ day, state }: WeekDay) {
   const letter = shortDay(day).slice(0, 3);
   const mark =
     state === "posted" ? (
-      <span className={`${CELL} bg-ok-line text-ok-surface`}>
+      <span className={`${CELL} bg-ok-line text-page`}>
         <Check size={22} weight="bold" aria-hidden />
       </span>
     ) : state === "open" || state === "today" ? (
@@ -36,7 +36,7 @@ function Day({ day, state }: WeekDay) {
         <Plus size={20} weight="bold" aria-hidden />
       </Link>
     ) : (
-      <span className={`${CELL} bg-sunken`} />
+      <span className={`${CELL} border border-line bg-sunken`} />
     );
   return (
     <li className="min-w-0 flex-1 text-center text-xs font-semibold text-ink-muted">

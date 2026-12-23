@@ -1,6 +1,5 @@
-/* Iron Clad design tokens. Role names match app/theme.css. When the new look is
-   built, the themed colors go into its two dark blocks and the fixed block
-   stays apart, since tests/theme.test.ts expects a hex in both themes. */
+/* Iron Clad design tokens. Every color here is also in app/theme.css, with
+   the same name and value. tests/theme.test.ts fails if the two differ. */
 :root {
   --page: #ffffff;           --raised: #ffffff;        --sunken: #eceeef;      --chip: #dfe3e5;
   --ink: #121416;            --ink-muted: #50575c;

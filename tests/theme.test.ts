@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync("app/theme.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = read("app/theme.css");
 
 function declarations(body: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -37,6 +38,16 @@ function contrast(a: string, b: string): number {
 }
 
 describe("theme tokens", () => {
+  it("match the design's own copy in tokens.css", () => {
+    // Four blocks in each file: light, fixed, dark for System, dark when picked.
+    const colors = (file: string) =>
+      [...read(file).matchAll(/:root[^{}]*\{([^{}]*)\}/g)].map((m) =>
+        Object.fromEntries(Object.entries(declarations(m[1])).filter(([, value]) => value.startsWith("#"))),
+      );
+    expect(colors("app/theme.css")).toHaveLength(4);
+    expect(colors("tokens.css")).toEqual(colors("app/theme.css"));
+  });
+
   it("writes the dark values twice, and the two blocks are equal", () => {
     expect(Object.keys(classDark).length).toBeGreaterThan(0);
     expect(mediaDark).toEqual(classDark);
@@ -79,6 +90,7 @@ describe("theme tokens", () => {
     ...["page", "raised", "sunken"].map((g): [string, string] => ["line-strong", g]),
     ["accent", "page"],
     ["accent", "raised"],
+    ["page", "ok-line"], // the check on a logged day
   ];
 
   for (const [mode, tokens] of Object.entries(modes)) {
