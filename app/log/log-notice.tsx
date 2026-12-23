@@ -9,7 +9,7 @@ export type Sent = { form: FormData; el: HTMLFormElement };
 export type Notice =
   /** A tier reached, or an award paid or taken back. */
   | { kind: "news"; tier?: string; awards?: string }
-  | { kind: "undone"; total: number; awards?: string }
+  | { kind: "undone"; what: string; awards?: string }
   | { kind: "newDay" }
   // An error belongs to the day it happened on, and goes when the day turns.
   // `retry` is the tap itself, kept for a save that got no answer.
@@ -62,7 +62,7 @@ export function LogNotice({
         )}
         {notice.kind === "undone" && (
           <p>
-            Undone. {notice.awards ? `${notice.awards} ` : ""}Total {notice.total}.
+            Undone: {notice.what}.{notice.awards ? ` ${notice.awards}` : ""}
           </p>
         )}
         {notice.kind === "newDay" && <p>{NEW_DAY_MESSAGE}</p>}

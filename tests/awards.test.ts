@@ -26,7 +26,8 @@ const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { credit, notVoided, totals } = await import("@/app/lib/ledger");
 const awards = await import("@/app/lib/awards");
 const {
-  aosThisMonth, awardProgress, awardsNotice, daysThisWeek, evaluateAwards, gauntletMonths, gauntletWaiting, GAUNTLET_LIST_REFUSED,
+  aosThisMonth, awardProgress, awardsNotice, daysThisWeek, evaluateAwards, gauntletMonths, gauntletToGo, gauntletWaiting,
+  GAUNTLET_LIST_REFUSED,
   insteadText, lockedMonths, modifiedGauntlet, sixPacks, sundaySixPack, voidPreview, voidPreviews, voidText,
 } = awards;
 const { loadPaxHistory } = await import("@/app/lib/organizer-view");
@@ -731,7 +732,52 @@ describe("the AO page writes a due month's list before it saves, with no evaluat
   });
 });
 
-describe("/me progress", () => {
+describe("what is left for the season-long Gauntlet", () => {
+  const names = (...n: number[]) => n.map((i) => ({ name: `Fake Awards AO ${i} ${tag}` }));
+  const toGo = (paxId: string, seasonId: string, day: string) => gauntletToGo(db, paxId, seasonId, at(day));
+  // A written month never changes, so each test has a season of its own.
+  const seasonWith = async (id: string, year: number, lists: Record<string, string[]> = {}) => {
+    await lockMainSeason();
+    await lockSeason(id, year);
+    for (const [month, aoIds] of Object.entries(lists))
+      await db.insert(gauntletMonth).values({ seasonId: id, month: `${year}-${month}`, aoIds });
+  };
+
+  it("goes by the latest locked month's list, less the AOs posted at in any month", async () => {
+    await seasonWith("AWT", 2048, { "01": [A1], "02": [A1, A2, A3] });
+    const me = await newPax();
+    await postsIn("AWT", me, [["2048-01-06", A2], ["2048-01-07", OFF_LIST]]);
+    expect(await toGo(me, "AWT", "2048-02-10")).toEqual(names(1, 3));
+  });
+
+  it("goes by the list as it stands before any month has locked", async () => {
+    await seasonWith("AWU", 2049);
+    const me = await newPax();
+    await postsIn("AWU", me, [["2049-01-01", A1]]);
+    expect(await toGo(me, "AWU", "2049-01-01")).toEqual(names(2, 3));
+  });
+
+  it("is null once a Gauntlet or a Modified Gauntlet is live", async () => {
+    await seasonWith("AWV", 2050, { "01": LIST });
+    for (const line of ["gauntlet", "gauntlet-modified"]) {
+      const me = await newPax();
+      expect(await toGo(me, "AWV", "2050-01-10")).toEqual(names(1, 2, 3));
+      await byHand(me, `AWV-${line}`, "2050-01-09");
+      expect(await toGo(me, "AWV", "2050-01-10")).toBeNull();
+    }
+  });
+
+  it("is null with an empty list, and once the season is over", async () => {
+    await seasonWith("AWW", 2051, { "01": [] });
+    await seasonWith("AWX", 2052, { "01": LIST, "02": LIST, "03": LIST });
+    const me = await newPax();
+    expect(await toGo(me, "AWW", "2051-01-10")).toBeNull();
+    expect(await toGo(me, "AWX", "2052-03-31")).toEqual(names(1, 2, 3));
+    expect(await toGo(me, "AWX", "2052-04-01")).toBeNull();
+  });
+});
+
+describe("6 Pack and Gauntlet progress", () => {
   it("counts days this week and Gauntlet AOs this month", async () => {
     const me = await newPax();
     await posts(me, WEEK_2.slice(0, 4));

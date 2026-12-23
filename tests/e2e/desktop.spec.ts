@@ -38,7 +38,7 @@ test("on a wide screen /log puts the log button beside the Also today list, and 
 });
 
 for (const [path, left, right] of [
-  ["/me", "Your week", "Your history"],
+  ["/me", "Season so far", "Your history"],
   ["/scorecard", "Every day lines", "Specials"],
 ]) {
   test(`on a wide screen ${path} has two columns and no sideways scroll`, async ({ page }) => {

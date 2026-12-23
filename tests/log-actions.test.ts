@@ -262,6 +262,12 @@ describe("log view and history", () => {
       [TODAY, null, true],
       ["2027-01-19", "you", false],
     ]);
+    expect(history?.rows.map((r) => [r.kind, r.source, r.isPost])).toEqual([
+      ["credit", "pax", true],
+      ["credit", "pax", true],
+    ]);
+    const [line] = await db.select({ slug: activity.slug }).from(activity).where(eq(activity.id, ACT));
+    expect(history?.rows[0].slug).toBe(line.slug);
   });
 
   it("says when the season has not opened", async () => {

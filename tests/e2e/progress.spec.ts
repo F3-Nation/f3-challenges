@@ -1,4 +1,5 @@
 import { localToday } from "@/app/lib/dates";
+import { shortDay } from "@/app/lib/log-lines";
 import { addOrganizer, addPlaceholder, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
 import { openFold, said, sheet } from "./log-page";
@@ -98,18 +99,18 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await expect(line).toContainText("115 of 100 miles. Target reached.");
 
   // Undo the 5, then the 50: below the target, the 10 points go with it.
-  const undone = pax.getByRole("status").filter({ hasText: /^Undone\./ });
+  const undone = pax.getByRole("status").filter({ hasText: /^Undone: / });
   await pax.goto("/me");
   const five = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<![\d.])5 miles/ });
   await five.getByRole("button", { name: "Undo" }).click();
   await expect(five).toHaveCount(0);
-  await expect(undone).toHaveText(`Undone. Total ${before + 10}.`);
+  await expect(undone).toHaveText(`Undone: ${name}, 5 miles, ${shortDay(localToday(BEHIND))}.`);
   await expect(shownTotal).toHaveText(`${before + 10} points`);
   const fifty = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<!\d)50 miles/ });
   await fifty.getByRole("button", { name: "Undo" }).click();
   // What the PAX undid leaves the list. The bonus it took along stays, with the reason.
   await expect(fifty).toHaveCount(0);
-  await expect(undone).toHaveText(`Undone. Total ${before}.`);
+  await expect(undone).toHaveText(`Undone: ${name}, 50 miles, ${shortDay(localToday(BEHIND))}.`);
   await expect(pax.getByRole("heading", { name: "Your history" })).toBeFocused();
   await expect(pax.getByRole("listitem").filter({ hasText: `${name}, target reached` })).toContainText("Undone by the system");
   await expect(shownTotal).toHaveText(`${before} points`);

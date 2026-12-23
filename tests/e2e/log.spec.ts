@@ -583,7 +583,7 @@ test("an Undo that does not save says so without squeezing the words beside it",
   expect((await box.boundingBox())!.height).toBeLessThan(140);
   await page.unroute("**/*", offline);
   await page.getByRole("button", { name: /^Undo 2ndF event/ }).click();
-  await expect(page.getByText(/^Undone\./)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText(/^Undone: /)).toBeInViewport({ ratio: 1 });
 });
 
 test("the menu's Log link puts a day and AO picked by hand back to today", async ({ page }) => {

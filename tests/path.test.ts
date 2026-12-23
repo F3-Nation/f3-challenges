@@ -1,17 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { credit } from "@/app/lib/ledger";
-import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
 import {
   crossedTier,
   goalTier,
+  paceLine,
   paceOf,
   plateLine,
-  progressSentence,
-  RECENT_DAYS,
-  recentNoPostDays,
-  unclaimedOf,
-  weekOf,
   wingFill,
 } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
@@ -46,10 +41,6 @@ const db = getDb();
 beforeAll(async () => {
   await loadForkSeason(db);
 });
-
-// The fork season has other tier names, another zone and other dates than 2027.
-const FORK_DAYS = { startsOn: FORK.startsOn, endsOn: FORK.endsOn };
-const post = (day: string): Pick<LiveCredit, "day" | "isPost"> => ({ day, isPost: true });
 
 // Invented tier names, listed out of order: nothing may depend on either.
 const LADDER = [
@@ -93,61 +84,6 @@ describe("plateLine", () => {
   });
   it("names only the total when the season has no tiers", () => {
     expect(plateLine(12, [], 3)).toBe("Season total");
-  });
-});
-
-describe("weekOf", () => {
-  const s = { startsOn: "2039-03-08", endsOn: "2039-03-12" };
-  const states = (today: string, live: Parameters<typeof weekOf>[0] = []) => weekOf(live, s, today).map((d) => d.state);
-  it("runs Monday to Sunday and tells posted, missed, today, later and outside the season apart", () => {
-    // 2039-03-07 is a Monday.
-    expect(weekOf([], s, "2039-03-10")[0].day).toBe("2039-03-07");
-    expect(states("2039-03-10", [post("2039-03-08")])).toEqual(["off", "posted", "open", "today", "later", "later", "off"]);
-  });
-  it("shows today as posted once it is, and ignores a credit that is not a post", () => {
-    const live = [post("2039-03-10"), { day: "2039-03-09", isPost: false }];
-    expect(states("2039-03-10", live).slice(2, 4)).toEqual(["open", "posted"]);
-  });
-});
-
-describe("recentNoPostDays", () => {
-  const today = "2039-03-10";
-  it("never lists today, and covers the RECENT_DAYS before it, newest first", () => {
-    expect(RECENT_DAYS).toBe(7);
-    expect(recentNoPostDays([], FORK_DAYS, today)).toEqual([
-      "2039-03-09",
-      "2039-03-08",
-      "2039-03-07",
-      "2039-03-06",
-      "2039-03-05",
-      "2039-03-04",
-      "2039-03-03",
-    ]);
-  });
-  it("leaves out a day with a post, and a post today changes nothing", () => {
-    const live = [post("2039-03-09"), post("2039-03-05"), post(today)];
-    expect(recentNoPostDays(live, FORK_DAYS, today)).toEqual(["2039-03-08", "2039-03-07", "2039-03-06", "2039-03-04", "2039-03-03"]);
-  });
-  it("counts a sync-style post like any other, and ignores a credit that is not a post", () => {
-    const sync = [post("2039-03-09")];
-    expect(recentNoPostDays(sync, FORK_DAYS, today)).not.toContain("2039-03-09");
-    const special = [{ day: "2039-03-09", isPost: false }];
-    expect(recentNoPostDays(special, FORK_DAYS, today)).toContain("2039-03-09");
-  });
-  it("stops at the season's first day", () => {
-    expect(recentNoPostDays([], FORK_DAYS, "2039-02-05")).toEqual(["2039-02-04", "2039-02-03"]);
-    // No season day in the past week yet: nothing to list or praise.
-    expect(recentNoPostDays([], FORK_DAYS, FORK.startsOn)).toBeNull();
-    expect(recentNoPostDays([], FORK_DAYS, "2039-02-01")).toBeNull();
-  });
-  it("in the grace days covers the last days of the season, never a day after it", () => {
-    expect(recentNoPostDays([], FORK_DAYS, "2039-05-07")).toEqual([
-      "2039-05-04",
-      "2039-05-03",
-      "2039-05-02",
-      "2039-05-01",
-      "2039-04-30",
-    ]);
   });
 });
 
@@ -215,110 +151,21 @@ describe("paceOf", () => {
   });
 });
 
-describe("unclaimedOf", () => {
-  const TODAY = "2038-01-20"; // a Wednesday
-  const rule = (more: Partial<LineRule> = {}): LineRule => ({
-    activityId: "x", effectiveFrom: "2038-01-01", version: 1, points: 5, capCount: 1, capPeriod: "day",
-    perAo: false, seasonCap: null, target: null, ...more,
+describe("paceLine", () => {
+  it("says the pace when the number in it is 10 or less", () => {
+    expect(paceLine({ kind: "weekly", gap: 90, perWeek: 10 }, "Tin")).toBe("About 10 points a week from here gets you to Tin.");
+    expect(paceLine({ kind: "weekly", gap: 1, perWeek: 1 }, "Tin")).toBe("About 1 point a week from here gets you to Tin.");
+    expect(paceLine({ kind: "final-week", gap: 10, by: "2039-05-04" }, "Tin")).toMatch(/^10 more by .+ gets you to Tin\.$/);
+    expect(paceLine({ kind: "grace", gap: 3, lastDay: "2039-05-10" }, "Tin")).toMatch(/^3 more logged by .+ gets you to Tin\.$/);
   });
-  const line = (id: string, ruleMore: Partial<LineRule> = {}, more: Partial<LogLine> = {}): LogLine => ({
-    id, slug: id, name: `Fake ${id}`, hint: "", section: "special", kind: "claim", aoKind: null,
-    noteRequired: false, isPost: false, from: "2038-01-01", to: "2038-03-31", unit: null, soFar: 0,
-    awardRemoved: false, rules: [rule({ activityId: id, ...ruleMore })], ...more,
+  it("says nothing above 10", () => {
+    expect(paceLine({ kind: "weekly", gap: 90, perWeek: 11 }, "Tin")).toBeNull();
+    expect(paceLine({ kind: "final-week", gap: 11, by: "2039-05-04" }, "Tin")).toBeNull();
+    expect(paceLine({ kind: "grace", gap: 11, lastDay: "2039-05-10" }, "Tin")).toBeNull();
   });
-  const credits = (id: string, ...days: string[]): LiveCredit[] =>
-    days.map((day) => ({ id: `${id}-${day}`, activityId: id, aoId: null, day, isPost: false, source: "pax", points: 0 }));
-
-  it("counts a season cap: what is left times what the rule pays", () => {
-    const out = unclaimedOf([line("cap", { seasonCap: 3 })], credits("cap", "2038-01-05"), [], TODAY);
-    expect(out).toEqual({
-      rows: [{ id: "cap", name: "Fake cap", points: 10, left: 2, openDay: TODAY, progress: null }],
-      points: 10,
-    });
-  });
-  it("counts a season cap period", () => {
-    const once = line("once", { capPeriod: "season" });
-    expect(unclaimedOf([once], [], [], TODAY).rows).toMatchObject([{ id: "once", left: 1, points: 5, openDay: TODAY }]);
-    const twice = line("twice", { capPeriod: "season", capCount: 2 });
-    expect(unclaimedOf([twice], credits("twice", "2038-01-04"), [], TODAY).rows).toMatchObject([{ left: 1, points: 5 }]);
-  });
-  it("takes the smaller of a season cap and a season period", () => {
-    const l = line("both", { capPeriod: "season", capCount: 4, seasonCap: 2 });
-    expect(unclaimedOf([l], [], [], TODAY).rows).toMatchObject([{ left: 2, points: 10 }]);
-  });
-  it("leaves out a line that is used up", () => {
-    const once = line("once", { capPeriod: "season" });
-    expect(unclaimedOf([once], credits("once", "2038-01-04"), [], TODAY)).toEqual({ rows: [], points: 0 });
-    const cap = line("cap", { seasonCap: 2 });
-    expect(unclaimedOf([cap], credits("cap", "2038-01-04", "2038-01-06"), [], TODAY).rows).toEqual([]);
-  });
-  it("leaves out a habit line with no limit, and an award line", () => {
-    const habit = line("habit", { capPeriod: "week", capCount: 3 });
-    const award = line("award", { seasonCap: 1 }, { kind: "award" });
-    expect(unclaimedOf([habit, award], [], [], TODAY)).toEqual({ rows: [], points: 0 });
-  });
-  it("lists a counter not at its target with its progress, once", () => {
-    const miles = line("miles", { points: 10, target: 100, capPeriod: "season" }, { kind: "counter", unit: "miles", soFar: 37 });
-    expect(unclaimedOf([miles], [], [], TODAY)).toEqual({
-      rows: [{ id: "miles", name: "Fake miles", points: 10, left: 1, openDay: TODAY, progress: "37 of 100 miles" }],
-      points: 10,
-    });
-  });
-  it("leaves out a counter at its target, and one whose award an organizer removed", () => {
-    const base = { points: 10, target: 100, capPeriod: "season" as const };
-    const done = line("done", base, { kind: "counter", unit: "miles", soFar: 100 });
-    const removed = line("removed", base, { kind: "counter", unit: "miles", soFar: 12, awardRemoved: true });
-    expect(unclaimedOf([done, removed], [], [], TODAY).rows).toEqual([]);
-  });
-  it("opens on the latest day that still has room under a daily cap", () => {
-    const l = line("cap", { seasonCap: 3 }); // one a day, three this season
-    expect(unclaimedOf([l], credits("cap", TODAY), [], TODAY).rows).toMatchObject([{ left: 2, openDay: "2038-01-19" }]);
-    expect(unclaimedOf([l], credits("cap", TODAY, "2038-01-19"), [], TODAY).rows).toMatchObject([{ left: 1, openDay: "2038-01-18" }]);
-  });
-  it("opens before the week when a weekly cap is used this week", () => {
-    const l = line("week", { seasonCap: 5, capPeriod: "week" });
-    // The week is Monday 1.18 to Sunday 1.24, so the latest open day is Sunday 1.17.
-    expect(unclaimedOf([l], credits("week", "2038-01-18"), [], TODAY).rows).toMatchObject([{ left: 4, openDay: "2038-01-17" }]);
-  });
-  it("opens on the line's last day once its dates are over, and not before its first", () => {
-    const over = line("over", { seasonCap: 2 }, { from: "2038-01-05", to: "2038-01-12" });
-    expect(unclaimedOf([over], [], [], TODAY).rows).toMatchObject([{ openDay: "2038-01-12" }]);
-    const later = line("later", { seasonCap: 2 }, { from: "2038-02-01" });
-    expect(unclaimedOf([later], [], [], TODAY).rows).toEqual([]);
-  });
-  it("prices the day it opens on, by the rule then", () => {
-    const l = line("moved", { seasonCap: 2, points: 2 }, {
-      rules: [rule({ activityId: "moved", seasonCap: 2, points: 2 }), rule({ activityId: "moved", seasonCap: 2, points: 7, version: 2, effectiveFrom: "2038-01-20" })],
-    });
-    expect(unclaimedOf([l], credits("moved", TODAY), [], TODAY).rows).toMatchObject([{ openDay: "2038-01-19", left: 1, points: 2 }]);
-    expect(unclaimedOf([l], [], [], TODAY).rows).toMatchObject([{ openDay: TODAY, left: 2, points: 14 }]);
-  });
-  it("shows no number for a rule that pays 0, and adds nothing to the total", () => {
-    const free = line("free", { seasonCap: 2, points: 0 });
-    const paid = line("paid", { seasonCap: 1 });
-    const out = unclaimedOf([free, paid], [], [], TODAY);
-    expect(out.rows.map((r) => [r.id, r.points])).toEqual([["free", null], ["paid", 5]]);
-    expect(out.points).toBe(5);
-  });
-  it("leaves out a line with no day that has room", () => {
-    const l = line("one-day", { seasonCap: 3 }, { from: TODAY, to: TODAY });
-    expect(unclaimedOf([l], credits("one-day", TODAY), [], TODAY).rows).toEqual([]);
-  });
-  it("does not let one AO's post close a per-AO line for the others, and moves on once every AO is full", () => {
-    const outposts: AoChoice[] = [
-      { id: "ao-1", name: "Fake Outpost One", kind: "outpost", meetsOn: null },
-      { id: "ao-2", name: "Fake Outpost Two", kind: "outpost", meetsOn: null },
-    ];
-    const l = line("outpost", { seasonCap: 3, perAo: true }, { aoKind: "outpost" });
-    const at = (aoId: string, day: string): LiveCredit => ({ id: "c", activityId: "outpost", aoId, day, isPost: false, source: "pax", points: 0 });
-    expect(unclaimedOf([l], [at("ao-1", TODAY)], outposts, TODAY).rows).toMatchObject([{ left: 2, openDay: TODAY }]);
-    expect(unclaimedOf([l], [at("ao-1", TODAY), at("ao-2", TODAY)], outposts, TODAY).rows).toMatchObject([
-      { left: 1, openDay: "2038-01-19" },
-    ]);
-  });
-  it("keeps the order of the lines", () => {
-    const out = unclaimedOf([line("b", { seasonCap: 1 }), line("a", { seasonCap: 1 })], [], [], TODAY);
-    expect(out.rows.map((r) => r.id)).toEqual(["b", "a"]);
+  it("has words with no number before the season and once reached", () => {
+    expect(paceLine({ kind: "before" }, "Tin")).toBe("The pace shows once the challenge opens.");
+    expect(paceLine({ kind: "reached" }, "Tin")).toBe("Tin reached.");
   });
 });
 
@@ -348,37 +195,6 @@ describe("crossedTier", () => {
   it("counts landing exactly on the line, and not starting on it", () => {
     expect(crossedTier(iron.points - 1, iron.points, [...tiers])).toBe(iron.name);
     expect(crossedTier(iron.points, iron.points + 1, [...tiers])).toBeNull();
-  });
-});
-
-describe("progressSentence", () => {
-  const [iron, steel] = FORK.tiers;
-  const input = { seasonName: "Fork test season", tiers: [...FORK.tiers], final: false };
-
-  it("says how far to the first tier before any is reached", () => {
-    expect(progressSentence({ ...input, total: 12 })).toBe(`Fork test season: 12 points so far. ${iron.points - 12} to ${iron.name}.`);
-    expect(progressSentence({ ...input, total: 1 })).toBe(`Fork test season: 1 point so far. ${iron.points - 1} to ${iron.name}.`);
-  });
-  it("names the tier reached and the next one", () => {
-    expect(progressSentence({ ...input, total: iron.points + 2 })).toBe(
-      `Fork test season: ${iron.points + 2} points so far, ${iron.name} reached. ${steel.points - iron.points - 2} to ${steel.name}.`,
-    );
-  });
-  it("has no way-to-go at the top", () => {
-    expect(progressSentence({ ...input, total: steel.points + 10 })).toBe(
-      `Fork test season: ${steel.points + 10} points so far, ${steel.name} reached.`,
-    );
-  });
-  it("drops 'so far' and the next tier when final", () => {
-    expect(progressSentence({ ...input, total: iron.points + 2, final: true })).toBe(
-      `Fork test season: ${iron.points + 2} points, ${iron.name} reached.`,
-    );
-    expect(progressSentence({ ...input, total: 3, final: true })).toBe("Fork test season: 3 points.");
-  });
-  it("copes with a season with no tiers, and holds no link or name", () => {
-    expect(progressSentence({ ...input, tiers: [], total: 7 })).toBe("Fork test season: 7 points so far.");
-    const text = progressSentence({ ...input, total: 50 });
-    expect(text).not.toMatch(/https?:|\/p\//);
   });
 });
 
@@ -491,7 +307,7 @@ describe("loadPathView on the fork season", () => {
   const tap = (paxId: string, day: string) =>
     credit(db, { paxId, activityId: FORK.postId, aoId: FORK.aoId, day, source: "pax", actor: `pax:${paxId}`, requestId: randomUUID() }, NOW);
 
-  it("lists the days with no post, a goal from data and the required pace", async () => {
+  it("gives a goal from data and the required pace", async () => {
     const me = await forkPax(db, `fork-${randomUUID().slice(0, 8)}`);
     for (const day of ["2039-03-09", "2039-03-07"]) expect(await tap(me, day)).toMatchObject({ ok: true });
 
@@ -504,8 +320,6 @@ describe("loadPathView on the fork season", () => {
       goal: { name: "Iron", points: 40 },
       pace: { kind: "weekly", gap: 38, perWeek: 5 },
     });
-    expect(path?.recent).toEqual(["2039-03-08", "2039-03-06", "2039-03-05", "2039-03-04", "2039-03-03"]);
-    expect(path?.unclaimed).toEqual({ rows: [], points: 0 });
   });
 
   it("follows the cookie's tier, and falls back when it is another season's", async () => {
@@ -519,7 +333,6 @@ describe("loadPathView on the fork season", () => {
     const closing = new Date("2039-05-06T18:00:00Z");
     const path = await loadPathView(db, me, undefined, closing);
     expect(path).toMatchObject({ phase: "closing", pace: { kind: "grace", lastDay: FORK.lastLoggable } });
-    expect(path?.recent).toEqual(["2039-05-04", "2039-05-03", "2039-05-02", "2039-05-01", "2039-04-30", "2039-04-29"]);
   });
 
   it("is null once logging has closed", async () => {

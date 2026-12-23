@@ -40,11 +40,7 @@ const SiteCopySchema = z.object({
     .prefault({}),
   me: z
     .object({
-      awards: heading.default("Awards on the way"),
-      restDays: help.default("Rest days show here too. Tap a day you worked out to log it."),
-      allPosted: help.default("Every day this past week has a post. Nice work."),
       goal: heading.default("Your goal"),
-      openPoints: heading.default("Points still open"),
       reminder: heading.default("Add a daily reminder to your calendar"),
       history: heading.default("Your history"),
       historyEmpty: help.default("Nothing logged yet."),

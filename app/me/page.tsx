@@ -2,23 +2,25 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { awardProgress } from "@/app/lib/awards";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
+import { gauntletToGo } from "@/app/lib/awards";
 import { NewDayCheck } from "@/app/log/new-day-check";
 import { loadCopy } from "@/app/lib/load-copy";
-import { shortDay } from "@/app/lib/log-lines";
+import { LOGGED_BY, shortDay } from "@/app/lib/log-lines";
 import { loadHistory, loadWing, type HistoryRow } from "@/app/lib/log-view";
-import { GOAL_COOKIE, plateLine, progressSentence, wingFill } from "@/app/lib/path";
+import { GOAL_COOKIE, plateLine, wingFill } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
-import { seasonPhase } from "@/app/lib/dates";
+import { aosPosted, statsOf } from "@/app/lib/pax-stats";
 import { currentPax } from "@/app/lib/pax-session";
+import { LIST_SEEN } from "@/app/lib/privacy";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
+import { StatsRow } from "@/app/stats-row";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { getDb } from "@/db/client";
+import { AoList } from "./ao-list";
+import { Goal } from "./goal";
 import { History, HistoryUndo } from "./history";
-import { OpenPoints } from "./open-points";
-import { TotalCard } from "./total-card";
-import { WeekCard } from "./week-card";
 
 export const metadata: Metadata = {
   title: "Me | Iron Clad 2027",
@@ -27,6 +29,9 @@ export const metadata: Metadata = {
 
 /** How many days of history show before the rest folds away. */
 const RECENT_SHOWN = 4;
+
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+const MORE_ROW = `flex min-h-14 items-center gap-3 rounded-lg py-1.5 font-semibold ${FOCUS}`;
 
 export default async function Me() {
   const who = await currentPax();
@@ -38,9 +43,6 @@ export default async function Me() {
     loadPathView(db, who.id, goalCookie),
     loadCopy(),
   ]);
-  // This week and this month mean nothing once the season's last day has passed.
-  const progress =
-    history && history.today <= history.endsOn ? await awardProgress(db, who.id, history.seasonId, history.today) : null;
 
   const byDay = new Map<string, HistoryRow[]>();
   // What a PAX undid is their own doing. What anyone else undid stays, to say why the total dropped.
@@ -48,7 +50,37 @@ export default async function Me() {
   for (const row of shown) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
   const days = [...byDay];
   const older = days.slice(RECENT_SHOWN);
+  const live = shown.filter((r) => r.kind === "credit" && !r.voidedBy);
+  const stats = statsOf(live);
+  const posted = aosPosted(live);
+  const toGo = history && posted.length > 0 ? await gauntletToGo(db, who.id, history.seasonId) : null;
   const fill = history ? wingFill(history.total, history.tiers) : await loadWing(db, who.id);
+
+  const more = (
+    <section className="mt-8">
+      <h2 className="text-xl">More</h2>
+      <ul className="mt-1">
+        <li className="border-b border-line">
+          <MoreLink href="/scorecard" name="Scorecard" detail="Every way to earn points" />
+        </li>
+        <li className="border-b border-line py-3">
+          <ThemeSwitch />
+        </li>
+        {/* In the grace days there is no day left to remind about. */}
+        {path && path.phase !== "closing" && (
+          <li className="border-b border-line">
+            <a href="/reminder.ics" className={MORE_ROW}>
+              <span className="min-w-0 flex-1 wrap-anywhere">{copy.reminder}</span>
+              <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+            </a>
+          </li>
+        )}
+        <li className="border-b border-line">
+          <MoreLink href="/install" name="Put Iron Clad on your home screen" />
+        </li>
+      </ul>
+    </section>
+  );
 
   return (
     <Frame tab="me" here="/me" crest={fill} wide>
@@ -57,41 +89,46 @@ export default async function Me() {
           label="Your total"
           title={who.name}
           value={history.total}
-          line={plateLine(history.total, history.tiers, path?.posts ?? 0)}
+          line={plateLine(history.total, history.tiers, stats.posts)}
           fill={fill}
         />
       ) : (
         <h1 className="text-2xl font-black">{who.name}</h1>
       )}
       {!history ? (
-        <p className="mt-2">No challenge is open right now.</p>
+        <>
+          <p className="mt-2">No challenge is open right now.</p>
+          <div className="max-w-[560px]">{more}</div>
+        </>
       ) : (
         <NewDayCheck today={history.today} timezone={history.timezone}>
-          <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
-            <div>
-              <TotalCard
-                tiers={history.tiers}
-                path={path}
-                goalHeading={copy.goal}
-                sentence={progressSentence({
-                  seasonName: history.seasonName,
-                  total: history.total,
-                  tiers: history.tiers,
-                  final: seasonPhase(history, history.today) === "ended",
-                })}
-              />
-              {path && <WeekCard path={path} progress={progress} copy={copy} />}
-            </div>
+          {/* Two columns only when there is something for the first one. */}
+          <div
+            className={
+              live.length > 0
+                ? "min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12"
+                : "max-w-[560px]"
+            }
+          >
+            {live.length > 0 && (
+              <div className="mb-8">
+                <StatsRow stats={stats} />
+                {posted.length > 0 && <AoList posted={posted} toGo={toGo} />}
+              </div>
+            )}
             <div>
               <History heading={copy.history}>
+                <p className="mt-1 text-sm text-ink-muted">{LIST_SEEN}</p>
                 {days.length === 0 && <p className="mt-2">{copy.historyEmpty}</p>}
                 {days.slice(0, RECENT_SHOWN).map(([day, rows]) => (
                   <HistoryDay key={day} day={day} rows={rows} />
                 ))}
                 {older.length > 0 && (
                   <details className="mt-3">
-                    <summary className="flex min-h-11 cursor-pointer items-center font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink">
-                      {older.length} earlier {older.length === 1 ? "day" : "days"}
+                    <summary
+                      className={`flex min-h-11 cursor-pointer items-center font-semibold underline underline-offset-2 ${FOCUS}`}
+                    >
+                      Show {older.length} earlier {older.length === 1 ? "day" : "days"}
                     </summary>
                     {older.map(([day, rows]) => (
                       <HistoryDay key={day} day={day} rows={rows} />
@@ -99,69 +136,65 @@ export default async function Me() {
                   </details>
                 )}
               </History>
-              {path && <OpenPoints unclaimed={path.unclaimed} heading={copy.openPoints} />}
+              {/* After the season's last day there is nothing left to aim at. */}
+              {path && path.phase !== "closing" && path.phase !== "ended" && <Goal heading={copy.goal} path={path} />}
+              {more}
             </div>
           </div>
         </NewDayCheck>
       )}
-      <div className="mt-8 border-t border-line pt-4 lg:max-w-sm">
-        <ul className="mb-2">
-          {[
-            ["/scorecard", "Scorecard"],
-            ["/install", "Put Iron Clad on your home screen"],
-          ].map(([href, label]) => (
-            <li key={href}>
-              <Link
-                href={href}
-                className="inline-flex min-h-11 items-center rounded-lg font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-              >
-                {label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <ThemeSwitch />
-        {/* In the grace days there is no day left to remind about. */}
-        {path && path.phase !== "closing" && (
-          <a
-            href="/reminder.ics"
-            className="mt-2 inline-flex min-h-11 items-center rounded-lg font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {copy.reminder}
-          </a>
-        )}
-      </div>
     </Frame>
   );
 }
 
-/** One day of the history: its entries in one box, each with its Undo while it may still be undone. */
+/** A row of More that opens another screen. */
+function MoreLink({ href, name, detail }: { href: string; name: string; detail?: string }) {
+  return (
+    <Link href={href} className={MORE_ROW}>
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        {name}
+        {detail && <span className="block text-sm font-normal text-ink-muted">{detail}</span>}
+      </span>
+      <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+    </Link>
+  );
+}
+
+/** One day of the history: its entries, each with its Undo while it may still be undone. */
 function HistoryDay({ day, rows }: { day: string; rows: HistoryRow[] }) {
   return (
-    <section className="mt-3 xl:grid xl:grid-cols-[8rem_minmax(0,1fr)] xl:gap-4">
-      <h3 className="text-sm font-semibold text-ink-muted xl:pt-3">{shortDay(day)}</h3>
-      <ul className="mt-1 divide-y divide-line rounded-xl border border-line bg-raised xl:mt-0">
-        {rows.map((r) => (
-          <li key={r.id} className="flex min-h-12 flex-wrap items-center gap-x-2 py-1 pl-3 pr-1">
-            <div className="min-w-0 flex-1 wrap-anywhere">
-              <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
-                {r.name}
-                {r.aoName ? `, ${r.aoName}` : ""}
-              </p>
-              {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
-              {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
-            </div>
-            <span className={`shrink-0 pr-2 font-bold tabular-nums ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
-              {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
-            </span>
-            {r.canUndo && (
-              <HistoryUndo
-                entryId={r.id}
-                what={[r.name, r.aoName, r.amount, r.note, shortDay(day)].filter(Boolean).join(", ")}
-              />
-            )}
-          </li>
-        ))}
+    <section className="mt-4">
+      <h3 className="text-sm font-semibold text-ink-muted">{shortDay(day)}</h3>
+      <ul>
+        {rows.map((r) => {
+          const struck = r.voidedBy ? "text-ink-muted line-through" : "";
+          // A correction's name already says who made it.
+          const by = r.kind === "adjust" ? undefined : LOGGED_BY[r.source];
+          return (
+            <li key={r.id} className="flex min-h-14 flex-wrap items-center gap-x-2 border-b border-line py-1.5">
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <p className={`font-semibold ${struck}`}>
+                  {r.name}
+                  {r.aoName ? `, ${r.aoName}` : ""}
+                </p>
+                {by && <p className="text-sm text-ink-muted">{by}</p>}
+                {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
+                {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
+              </div>
+              <span className={`shrink-0 pr-2 font-bold tabular-nums ${struck}`}>
+                {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
+              </span>
+              {r.canUndo && (
+                <HistoryUndo
+                  entryId={r.id}
+                  what={[r.name, r.aoName, r.amount, r.note, shortDay(day)].filter(Boolean).join(", ")}
+                  // A post is known by its AO, everything else by its line.
+                  gone={[(r.isPost && r.aoName) || r.name, r.amount, shortDay(day)].filter(Boolean).join(", ")}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
