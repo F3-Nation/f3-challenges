@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { credit } from "@/app/lib/ledger";
 import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
 import {
@@ -374,7 +374,18 @@ describe("reminderCalendar", () => {
 });
 
 describe("GET /reminder.ics", () => {
-  it("is a public calendar download for the open season, with the asking origin", async () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("links to the public site, not the address the server listens on", async () => {
+    vi.stubEnv("BETTER_AUTH_URL", "https://example.test");
+    const res = await GET(new Request("https://0.0.0.0:8080/reminder.ics"));
+    const text = await res.text();
+    expect(text).toContain("URL:https://example.test/log\r\n");
+    expect(text).not.toContain("0.0.0.0");
+  });
+
+  it("is a public calendar download for the open season, with the asking origin when no site is set", async () => {
+    vi.stubEnv("BETTER_AUTH_URL", "");
     const res = await GET(new Request("http://localhost:3217/reminder.ics"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/calendar; charset=utf-8");
