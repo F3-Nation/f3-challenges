@@ -30,7 +30,7 @@ test("the Opens screen turns into the log form on opening morning", async ({ pag
 
   // Both the button and a line that needs an AO ask for one first, and write nothing.
   const rows = await ledgerRows(OPENS);
-  for (const opener of [mainButton(page), row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown" })]) {
+  for (const opener of [mainButton(page), row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown, 2 points" })]) {
     await opener.click();
     await expect(sheet(page)).toBeVisible();
     await sheet(page).getByRole("button", { name: "Close" }).click();

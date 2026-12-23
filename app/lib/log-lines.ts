@@ -101,6 +101,8 @@ export type LiveCredit = {
   day: string;
   isPost: boolean;
   source: "pax" | "organizer" | "f3nation" | "form" | "evaluator";
+  /** What the ledger row paid. */
+  points: number;
 };
 export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost"; meetsOn: number[] | null };
 export type DayChoice = { day: string; label: string };
@@ -145,6 +147,56 @@ export function aoForDay({
   return byId(picked) ?? byId(posted?.aoId) ?? byId(defaultAoFor(recentAoIds, usual)) ?? null;
 }
 
+export type PlacedLines = { common: LogLine[]; more: LogLine[]; goals: LogLine[] };
+
+/**
+ * Where each line goes under the main button. Leaves out the post line, the
+ * Outpost line and award lines. goals: counters, and lines whose newest rule
+ * pays per season. common: the first four of the remaining core lines that are
+ * not posts, in the organizers' order. more: everything else. All by data,
+ * never by slug, so another season's scorecard works.
+ */
+export function placeLines(lines: LogLine[]): PlacedLines {
+  const main = [postLineOf(lines), outpostLineOf(lines)];
+  const rest = lines.filter((l) => l.kind !== "award" && !main.includes(l));
+  const goals = rest.filter((l) => l.kind === "counter" || lineNewest(l)?.capPeriod === "season");
+  const others = rest.filter((l) => !goals.includes(l));
+  const common = others.filter((l) => l.section === "core" && !l.isPost).slice(0, 4);
+  return { common, more: others.filter((l) => !common.includes(l)), goals };
+}
+
+export type GoalState =
+  | { kind: "done"; day: string; points: number; entryId: string | null } // entryId only for the PAX's own tap
+  | { kind: "open"; line: DayLine }
+  | { kind: "other-day"; dates: string; pick: string };
+
+/** How a season goal stands with `day` picked. `live` is newest first. */
+export function goalState(line: LogLine, live: LiveCredit[], day: string): GoalState {
+  const mine = live.filter((c) => c.activityId === line.id);
+  const rule = lineNewest(line);
+  // A counter pays once. A per-AO limit counts each AO apart, so only a season cap ends it.
+  const most =
+    line.kind === "counter" || !rule
+      ? 1
+      : Math.min(rule.perAo ? Infinity : rule.capCount, rule.seasonCap ?? Infinity);
+  if (mine.length >= most) {
+    const [last] = mine;
+    return { kind: "done", day: last.day, points: last.points, entryId: last.source === "pax" ? last.id : null };
+  }
+  const on = lineOn(line, day);
+  if (on) return { kind: "open", line: on };
+  // The first day with both the line's dates and a price.
+  const priced = line.rules.map((r) => r.effectiveFrom).sort()[0] ?? line.from;
+  const from = priced > line.from ? priced : line.from;
+  const dates = `${monthDay(from)} to ${monthDay(line.to)}`;
+  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${from}T00:00:00Z`));
+  const pick =
+    from.slice(0, 7) === line.to.slice(0, 7)
+      ? `Pick a ${month} day to mark it`
+      : `Pick a day from ${dates} to mark it`;
+  return { kind: "other-day", dates, pick };
+}
+
 export type StripDay = { day: string; state: "posted" | "none" | "closed" };
 export type StripWeek = {
   title: string; // "This week" or "Week of Jan 4"
@@ -172,9 +224,8 @@ export function stripWeek(
     const day = addDays(selected, by);
     return day < window.from ? window.from : day > window.to ? window.to : day;
   };
-  const name = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return {
-    title: monday === weekStart(today) ? "This week" : `Week of ${name.format(new Date(`${monday}T00:00:00Z`))}`,
+    title: monday === weekStart(today) ? "This week" : `Week of ${monthDay(monday)}`,
     days,
     earlier: monday > weekStart(window.from) ? move(-7) : null,
     later: monday < weekStart(window.to) ? move(7) : null,
@@ -297,6 +348,13 @@ export function counterNote(line: Pick<DayLine, "soFar" | "target" | "unit" | "a
   return [`${progressText(line)}.`, reached ? "Target reached." : null, line.awardRemoved ? AWARD_REMOVED : null]
     .filter(Boolean)
     .join(" ");
+}
+
+/** "Jan 31", from a plain date. */
+export function monthDay(day: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
 }
 
 /** "January 1", from a plain date. */

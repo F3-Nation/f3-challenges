@@ -1,93 +1,61 @@
-import type { ComponentProps, ReactNode } from "react";
-import { counterNote, countText, lineHint, type DayLine, type LogLine } from "@/app/lib/log-lines";
+import type { ReactNode } from "react";
+import { counterNote, countText, lineHint, monthDay, progressText, type DayLine } from "@/app/lib/log-lines";
 
-// One line of the log page, without what it does when pressed. The organizer's
-// "PAX will see" preview draws the same parts, so the two cannot drift apart.
-
-export const LOG_BUTTON =
-  "min-h-11 rounded-xl border border-accent bg-accent px-4 py-2 font-semibold text-on-accent disabled:border-line-strong disabled:bg-page disabled:text-ink";
-
-const TOGGLE_BUTTON =
-  "min-h-11 shrink-0 rounded-xl border-2 border-accent px-4 font-semibold text-ink underline underline-offset-2 disabled:border-line disabled:text-ink-muted";
-
-type Words = Pick<
-  DayLine,
-  "name" | "hint" | "kind" | "points" | "capCount" | "capPeriod" | "perAo" | "seasonCap" | "unit" | "target"
->;
+// The parts of one row under the main button, without what they do when
+// pressed. The organizer's "PAX will see" preview draws the same parts, so the
+// two cannot drift apart.
 
 export const pointsText = (points: number) => `${points} point${points === 1 ? "" : "s"}`;
 
-/** A line that asks for a note opens a small form first. The rest log in one tap. */
-export const opensForm = (line: Pick<LogLine, "noteRequired">) => line.noteRequired;
+/** A row's box. Undo's message takes a line of its own, so it wraps. */
+export const ROW =
+  "flex min-h-15 flex-wrap items-center gap-x-3 border-b border-line py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink";
 
-/**
- * The name, points, cap and hint, with the control beside them. `detail`
- * replaces the points and cap, for a preview that has no valid price yet.
- */
-export function LineHead({ line, detail, children }: { line: Words; detail?: string; children?: ReactNode }) {
-  const hint = lineHint(line);
+/** The one control at the right of a row. Outlined: the page's one solid button is above. */
+export const ROW_BUTTON =
+  "min-h-11 min-w-14 shrink-0 rounded-lg border border-line-strong px-3 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:border-line disabled:text-ink-muted";
+
+/** A row's name and what there is to say about it. */
+export function RowText({ name, details, children }: { name: string; details: string[]; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
-      {/* A long name with no spaces breaks, so a phone never scrolls sideways. */}
-      <div className="min-w-0 flex-1 wrap-anywhere">
-        <p className="font-semibold">{line.name}</p>
-        <p className="text-sm text-ink-muted">{detail ?? `${pointsText(line.points)} · ${countText(line)}`}</p>
-        {hint && <p className="text-sm text-ink-muted">{hint}</p>}
-      </div>
+    // A long name with no spaces breaks, so a phone never scrolls sideways.
+    <div className="min-w-0 flex-1 wrap-anywhere">
+      <p className="font-semibold">{name}</p>
+      {details.filter(Boolean).map((detail) => (
+        <p key={detail} className="text-sm text-ink-muted">
+          {detail}
+        </p>
+      ))}
       {children}
     </div>
   );
 }
 
-/** The one-tap Log button: filled. */
-export function LogButton(props: Omit<ComponentProps<"button">, "className" | "children">) {
-  return (
-    <button {...props} className={LOG_BUTTON}>
-      Log
-    </button>
-  );
+/** The one detail under a line: what the organizers wrote, else how often it pays. */
+export const lineDetail = (line: Parameters<typeof lineHint>[0] & Parameters<typeof countText>[0]) =>
+  lineHint(line) || countText(line);
+
+/** What a season goal that is open says. */
+export const goalDetails = (line: Pick<DayLine, "points" | "hint">) => [pointsText(line.points), line.hint];
+
+/** "11 of 28 miles, 5 points. Ends Feb 28", or once it is reached, that it is. */
+export function counterDetails(
+  line: Pick<DayLine, "soFar" | "target" | "unit" | "awardRemoved" | "points" | "hint">,
+  ends: string,
+): string[] {
+  const reached = line.target !== null && line.soFar >= line.target;
+  return [
+    reached || line.awardRemoved ? counterNote(line) : `${progressText(line)}, ${pointsText(line.points)}. Ends ${monthDay(ends)}`,
+    line.hint,
+  ];
 }
 
-/** The Log button of a line that opens a form first: outlined. */
-export function OpenFormButton({ children = "Log", ...props }: Omit<ComponentProps<"button">, "className">) {
+/** A counter's thin bar. The words beside it say the same. */
+export function Meter({ soFar, target }: { soFar: number; target: number | null }) {
+  const share = target ? Math.min(1, soFar / target) : 0;
   return (
-    <button type="button" {...props} className={TOGGLE_BUTTON}>
-      {children}
-    </button>
-  );
-}
-
-/** "37 of 100 miles." under a counter, and "Target reached." once it is. */
-export function CounterStatus({ line }: { line: Pick<DayLine, "soFar" | "target" | "unit" | "awardRemoved"> }) {
-  return <p className="mt-2 text-sm font-semibold text-ink">{counterNote(line)}</p>;
-}
-
-/**
- * A counter's amount box with its button beside it. The box is plain text with
- * a decimal keypad, read on the server as the PAX typed it.
- */
-export function AmountRow({
-  unit,
-  button,
-  inputProps,
-}: {
-  unit: string;
-  button: ReactNode;
-  inputProps?: Omit<ComponentProps<"input">, "className">;
-}) {
-  return (
-    <div className="mt-2 flex items-end gap-2">
-      <label className="block min-w-0 flex-1 text-sm font-semibold">
-        {unit.charAt(0).toUpperCase() + unit.slice(1)} to add
-        <input
-          name="amount"
-          inputMode="decimal"
-          autoComplete="off"
-          {...inputProps}
-          className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-raised px-3 text-base"
-        />
-      </label>
-      <span className="shrink-0">{button}</span>
+    <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken">
+      <div className="h-full bg-ink" style={{ width: `${share * 100}%` }} />
     </div>
   );
 }

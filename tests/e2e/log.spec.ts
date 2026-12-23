@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { addDays, localToday, weekStart } from "@/app/lib/dates";
-import { SEEN } from "@/app/lib/privacy";
+import { monthDay } from "@/app/lib/log-lines";
+import { NOTE_SEEN, SEEN } from "@/app/lib/privacy";
 import {
   addExpiredSpecial,
   addOutpost,
@@ -24,6 +25,7 @@ import {
   dayBefore,
   dayBox,
   mainButton,
+  openFold,
   pickAo,
   pickDay,
   row,
@@ -235,7 +237,7 @@ test("a second AO on the same day logs, and each post reads back on its day", as
 test("a tap on the main button moves nothing, and Undo pressed at once does nothing", async ({ page }) => {
   await page.goto("/log");
   await pickAo(page, "Fake AO South");
-  const below = page.getByRole("heading", { name: "Also log" });
+  const below = page.getByRole("heading", { name: "Also today" });
   const at = (await below.boundingBox())!.y;
   const height = (await mainButton(page).boundingBox())!.height;
   await tapMain(page);
@@ -444,7 +446,7 @@ test.describe("with a tier one point ahead", () => {
 
   /** Logs a one-tap line, whose points cross the tier and raise the notice. */
   async function logLine(page: Page, line: string) {
-    await row(page, line).getByRole("button", { name: `Log ${line}`, exact: true }).click();
+    await row(page, line).getByRole("button", { name: new RegExp(`^Log ${line}, `) }).click();
     await expect(notice(page)).toContainText(`You reached ${ahead.tier}.`);
     expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
   }
@@ -468,13 +470,17 @@ test.describe("with a tier one point ahead", () => {
     await undoMain(page);
   });
 
-  test("on a phone, logging from far down Also log keeps the notice on screen", async ({ page }) => {
+  test("on a phone, logging from far down the page keeps the notice on screen", async ({ page }) => {
     await page.goto("/log");
-    // A one-tap line near the end of the list, so the page is scrolled well past the top.
-    const log = row(page, "Read Freed to Lead").getByRole("button", { name: /^Log / });
+    await openFold(page, "Season goals");
+    // A one-tap goal near the end of the page, so it is scrolled well past the top.
+    const log = row(page, "Read Freed to Lead").getByRole("button", { name: /^Mark Read Freed to Lead done, / });
     await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
-    await logLine(page, "Read Freed to Lead");
+    await log.click();
+    await expect(notice(page)).toContainText(`You reached ${ahead.tier}.`);
+    await expect(row(page, "Read Freed to Lead")).toContainText("Done ");
+    expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
     await expect(notice(page)).toBeInViewport({ ratio: 1 });
     const [n, bar] = [(await notice(page).boundingBox())!, (await menu(page).boundingBox())!];
     expect(n.y + n.height).toBeLessThanOrEqual(bar.y);
@@ -626,6 +632,7 @@ test("signed out, the scorecard and Install have no menu, only the way to the fr
 
 test("each Log button and Undo button names its line", async ({ page }) => {
   await page.goto("/log");
+  await openFold(page, "More ways to earn");
   const buttons = page.getByRole("listitem").getByRole("button", { name: /^Log / });
   expect(await buttons.count()).toBeGreaterThan(3);
   const names = await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
@@ -637,7 +644,7 @@ test("each Log button and Undo button names its line", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Undo Fake AO East, today", exact: true })).toBeVisible();
   await undoMain(page);
 
-  await row(page, "2ndF event").getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  await row(page, "2ndF event").getByRole("button", { name: "Log 2ndF event, 2 points", exact: true }).click();
   await expect(row(page, "2ndF event").getByText("Logged", { exact: true })).toBeVisible();
   expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
   await page.goto("/me");
@@ -645,15 +652,15 @@ test("each Log button and Undo button names its line", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Undo 2ndF event, / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Saving" })).toHaveCount(0);
 
-  // A line with a form: its toggle and its send button both name the line.
-  // Two entries on one line and day differ by their note.
+  // A line with a note: its sheet's button says what it pays. Two entries on one
+  // line and day differ by their note.
   await page.goto("/log");
+  await openFold(page, "More ways to earn");
   for (const [i, note] of ["Fake One", "Fake Two"].entries()) {
-    await page.getByRole("button", { name: /^Log Bring an FNG/ }).click();
-    await expect(page.getByRole("button", { name: /^Close Bring an FNG/ })).toBeVisible();
-    await page.getByLabel("Note").fill(note);
-    await page.getByRole("button", { name: /^Log for .+: Bring an FNG/ }).click();
-    await expect(page.getByLabel("Note")).toHaveCount(0);
+    await page.getByRole("button", { name: "Log Bring an FNG (first-timer), 3 points" }).click();
+    await sheet(page).getByLabel("Note").fill(note);
+    await sheet(page).getByRole("button", { name: "Log it, 3 points" }).click();
+    await expect(sheet(page)).toHaveCount(0);
     await expect(row(page, "Bring an FNG")).toContainText(`${i + 1} of 3 logged`);
     expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
   }
@@ -673,7 +680,7 @@ test("the Q row logs at the AO picked above", async ({ page }) => {
   await pickAo(page, "Fake AO East");
   const q = row(page, "Q a beatdown");
   await expect(q).toContainText("At Fake AO East");
-  await q.getByRole("button", { name: "Log Q a beatdown", exact: true }).click();
+  await q.getByRole("button", { name: "Log Q a beatdown, 2 points", exact: true }).click();
   await expect(q.getByText("Logged", { exact: true })).toBeVisible();
   expect(await lastRow(MAIN)).toEqual({ day: localToday(BEHIND), aoId: EAST, kind: "credit" });
   await undoOnMe(page, "Q a beatdown");
@@ -853,32 +860,87 @@ test("at 320 px the strip fits, and every control is large enough", async ({ pag
   }
 });
 
-test("a special that has ended is under Earlier specials, and logs at the price in force on the day", async ({ page }) => {
+test("a goal whose dates ended shows them, and logs at the price in force on a day inside them", async ({ page }) => {
   const special = await addExpiredSpecial(MAIN, "Fake old special");
   try {
     await page.goto("/log");
-    const earlier = page.locator("details", { hasText: "Earlier specials" });
-    await expect(earlier).toBeVisible();
-    await earlier.getByText(/^Earlier specials/).click();
-    const line = earlier.getByRole("listitem").filter({ hasText: "Fake old special" });
+    await openFold(page, "Season goals");
+    const line = row(page, "Fake old special");
+    const mark = line.getByRole("button", { name: /^Mark Fake old special done, / });
 
-    // After the price change it shows 7, and after the special's last day it is not open.
+    // After its last day it says its dates and which day to pick, and has nothing to tap.
+    await pickDay(page, special.outside);
+    await expect(line).toContainText(`${monthDay(special.first)} to ${monthDay(special.last)}`);
+    await expect(line).toContainText(/Pick a .+ to mark it/);
+    await expect(line.getByRole("button")).toHaveCount(0);
+    // After the price change it shows 7.
     await pickDay(page, special.after);
     await expect(line).toContainText("7 points");
-    await pickDay(page, special.outside);
-    await expect(line).toContainText("Not open that day");
 
     // Before the change it shows 2, and the ledger row has 2.
     await pickDay(page, special.before);
     await expect(line).toContainText("2 points");
-    await line.getByRole("button", { name: "Log" }).click();
-    await expect(line.getByText("Logged", { exact: true })).toBeVisible();
+    await mark.click();
+    await expect(line).toContainText(`Done ${monthDay(special.before)}, +2`);
     await expect(said(page)).toContainText("Logged Fake old special, 2 points.");
     expect(await lastPoints(MAIN)).toBe(2);
     expect((await lastRow(MAIN)).day).toBe(special.before);
-    await undoOnMe(page, "Fake old special");
+    // Undone from its own row.
+    await page.waitForTimeout(1_100);
+    await line.getByRole("button", { name: /^Undo Fake old special, / }).click();
+    await expect(mark).toBeVisible();
+    await expect(said(page)).toHaveText(/^Undone Fake old special, .+\. -?\d+ points\.$/);
   } finally {
     await retireSpecial(MAIN, special.id);
+  }
+});
+
+test("a note sheet refuses an empty note, and gives focus back when closed", async ({ page }) => {
+  await page.goto("/log");
+  await openFold(page, "More ways to earn");
+  const opener = page.getByRole("button", { name: "Log Post DR (downrange), 3 points" });
+  const rows = await ledgerRows(MAIN);
+  await opener.click();
+  await expect(sheet(page).getByText(NOTE_SEEN)).toBeVisible();
+  await sheet(page).getByLabel("Note").fill("   ");
+  await sheet(page).getByRole("button", { name: "Log it, 3 points" }).click();
+  await expect(sheet(page).getByRole("alert")).toHaveText("Add a short note first.");
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await ledgerRows(MAIN)).toBe(rows);
+  // The fold stays open through a log.
+  await row(page, "Serve in the community").getByRole("button", { name: /^Log / }).click();
+  await expect(row(page, "Serve in the community").getByText("Logged", { exact: true })).toBeVisible();
+  await expect(opener).toBeVisible();
+  await page.waitForTimeout(1_100);
+  await row(page, "Serve in the community").getByRole("button", { name: /^Undo Serve/ }).click();
+  await expect(row(page, "Serve in the community").getByRole("button", { name: /^Log / })).toBeVisible();
+});
+
+test("an FNG is logged three times in a day, then no more", async ({ page }) => {
+  await page.goto("/log");
+  // A day of its own, so no other test's FNG counts against the three.
+  const day = addDays(localToday(BEHIND), -12);
+  await pickDay(page, day);
+  await openFold(page, "More ways to earn");
+  const fng = row(page, "Bring an FNG");
+  const log = fng.getByRole("button", { name: /^Log / });
+  for (const n of [1, 2, 3]) {
+    await log.click();
+    await sheet(page).getByLabel("Note").fill(`Fake Newcomer ${n}`);
+    await sheet(page).getByRole("button", { name: "Log it, 3 points" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(fng).toContainText(`${n} of 3 logged`);
+    expect((await lastRow(MAIN)).day).toBe(day);
+  }
+  await expect(log).toHaveCount(0);
+  // Undone newest first, which leaves the database as it was.
+  for (const n of [2, 1, 0]) {
+    await page.waitForTimeout(1_100);
+    await fng.getByRole("button", { name: /^Undo Bring an FNG/ }).click();
+    if (n) await expect(fng).toContainText(`${n} of 3 logged`);
+    else await expect(fng).not.toContainText("of 3 logged");
   }
 });
 

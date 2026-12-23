@@ -1,6 +1,8 @@
+import type { Page } from "@playwright/test";
 import { addDays, localToday, weekStart } from "@/app/lib/dates";
 import { AWARDS, BEHIND, clearOfTurn, run, setZone } from "./db";
 import { expect, signIn, test } from "./fixtures";
+import { openFold } from "./log-page";
 
 // Its own database, so the posts here change no other test. Both browsers run
 // it on the same database, so it starts by undoing the fake PAX's live credits.
@@ -41,7 +43,21 @@ const post = (day: string, aoId: string) =>
     [`e2e-post-${crypto.randomUUID()}`, PAX, aoId, day],
   );
 
-test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page }) => {
+// The same two lines show under Season goals on /log and, until Me is rebuilt, on /me.
+const places = (page: Page) => [
+  async () => {
+    await page.goto("/log");
+    await openFold(page, "Season goals");
+    await expect(page.getByText("The Gauntlet and 6 Pack are worked out from your posts.")).toBeVisible();
+    return page.locator("main section").filter({ has: page.getByRole("button", { name: /^Season goals/ }) });
+  },
+  async () => {
+    await page.goto("/me");
+    return page.getByRole("region", { name: "Awards on the way" });
+  },
+];
+
+test("/log and /me show 4 of 6 days this week and 7 of 11 AOs this month", async ({ page }) => {
   await clearOfTurn();
   await setZone(AWARDS, BEHIND);
   const today = localToday(BEHIND);
@@ -62,19 +78,20 @@ test("/me shows 4 of 6 days this week and 7 of 11 AOs this month", async ({ page
   if (!week.includes(today)) await post(today, AOS[0]);
 
   await signIn(page, process.env.E2E_TOKEN_AWARDS);
-  await page.goto("/me");
-  const box = page.getByRole("region", { name: "Awards on the way" });
-  // On a Sunday the line says how the week that just ended went.
-  await expect(box).toContainText(
-    week.includes(today)
-      ? "6 Pack: 4 of 6 days logged this week, Monday to Saturday"
-      : "6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.",
-  );
-  // On a month's 1st the list can still change, so the line says "so far".
-  await expect(box).toContainText(today.endsWith("-01") ? "Gauntlet: 7 of 11 AOs so far." : "Gauntlet: 7 of 11 AOs this month");
+  for (const open of places(page)) {
+    const box = await open();
+    // On a Sunday the line says how the week that just ended went.
+    await expect(box).toContainText(
+      week.includes(today)
+        ? "6 Pack: 4 of 6 days logged this week, Monday to Saturday"
+        : "6 Pack: the week ended Saturday with 4 of 6 days. A new week starts tomorrow.",
+    );
+    // On a month's 1st the list can still change, so the line says "so far".
+    await expect(box).toContainText(today.endsWith("-01") ? "Gauntlet: 7 of 11 AOs so far." : "Gauntlet: 7 of 11 AOs this month");
+  }
 });
 
-test("/me says when the season's 6 Packs and its Gauntlet are used up", async ({ page }) => {
+test("/log and /me say when the season's 6 Packs and its Gauntlet are used up", async ({ page }) => {
   await clearOfTurn();
   await setZone(AWARDS, BEHIND);
   const today = localToday(BEHIND);
@@ -84,8 +101,9 @@ test("/me says when the season's 6 Packs and its Gauntlet are used up", async ({
   await award("gauntlet", today);
 
   await signIn(page, process.env.E2E_TOKEN_AWARDS);
-  await page.goto("/me");
-  const box = page.getByRole("region", { name: "Awards on the way" });
-  await expect(box).toContainText("6 Pack: both earned this season.");
-  await expect(box).toContainText("Gauntlet: earned this season.");
+  for (const open of places(page)) {
+    const box = await open();
+    await expect(box).toContainText("6 Pack: both earned this season.");
+    await expect(box).toContainText("Gauntlet: earned this season.");
+  }
 });

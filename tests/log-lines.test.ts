@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   aoForDay,
+  goalState,
   mainLineFor,
   mainStateOf,
+  outpostLineOf,
+  placeLines,
+  postLineOf,
   stripWeek,
   type AoChoice,
   type DayLine,
@@ -11,6 +15,7 @@ import {
   type StripWeek,
 } from "@/app/lib/log-lines";
 import { loadLogView } from "@/app/lib/log-view";
+import { SCORECARD_2027, SEASON_2027 } from "@/db/scorecard-2027";
 import { getDb } from "@/db/client";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
 
@@ -77,7 +82,7 @@ describe("stripWeek", () => {
 
 const spot = (id: string, more: Partial<AoChoice> = {}): AoChoice => ({ id, name: `Fake AO ${id}`, kind: "regular", meetsOn: null, ...more });
 const credit = (aoId: string | null, day: string, more: Partial<LiveCredit> = {}): LiveCredit => ({
-  id: `${aoId}-${day}`, activityId: "post", aoId, day, isPost: true, source: "pax", ...more,
+  id: `${aoId}-${day}`, activityId: "post", aoId, day, isPost: true, source: "pax", points: 1, ...more,
 });
 
 describe("aoForDay", () => {
@@ -114,7 +119,7 @@ describe("mainStateOf", () => {
   const day = "2027-01-06";
   const line = (caps: Partial<DayLine>) =>
     ({ id: "post", capCount: 1, capPeriod: "day", perAo: true, seasonCap: null, ...caps }) as DayLine;
-  const posted = (aoId: string, on = day): LiveCredit => ({ id: `${aoId}-${on}`, activityId: "post", aoId, day: on, isPost: true, source: "pax" });
+  const posted = (aoId: string, on = day): LiveCredit => ({ id: `${aoId}-${on}`, activityId: "post", aoId, day: on, isPost: true, source: "pax", points: 1 });
 
   it("asks for an AO first, and says when the line is not open that day", () => {
     expect(mainStateOf(line({}), [], day, undefined)).toEqual({ state: "no-ao" });
@@ -147,5 +152,131 @@ describe("mainLineFor", () => {
     expect(mainLineFor(spot("b", { kind: "black_ops" }), lines)?.id).toBe(FORK.postId);
     expect(mainLineFor(spot("o", { kind: "outpost" }), lines)?.slug).toBe("far-away");
     expect(mainLineFor(spot("o", { kind: "outpost" }), [base])).toBeUndefined();
+  });
+});
+
+/** A line of the 2027 scorecard as the loader gives it, so a line added there is placed here too. */
+const logLine = (l: (typeof SCORECARD_2027)[number]): LogLine => ({
+  id: l.slug,
+  slug: l.slug,
+  name: l.name,
+  hint: l.hint,
+  section: l.section,
+  kind: l.kind,
+  aoKind: l.aoKind,
+  noteRequired: l.noteRequired,
+  isPost: l.isPost,
+  from: l.startsOn ?? SEASON_2027.startsOn,
+  to: l.endsOn ?? SEASON_2027.endsOn,
+  unit: null,
+  soFar: 0,
+  awardRemoved: false,
+  rules: l.rule ? [{ activityId: l.slug, effectiveFrom: SEASON_2027.startsOn, version: 1, target: null, ...l.rule }] : [],
+});
+// Core lines first, as the loader orders them, and only what it sends: published and priced.
+const SCORECARD = SCORECARD_2027.filter((l) => l.status === "published" && l.rule)
+  .map(logLine)
+  .sort((a, b) => Number(b.section === "core") - Number(a.section === "core"));
+
+/** Every line is in exactly one place: the two the main button logs, an award, or one of the three groups. */
+function nothingLost(lines: LogLine[]) {
+  const { common, more, goals } = placeLines(lines);
+  const elsewhere = [postLineOf(lines), outpostLineOf(lines), ...lines.filter((l) => l.kind === "award")];
+  const all = [...common, ...more, ...goals, ...elsewhere.filter((l) => l !== undefined)];
+  expect(all.map((l) => l.id).sort()).toEqual(lines.map((l) => l.id).sort());
+}
+
+const slugs = (lines: LogLine[]) => lines.map((l) => l.slug);
+
+describe("placeLines", () => {
+  it("places the 2027 scorecard", () => {
+    const { common, more, goals } = placeLines(SCORECARD);
+    expect(slugs(common)).toEqual(["pre-party", "q", "second-f", "one-on-one"]);
+    expect(slugs(more)).toEqual(["serve", "black-ops-q", "shieldlock", "eight-mile", "dr", "fng"]);
+    expect(slugs(goals)).toEqual(["burpees", "new-testament", "freed-to-lead", "q-source"]);
+    nothingLost(SCORECARD);
+  });
+
+  it("places another season's lines by their data, and loses none", async () => {
+    const db = getDb();
+    await loadForkSeason(db);
+    const me = await forkPax(db, "fork-placed");
+    const view = await loadLogView(db, me, new Date(`${FORK.startsOn}T19:00:00Z`));
+    if (view.state !== "open") throw new Error("expected open");
+    const base = view.lines.find((l) => l.id === FORK.postId)!;
+    const rule = base.rules[0];
+    const make = (id: string, more: Partial<LogLine> = {}, capPeriod = rule.capPeriod): LogLine => ({
+      ...base, id, slug: id, aoKind: null, isPost: false, rules: [{ ...rule, activityId: id, capPeriod }], ...more,
+    });
+    const lines = [
+      base,
+      make("second-post", { isPost: true, aoKind: "any_post" }),
+      make("far", { isPost: true, aoKind: "outpost" }),
+      make("a"), make("b"), make("yearly", {}, "season"), make("c"), make("d"), make("e"),
+      make("extra", { section: "special" }),
+      make("book", { section: "special" }, "season"),
+      make("miles", { section: "special", kind: "counter" }),
+      make("prize", { section: "special", kind: "award" }),
+    ];
+    const { common, more, goals } = placeLines(lines);
+    expect(slugs(common)).toEqual(["a", "b", "c", "d"]);
+    expect(slugs(more)).toEqual(["second-post", "e", "extra"]);
+    expect(slugs(goals)).toEqual(["yearly", "book", "miles"]);
+    nothingLost(lines);
+  });
+
+  it("places a line by its newest rule", () => {
+    const [serve] = SCORECARD.filter((l) => l.slug === "serve");
+    const later = { ...serve.rules[0], version: 2, effectiveFrom: "2027-02-01", capPeriod: "season" as const };
+    expect(slugs(placeLines([{ ...serve, rules: [...serve.rules, later] }]).goals)).toEqual(["serve"]);
+  });
+});
+
+describe("goalState", () => {
+  const goal = (more: Partial<LogLine> = {}) => ({ ...SCORECARD.find((l) => l.slug === "burpees")!, ...more });
+  const mine = (day: string, more: Partial<LiveCredit> = {}): LiveCredit => ({
+    id: `e-${day}`, activityId: "burpees", aoId: null, day, isPost: false, source: "pax", points: 10, ...more,
+  });
+
+  it("is done whichever day is picked, with the PAX's own entry to undo", () => {
+    for (const picked of ["2027-01-12", "2027-01-20", "2027-02-05"])
+      expect(goalState(goal(), [mine("2027-01-12")], picked)).toEqual({ kind: "done", day: "2027-01-12", points: 10, entryId: "e-2027-01-12" });
+  });
+
+  it("has nothing to undo when an organizer logged it", () => {
+    expect(goalState(goal(), [mine("2027-01-12", { source: "organizer" })], "2027-01-12")).toMatchObject({ kind: "done", entryId: null });
+  });
+
+  it("is open inside its dates, at that day's price", () => {
+    expect(goalState(goal(), [], "2027-01-31")).toMatchObject({ kind: "open", line: { points: 10 } });
+  });
+
+  it("says its dates and which day to pick, before them and after them", () => {
+    const after = { kind: "other-day", dates: "Jan 1 to Jan 31", pick: "Pick a January day to mark it" };
+    expect(goalState(goal(), [], "2027-02-01")).toEqual(after);
+    const later = goal({ from: "2027-01-15", to: "2027-02-14" });
+    expect(goalState(later, [], "2027-01-14")).toEqual({
+      kind: "other-day",
+      dates: "Jan 15 to Feb 14",
+      pick: "Pick a day from Jan 15 to Feb 14 to mark it",
+    });
+  });
+
+  it("is open until a season limit above one is used up", () => {
+    const twice = goal({ rules: [{ ...goal().rules[0], capCount: 2 }] });
+    expect(goalState(twice, [mine("2027-01-12")], "2027-01-13").kind).toBe("open");
+    expect(goalState(twice, [mine("2027-01-13"), mine("2027-01-12")], "2027-01-13")).toMatchObject({ kind: "done", day: "2027-01-13" });
+  });
+
+  it("leaves a counter open below its target, and done once it paid", () => {
+    const counter = goal({ kind: "counter", unit: "miles", soFar: 11, rules: [{ ...goal().rules[0], target: 28 }] });
+    expect(goalState(counter, [], "2027-01-12")).toMatchObject({ kind: "open", line: { target: 28, soFar: 11 } });
+    // The evaluator writes the award, so there is nothing here to undo.
+    expect(goalState({ ...counter, soFar: 28 }, [mine("2027-01-12", { source: "evaluator" })], "2027-01-12")).toEqual({
+      kind: "done",
+      day: "2027-01-12",
+      points: 10,
+      entryId: null,
+    });
   });
 });

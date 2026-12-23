@@ -19,7 +19,9 @@ describe("the text in the code", () => {
       },
       log: {
         beforeOpening: "Come back then and tap once to log your post.",
-        otherLines: "Also log",
+        moreWays: "More ways to earn",
+        moreWaysList: "Serve, FNG, downrange and more",
+        goals: "Season goals",
       },
       me: {
         awards: "Awards on the way",
@@ -47,6 +49,10 @@ describe("readCopy", () => {
       ...DEFAULT_COPY,
       home: { ...DEFAULT_COPY.home, headline: "Open now" },
     });
+  });
+
+  it("accepts a file published before a name was removed", () => {
+    expect(readCopy(file({ log: { otherLines: "Also log", goals: "Goals" } })).log).toEqual({ ...DEFAULT_COPY.log, goals: "Goals" });
   });
 
   it("ignores names this build does not know, so a newer file still works", () => {

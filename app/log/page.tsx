@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { awardProgress } from "@/app/lib/awards";
 import { fallbackForm } from "@/app/lib/launch";
 import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView, loadWing } from "@/app/lib/log-view";
@@ -23,6 +24,11 @@ export default async function Log() {
   if (!who) redirect("/connect");
   const [view, { log: copy }] = await Promise.all([loadLogView(getDb(), who.id), loadCopy()]);
   const fill = view.state === "open" ? wingFill(view.total, view.tiers) : await loadWing(getDb(), who.id);
+  // This week and this month mean nothing once the season's last day has passed.
+  const awards =
+    view.state === "open" && view.today <= view.endsOn
+      ? await awardProgress(getDb(), who.id, view.seasonId, view.today)
+      : null;
 
   return (
     <Frame tab="log" here="/log" crest={fill} wide>
@@ -50,7 +56,9 @@ export default async function Log() {
               phase={view.phase}
               lastDay={view.lastDay}
               live={view.live}
-              otherLines={copy.otherLines}
+              endsOn={view.endsOn}
+              awards={awards}
+              copy={copy}
             />
           </>
         )}
