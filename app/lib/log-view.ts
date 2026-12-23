@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
-import { CENTRAL, editableWindow, lastLoggableDay, localToday } from "./dates";
+import { CENTRAL, editableWindow, lastLoggableDay, localToday, seasonPhase, type SeasonPhase } from "./dates";
 import { newestFirst, notVoided, totals } from "./ledger";
 import { wingFill } from "./path";
 import { awardTakenBy } from "./progress";
@@ -49,6 +49,9 @@ export type LogView = {
   | {
       state: "open";
       seasonName: string;
+      phase: SeasonPhase;
+      /** The last day a PAX may log: the season's end plus its grace days. */
+      lastDay: string;
       total: number;
       tiers: Tier[];
       lines: LogLine[];
@@ -102,6 +105,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     db.select().from(ao).where(eq(ao.active, true)).orderBy(asc(ao.name)),
     db
       .select({
+        id: ledgerEntry.id,
+        source: ledgerEntry.source,
         activityId: ledgerEntry.activityId,
         aoId: ledgerEntry.aoId,
         day: ledgerEntry.activityDate,
@@ -195,7 +200,9 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   lines.sort((x, y) => Number(y.section === "core") - Number(x.section === "core"));
 
   const live = credits.flatMap((c) =>
-    c.activityId ? [{ activityId: c.activityId, aoId: c.aoId, day: c.day, isPost: c.isPost }] : [],
+    c.activityId
+      ? [{ id: c.id, activityId: c.activityId, aoId: c.aoId, day: c.day, isPost: c.isPost, source: c.source }]
+      : [],
   );
   const recentAoIds = [
     ...new Set(credits.flatMap((c) => (c.aoId && c.aoKind && c.aoKind !== "outpost" ? [c.aoId] : []))),
@@ -204,6 +211,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
   return {
     state: "open",
     seasonName: s.name,
+    phase: seasonPhase(s, today),
+    lastDay: lastLoggableDay(s),
     today,
     timezone: s.timezone,
     total: mine.at(0)?.points ?? 0,

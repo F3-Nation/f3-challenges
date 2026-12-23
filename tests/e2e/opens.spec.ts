@@ -1,7 +1,9 @@
 import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
-import { AHEAD, BEHIND, clearOfTurn, DAY, OPENS, opensTomorrowBehind, setZone } from "./db";
+import { SEEN } from "@/app/lib/privacy";
+import { AHEAD, BEHIND, clearOfTurn, DAY, lastRow, ledgerRows, OPENS, opensTomorrowBehind, setZone } from "./db";
 import { comeBackToFront, expect, signIn, test } from "./fixtures";
+import { dayBox, mainButton, pickAo, row, sheet, tapMain, undoMain } from "./log-page";
 
 test.use({ database: OPENS });
 
@@ -19,6 +21,28 @@ test("the Opens screen turns into the log form on opening morning", async ({ pag
   await page.clock.setSystemTime(Date.now() + DAY);
   await comeBackToFront(page);
 
-  await expect(page.getByRole("button", { name: /I was there/ })).toBeVisible();
-  await expect(page.getByLabel("Day")).toHaveValue(opens);
+  await expect(dayBox(page)).toHaveValue(opens);
+  // The phone's clock back in step with the server's, so a tap is not taken for a new day.
+  await page.clock.setSystemTime(Date.now());
+  // Nothing is logged yet: no AO is chosen for them, and they are told who sees what.
+  await expect(mainButton(page)).toContainText("Pick your AO");
+  await expect(page.getByText(SEEN)).toBeVisible();
+
+  // Both the button and a line that needs an AO ask for one first, and write nothing.
+  const rows = await ledgerRows(OPENS);
+  for (const opener of [mainButton(page), row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown" })]) {
+    await opener.click();
+    await expect(sheet(page)).toBeVisible();
+    await sheet(page).getByRole("button", { name: "Close" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  }
+  expect(await ledgerRows(OPENS)).toBe(rows);
+
+  await pickAo(page, "Fake AO North");
+  await tapMain(page);
+  expect(await lastRow(OPENS)).toEqual({ day: opens, aoId: "fake-ao-1", kind: "credit" });
+  await expect(page.getByText(SEEN)).toHaveCount(0);
+  // The other browser runs this next, on the same database.
+  await undoMain(page);
 });

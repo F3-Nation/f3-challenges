@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { isRealDate } from "@/app/lib/dates";
 import { fallbackForm } from "@/app/lib/launch";
 import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView, loadWing } from "@/app/lib/log-view";
@@ -17,19 +16,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function Log({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+export default async function Log() {
   const form = fallbackForm();
   if (form) redirect(form);
   const who = await currentPax();
   if (!who) redirect("/connect");
   const [view, { log: copy }] = await Promise.all([loadLogView(getDb(), who.id), loadCopy()]);
-  // A link from Me opens on its day, when that is a real day this PAX may pick.
-  const { day } = await searchParams;
-  const initialDay =
-    view.state === "open" && typeof day === "string" && isRealDate(day) && view.days.some((d) => d.day === day)
-      ? day
-      : undefined;
-
   const fill = view.state === "open" ? wingFill(view.total, view.tiers) : await loadWing(getDb(), who.id);
 
   return (
@@ -50,14 +42,13 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
               fill={fill}
             />
             <LogForm
-              // Starts the form over when ?day changes, as when the menu's Log link drops it.
-              key={typeof day === "string" ? day : ""}
               lines={view.lines}
               aos={view.aos}
               recentAoIds={view.recentAoIds}
               days={view.days}
-              initialDay={initialDay}
               today={view.today}
+              phase={view.phase}
+              lastDay={view.lastDay}
               live={view.live}
               otherLines={copy.otherLines}
             />

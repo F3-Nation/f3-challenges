@@ -227,7 +227,7 @@ describe("unclaimedOf", () => {
     awardRemoved: false, rules: [rule({ activityId: id, ...ruleMore })], ...more,
   });
   const credits = (id: string, ...days: string[]): LiveCredit[] =>
-    days.map((day) => ({ activityId: id, aoId: null, day, isPost: false }));
+    days.map((day) => ({ id: `${id}-${day}`, activityId: id, aoId: null, day, isPost: false, source: "pax" }));
 
   it("counts a season cap: what is left times what the rule pays", () => {
     const out = unclaimedOf([line("cap", { seasonCap: 3 })], credits("cap", "2038-01-05"), [], TODAY);
@@ -310,7 +310,7 @@ describe("unclaimedOf", () => {
       { id: "ao-2", name: "Fake Outpost Two", kind: "outpost", meetsOn: null },
     ];
     const l = line("outpost", { seasonCap: 3, perAo: true }, { aoKind: "outpost" });
-    const at = (aoId: string, day: string): LiveCredit => ({ activityId: "outpost", aoId, day, isPost: false });
+    const at = (aoId: string, day: string): LiveCredit => ({ id: "c", activityId: "outpost", aoId, day, isPost: false, source: "pax" });
     expect(unclaimedOf([l], [at("ao-1", TODAY)], outposts, TODAY).rows).toMatchObject([{ left: 2, openDay: TODAY }]);
     expect(unclaimedOf([l], [at("ao-1", TODAY), at("ao-2", TODAY)], outposts, TODAY).rows).toMatchObject([
       { left: 1, openDay: "2038-01-19" },

@@ -47,6 +47,16 @@ export function postLineOf(lines: LogLine[]): LogLine | undefined {
   return lines.find((l) => l.isPost && l.section === "core" && l.aoKind === "any_post");
 }
 
+/** The line a post at an Outpost logs, found by data like the post line. */
+export function outpostLineOf(lines: LogLine[]): LogLine | undefined {
+  return lines.find((l) => l.isPost && l.section === "core" && l.aoKind === "outpost");
+}
+
+/** The line the button logs: the Outpost line at an Outpost, else the post line. */
+export function mainLineFor(ao: AoChoice, lines: LogLine[]): LogLine | undefined {
+  return ao.kind === "outpost" ? outpostLineOf(lines) : postLineOf(lines);
+}
+
 /** A line as it stands on one day: its rule then, with the price and caps filled in. */
 export type DayLine = LogLine & Omit<LineRule, "activityId" | "effectiveFrom" | "version">;
 
@@ -84,10 +94,16 @@ export function lineNewest(line: LogLine): DayLine | null {
 }
 
 /** A live credit of this PAX. `isPost` says its line counts as a post, so a day with one is a day posted. */
-export type LiveCredit = { activityId: string; aoId: string | null; day: string; isPost: boolean };
+export type LiveCredit = {
+  id: string;
+  activityId: string;
+  aoId: string | null;
+  day: string;
+  isPost: boolean;
+  source: "pax" | "organizer" | "f3nation" | "form" | "evaluator";
+};
 export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost"; meetsOn: number[] | null };
 export type DayChoice = { day: string; label: string };
-export type DayGroup = { label: string; days: DayChoice[] };
 
 /** The AOs a line accepts: Outpost lines take Outposts only, the rest take none. */
 export function aosFor(line: Pick<LogLine, "aoKind">, aos: AoChoice[]): AoChoice[] {
@@ -107,6 +123,63 @@ export function aosOn(aos: AoChoice[], day: string, showAll: boolean): AoChoice[
 /** The default AO for `day`: the newest recent one that is offered. */
 export function defaultAoFor(recentAoIds: string[], offered: AoChoice[]): string | null {
   return recentAoIds.find((id) => offered.some((a) => a.id === id)) ?? null;
+}
+
+/** The AO the button logs at. Never an Outpost unless this PAX picked it or posted there that day. */
+export function aoForDay({
+  picked,
+  day,
+  live,
+  recentAoIds,
+  aos,
+}: {
+  picked: string | undefined; // what this PAX picked for this day on this screen
+  day: string;
+  live: LiveCredit[]; // newest first
+  recentAoIds: string[]; // newest first, never an Outpost
+  aos: AoChoice[];
+}): AoChoice | null {
+  const byId = (id: string | null | undefined) => aos.find((a) => a.id === id);
+  const posted = live.find((c) => c.day === day && c.isPost && byId(c.aoId));
+  const usual = aos.filter((a) => a.kind !== "outpost" && meetsOn(a, day));
+  return byId(picked) ?? byId(posted?.aoId) ?? byId(defaultAoFor(recentAoIds, usual)) ?? null;
+}
+
+export type StripDay = { day: string; state: "posted" | "none" | "closed" };
+export type StripWeek = {
+  title: string; // "This week" or "Week of Jan 4"
+  days: StripDay[]; // Monday to Sunday
+  earlier: string | null; // the day Earlier selects
+  later: string | null; // null on the newest week, so the button is not drawn
+  sixPack: boolean; // a post on each of Monday to Saturday
+};
+
+/** The week that holds `selected`. `window` is the first and last day a PAX may log. */
+export function stripWeek(
+  selected: string,
+  window: { from: string; to: string },
+  today: string,
+  live: Pick<LiveCredit, "day" | "isPost">[],
+): StripWeek {
+  const monday = weekStart(selected);
+  const posted = new Set(live.filter((c) => c.isPost).map((c) => c.day));
+  const days = Array.from({ length: 7 }, (_, i): StripDay => {
+    const day = addDays(monday, i);
+    const closed = day < window.from || day > window.to;
+    return { day, state: closed ? "closed" : posted.has(day) ? "posted" : "none" };
+  });
+  const move = (by: number) => {
+    const day = addDays(selected, by);
+    return day < window.from ? window.from : day > window.to ? window.to : day;
+  };
+  const name = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return {
+    title: monday === weekStart(today) ? "This week" : `Week of ${name.format(new Date(`${monday}T00:00:00Z`))}`,
+    days,
+    earlier: monday > weekStart(window.from) ? move(-7) : null,
+    later: monday < weekStart(window.to) ? move(7) : null,
+    sixPack: days.slice(0, 6).every((d) => d.state === "posted"),
+  };
 }
 
 /**
@@ -238,29 +311,6 @@ export function dayChoices(from: string, to: string, today: string): DayChoice[]
     days.push({ day, label: name ? `${name}, ${weekday}` : shortDay(day) });
   }
   return days;
-}
-
-/**
- * Day choices in Monday-to-Sunday weeks, newest first: "This week", "Last
- * week", then "Week of Mon Dec 28". `days` comes newest first, as `dayChoices`
- * gives it.
- */
-export function dayGroups(days: DayChoice[], today: string): DayGroup[] {
-  const thisWeek = weekStart(today);
-  const lastWeek = addDays(thisWeek, -7);
-  const groups: { start: string; group: DayGroup }[] = [];
-  for (const d of days) {
-    const start = weekStart(d.day);
-    let entry = groups.find((g) => g.start === start);
-    if (!entry) {
-      const label =
-        start === thisWeek ? "This week" : start === lastWeek ? "Last week" : `Week of ${shortDay(start)}`;
-      entry = { start, group: { label, days: [] } };
-      groups.push(entry);
-    }
-    entry.group.days.push(d);
-  }
-  return groups.map((g) => g.group);
 }
 
 /** The newest rule for each line that is in force on `day`. */

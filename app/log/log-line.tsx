@@ -17,8 +17,8 @@ type Words = Pick<
 
 export const pointsText = (points: number) => `${points} point${points === 1 ? "" : "s"}`;
 
-/** A line that asks for an AO or a note opens a small form first. The rest log in one tap. */
-export const opensForm = (line: Pick<LogLine, "aoKind" | "noteRequired">) => !!line.aoKind || line.noteRequired;
+/** A line that asks for a note opens a small form first. The rest log in one tap. */
+export const opensForm = (line: Pick<LogLine, "noteRequired">) => line.noteRequired;
 
 /**
  * The name, points, cap and hint, with the control beside them. `detail`

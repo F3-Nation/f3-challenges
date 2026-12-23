@@ -110,6 +110,14 @@ export async function addOrganizer(name: string, email: string) {
   );
 }
 
+/** The Outpost the log tests post at. The seed has none. */
+export const OUTPOST_AO = { id: "e2e-outpost", name: "Fake Outpost Ridge" };
+
+/** Adds that Outpost, which meets every day. Safe to call again. */
+export async function addOutpost(name: string) {
+  await query(name, "insert into ao (id, name, kind) values ($1, $2, 'outpost') on conflict do nothing", [OUTPOST_AO.id, OUTPOST_AO.name]);
+}
+
 /** A hidden, unpriced one-tap special in the newest season, like the seeded placeholders. Returns its id. */
 export async function addPlaceholder(name: string, title: string): Promise<string> {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
