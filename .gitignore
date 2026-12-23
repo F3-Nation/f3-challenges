@@ -14,6 +14,7 @@
 /coverage
 /test-results/
 /playwright-report/
+/cf-screenshots/
 
 # next.js
 /.next/
