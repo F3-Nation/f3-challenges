@@ -40,7 +40,7 @@ export function Crest({
       </svg>
     ) : null;
   return (
-    <svg viewBox="16 40 634 750" aria-hidden="true" className={className}>
+    <svg viewBox={wing ? "16 40 634 750" : "8 40 474 782"} aria-hidden="true" className={className}>
       <path fillRule="evenodd" d={HEAD} className="fill-on-plate" />
       {wing && <g transform="translate(418 312) scale(1.02)">{wing}</g>}
     </svg>

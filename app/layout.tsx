@@ -13,7 +13,7 @@ const saira = localFont({
 });
 
 const SITE = process.env.BETTER_AUTH_URL || "https://ironclad.f3muletown.com";
-const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. Log your posts and see the leaderboard.";
+const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. PAX log with a personal link.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),

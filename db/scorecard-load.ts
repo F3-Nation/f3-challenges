@@ -34,7 +34,7 @@ export const PLAN_2027: LoadPlan = {
   effectiveFrom: RULES_EFFECTIVE_FROM,
 };
 
-/** Hidden from the public board, one loggable day, rules from its first day. */
+/** Hidden from the front page, one loggable day, rules from its first day. */
 export const pilotPlan = (from: string, to: string): LoadPlan => ({
   id: "pilot",
   name: "Iron Clad pilot",

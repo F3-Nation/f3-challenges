@@ -14,7 +14,7 @@ describe("the text in the code", () => {
       home: {
         group: "F3 Muletown",
         headline: "Opens January 1",
-        details: "Runs through March 31, 2027. Logging and the leaderboard open here on day one.",
+        details: "Runs through March 31, 2027. Logging opens here on day one, with a personal link from an organizer.",
         footnote: "The 2026 challenge has ended. Watch Slack for the 2027 scorecard.",
       },
       log: {

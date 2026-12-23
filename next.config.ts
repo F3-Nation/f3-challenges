@@ -16,11 +16,18 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
-  // 2026 profile links. They have no page any more.
+  // Old addresses, from 2026 links and bookmarks. None has a page of its own.
   redirects: () =>
-    Promise.resolve([
-      { source: "/profile/:path*", destination: "/", permanent: false },
-    ]),
+    Promise.resolve(
+      [
+        ["/profile/:path*", "/"],
+        ["/ranks", "/"],
+        ["/challenges", "/scorecard"],
+        ["/submit", "/log"],
+        ["/ranks/submit", "/log"],
+        ["/challenges/submit", "/log"],
+      ].map(([source, destination]) => ({ source, destination, permanent: false })),
+    ),
   headers: () =>
     Promise.resolve([
       {

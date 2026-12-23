@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isRealDate } from "@/app/lib/dates";
+import { fallbackForm } from "@/app/lib/launch";
 import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView, loadWing } from "@/app/lib/log-view";
 import { plateLine, wingFill } from "@/app/lib/path";
@@ -17,6 +18,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Log({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  const form = fallbackForm();
+  if (form) redirect(form);
   const who = await currentPax();
   if (!who) redirect("/connect");
   const [view, { log: copy }] = await Promise.all([loadLogView(getDb(), who.id), loadCopy()]);

@@ -117,7 +117,6 @@ export async function logActivity(_: unknown, form: FormData): Promise<LogResult
     .select({ name: activity.name })
     .from(activity)
     .where(eq(activity.id, result.entry.activityId ?? input.data.activityId));
-  revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
   const total = await totalFor(pax.id, result.entry.seasonId);
@@ -153,7 +152,6 @@ export async function logProgress(_: unknown, form: FormData): Promise<LogResult
   if (!result.ok) return result;
 
   const [named] = await db.select({ name: activity.name }).from(activity).where(eq(activity.id, input.data.activityId));
-  revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
   const total = await totalFor(pax.id, result.entry.seasonId);
@@ -196,7 +194,6 @@ export async function undoEntry(_: unknown, form: FormData): Promise<UndoResult>
   });
   if (!result.ok) return result;
 
-  revalidatePath("/");
   revalidatePath("/log");
   revalidatePath("/me");
   return {

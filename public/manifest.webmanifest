@@ -1,8 +1,9 @@
 {
   "name": "F3 Iron Clad Challenge",
   "short_name": "Iron Clad",
-  "description": "Track your F3 challenge submissions and see the leaderboard",
-  "start_url": "/",
+  "description": "Log your Iron Clad posts.",
+  "id": "/",
+  "start_url": "/log",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",

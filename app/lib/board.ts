@@ -15,7 +15,7 @@ export type BoardRow = {
 
 /**
  * Active PAX with more than 0 points, best first. A PAX with nothing logged, or
- * whose points were all undone, is left off, so the public board never shows
+ * whose points were all undone, is left off, so the Board never shows
  * who is on the roster before they log. Pending and hidden PAX are left off.
  */
 export async function getBoard(db: Db, seasonId: string): Promise<BoardRow[]> {
