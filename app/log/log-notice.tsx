@@ -29,10 +29,13 @@ const LOOK = {
  */
 export function LogNotice({
   notice,
+  busy = false,
   onClose,
   onRetry,
 }: {
   notice: Notice;
+  /** A save is on its way, so Try again waits. */
+  busy?: boolean;
   onClose: () => void;
   onRetry?: (sent: Sent) => void;
 }) {
@@ -69,7 +72,8 @@ export function LogNotice({
         <button
           type="button"
           onClick={() => onRetry?.(retry)}
-          className="min-h-11 shrink-0 rounded-xl border-2 border-danger-line px-3 font-semibold focus-visible:outline-2 focus-visible:outline-ink"
+          disabled={busy}
+          className="min-h-11 shrink-0 rounded-xl border-2 border-danger-line px-3 font-semibold disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-ink"
         >
           Try again
         </button>

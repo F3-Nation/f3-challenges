@@ -201,6 +201,23 @@ export function isUsedUp(
   return same.length >= line.capCount;
 }
 
+export type MainState = "no-ao" | "ready" | "done" | "limit" | "closed";
+
+/** What the main button is for one day and AO, and the PAX's own entry there. `on` is the line that day, or null. */
+export function mainStateOf(
+  on: DayLine | null,
+  live: LiveCredit[],
+  day: string,
+  aoId: string | undefined,
+): { state: MainState; mine?: LiveCredit } {
+  if (!aoId) return { state: "no-ao" };
+  if (!on) return { state: "closed" };
+  if (!isUsedUp(on, live, day, aoId)) return { state: "ready" };
+  // A weekly or season limit can be used up by posts elsewhere. That is not "Logged".
+  const mine = live.find((c) => c.activityId === on.id && c.day === day && c.aoId === aoId);
+  return mine ? { state: "done", mine } : { state: "limit" };
+}
+
 /** A line is used up when every place it could be logged at is used up. */
 export function isLoggedOut(
   line: Pick<DayLine, "id" | "kind" | "aoKind" | "capCount" | "capPeriod" | "perAo" | "seasonCap">,

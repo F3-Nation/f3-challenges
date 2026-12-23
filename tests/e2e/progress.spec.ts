@@ -59,8 +59,15 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   const today = localToday(BEHIND);
   const addMiles = async (amount: string) => {
     await box.fill(amount);
+    // The read-out empties at the tap, so the same words twice in a row are heard twice.
+    const emptied = await pax.locator("main p.sr-only[role=status]").evaluateHandle((el) => {
+      const seen = { empty: el.textContent === "" };
+      new MutationObserver(() => (seen.empty ||= el.textContent === "")).observe(el, { childList: true, characterData: true, subtree: true });
+      return seen;
+    });
     await button.click();
     await expect(logged).toContainText(`, ${amount} miles`);
+    expect(await emptied.evaluate((seen) => seen.empty)).toBe(true);
     expect((await lastRow(MAIN)).day).toBe(today);
   };
 

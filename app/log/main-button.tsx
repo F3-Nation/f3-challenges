@@ -2,7 +2,7 @@
 
 import type { FormEvent } from "react";
 import { Check } from "@phosphor-icons/react";
-import type { LiveCredit } from "@/app/lib/log-lines";
+import type { LiveCredit, MainState } from "@/app/lib/log-lines";
 import { SEEN } from "@/app/lib/privacy";
 import { UndoButton } from "./undo-button";
 
@@ -11,6 +11,14 @@ const LOGGED_BY: Partial<Record<LiveCredit["source"], string>> = {
   organizer: "Logged by an organizer",
   f3nation: "From the backblast",
   form: "From the form",
+};
+
+const WORDS = {
+  "no-ao": "Pick your AO",
+  ready: "I was there",
+  saving: "Saving",
+  limit: "Limit reached",
+  closed: "Not open that day",
 };
 
 const BIG = "block text-2xl font-black font-stretch-condensed";
@@ -33,7 +41,7 @@ export function MainButton({
   onSubmit,
   onUndone,
 }: {
-  state: "no-ao" | "ready" | "saving" | "done" | "closed";
+  state: MainState | "saving";
   /** "Fake AO North, today, 1 point". */
   detail: string;
   fields: { activityId: string; aoId: string; day: string } | null;
@@ -71,12 +79,10 @@ export function MainButton({
             data-main-action
             type={state === "no-ao" ? "button" : "submit"}
             onClick={state === "no-ao" ? (e) => (e.preventDefault(), onPick(e.currentTarget)) : undefined}
-            disabled={busy || state === "closed"}
+            disabled={busy || state === "closed" || state === "limit"}
             className="min-h-20 w-full rounded-lg border border-accent bg-accent px-4 py-4 text-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:border-line-strong disabled:bg-page disabled:text-ink"
           >
-            <span className={BIG}>
-              {state === "saving" ? "Saving" : state === "no-ao" ? "Pick your AO" : state === "closed" ? "Not open that day" : "I was there"}
-            </span>
+            <span className={BIG}>{WORDS[state]}</span>
             <span className="block font-semibold wrap-anywhere">{state === "no-ao" ? "Then one tap logs your post" : detail}</span>
           </button>
         </form>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import { undoEntry } from "./actions";
@@ -33,6 +34,7 @@ export function UndoButton({
 }) {
   // On a new day nothing may undo until the new view lands.
   const view = useViewDay();
+  const router = useRouter();
   const requestId = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   // An error belongs to the day it happened on, and goes when the day turns.
@@ -63,6 +65,8 @@ export function UndoButton({
         say(NEW_DAY_MESSAGE, false);
       } else {
         say(result.reason, true);
+        // Most often undone on another phone or tab, so this page is behind.
+        router.refresh();
       }
     } catch {
       say(NOT_SAVED, true);

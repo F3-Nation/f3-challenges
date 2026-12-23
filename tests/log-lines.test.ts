@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   aoForDay,
   mainLineFor,
+  mainStateOf,
   stripWeek,
   type AoChoice,
+  type DayLine,
   type LiveCredit,
   type LogLine,
   type StripWeek,
@@ -105,6 +107,29 @@ describe("aoForDay", () => {
   it("never offers an Outpost on its own, even as the most recent AO", () => {
     expect(pick({ recentAoIds: ["out", "north"], live: [credit("out", "2027-01-05")] })).toBe("north");
     expect(pick({ live: [credit("out", day)] })).toBe("out");
+  });
+});
+
+describe("mainStateOf", () => {
+  const day = "2027-01-06";
+  const line = (caps: Partial<DayLine>) =>
+    ({ id: "post", capCount: 1, capPeriod: "day", perAo: true, seasonCap: null, ...caps }) as DayLine;
+  const posted = (aoId: string, on = day): LiveCredit => ({ id: `${aoId}-${on}`, activityId: "post", aoId, day: on, isPost: true, source: "pax" });
+
+  it("asks for an AO first, and says when the line is not open that day", () => {
+    expect(mainStateOf(line({}), [], day, undefined)).toEqual({ state: "no-ao" });
+    expect(mainStateOf(null, [], day, "north")).toEqual({ state: "closed" });
+  });
+  it("is done only with the PAX's own entry at that AO that day", () => {
+    const live = [posted("north"), posted("south", "2027-01-05")];
+    expect(mainStateOf(line({}), live, day, "north")).toEqual({ state: "done", mine: live[0] });
+    expect(mainStateOf(line({}), live, day, "south")).toEqual({ state: "ready" });
+  });
+  it.each([
+    ["a week", { capPeriod: "week" as const, perAo: false }],
+    ["a season", { seasonCap: 1 }],
+  ])("says the limit is reached, not logged, when posts elsewhere used up %s's limit", (_, caps) => {
+    expect(mainStateOf(line(caps), [posted("south", "2027-01-05")], day, "north")).toEqual({ state: "limit" });
   });
 });
 

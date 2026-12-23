@@ -253,16 +253,75 @@ test("a tap on the main button moves nothing, and Undo pressed at once does noth
   await expect(mainButton(page)).toContainText("I was there");
 });
 
+test("undoing one of two posts shows the other, and a repeat tap leaves it alone", async ({ page }) => {
+  await page.goto("/log");
+  const today = localToday(BEHIND);
+  await pickAo(page, "Fake AO East");
+  await tapMain(page);
+  // Read back from the page alone, with no AO picked by hand.
+  await page.goto("/log");
+  await expect(mainButton(page)).toContainText("Fake AO East");
+  const rows = await ledgerRows(MAIN);
+  await underUndo(page).click();
+  await expect(mainButton(page)).toContainText("Fake AO North, today");
+  await expect(mainButton(page)).toBeFocused();
+  await underUndo(page).click();
+  await page.waitForTimeout(500);
+  expect(await ledgerRows(MAIN)).toBe(rows + 1);
+  await expect(mainButton(page)).toContainText("Logged");
+  // The focus is not taken again on another day.
+  await stripDay(page, today).focus();
+  await dayBox(page).fill(addDays(today, -1));
+  await expect(stripDay(page, addDays(today, -1))).toHaveAttribute("aria-pressed", "true");
+  await expect(mainButton(page)).not.toBeFocused();
+});
+
+test("a post already undone in another tab goes from this one too", async ({ page }) => {
+  await page.goto("/log");
+  await pickAo(page, "Fake AO East");
+  await tapMain(page);
+  const other = await page.context().newPage();
+  await other.goto("/log");
+  await expect(mainButton(other)).toContainText("Fake AO East");
+  await undoMain(page);
+  const rows = await ledgerRows(MAIN);
+  await underUndo(other).click();
+  await expect(mainButton(other)).not.toContainText("Fake AO East");
+  expect(await ledgerRows(MAIN)).toBe(rows);
+  await other.close();
+});
+
+test("an AO sheet left open overnight does not open again", async ({ page }) => {
+  const before = localToday(BEHIND);
+  await page.clock.install();
+  await page.goto("/log");
+  await aoRow(page).click();
+  await expect(sheet(page)).toBeVisible();
+  await setZone(MAIN, AHEAD);
+  await page.clock.setSystemTime(Date.now() + DAY);
+  await comeBackToFront(page);
+  await expect(dayBox(page)).toHaveValue(localToday(AHEAD));
+  await expect(sheet(page)).toHaveCount(0);
+  await pickDay(page, before);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
 test("a save that got no answer offers Try again, which writes no second row", async ({ page }) => {
   await page.goto("/log");
   await pickAo(page, "Fake AO South");
   const rows = await ledgerRows(MAIN);
-  // The server takes the tap, and its answer is lost on the way back.
+  // The server takes the tap, and its answer is lost on the way back. The next one is slow.
   let lost = false;
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
   await page.route(
     (url) => url.pathname === "/log",
     async (route) => {
-      if (lost || !route.request().headers()["next-action"]) return route.continue();
+      if (!route.request().headers()["next-action"]) return route.continue();
+      if (lost) {
+        await held;
+        return route.continue();
+      }
       lost = true;
       await route.fetch();
       await route.abort();
@@ -271,7 +330,11 @@ test("a save that got no answer offers Try again, which writes no second row", a
   await mainButton(page).click();
   await expect(notSaved(page)).toBeVisible();
   await expect.poll(() => ledgerRows(MAIN)).toBe(rows + 1);
-  await notice(page).getByRole("button", { name: "Try again" }).click();
+  const again = notice(page).getByRole("button", { name: "Try again" });
+  await again.click();
+  // A second tap while it is on its way has nothing to press.
+  await expect(again).toBeDisabled();
+  release();
   await expect(mainButton(page)).toContainText("Logged");
   await expect(notice(page)).toHaveCount(0);
   expect(await ledgerRows(MAIN)).toBe(rows + 1);
@@ -459,6 +522,15 @@ test("with text at 200% the total stays on one line and nothing scrolls sideways
       return range.getClientRects().length;
     });
     expect(lines, path).toBe(1);
+    // No day's name on the strip is cut in two.
+    const cut = await page.locator("main ol button > span:first-child").evaluateAll((names) =>
+      names.filter((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length > 1;
+      }).length,
+    );
+    expect(cut, path).toBe(0);
     expect(await overflow(page), path).toBeLessThanOrEqual(0);
   }
 });

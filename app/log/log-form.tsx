@@ -7,11 +7,11 @@ import {
   aoForDay,
   aosFor,
   isLoggedOut,
-  isUsedUp,
   lineNewest,
   lineOn,
   longDay,
   mainLineFor,
+  mainStateOf,
   outpostLineOf,
   postLineOf,
   shortDay,
@@ -73,6 +73,8 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const dropFailed = () => setNotice((n) => (n?.kind === "error" ? null : n));
   const setDay = (d: string) => {
     setSelected({ day: d, viewDay: view.viewDay });
+    // A sheet left from an earlier day must not open again when its day is picked.
+    setSheet(null);
     dropFailed();
   };
   const dateRef = useRef<HTMLInputElement>(null);
@@ -86,19 +88,19 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const [openId, setOpenId] = useState<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
-  // True for a moment after a save, while a tap on Undo does nothing.
+  // True for a moment after a save or an undo, while a tap on Undo does nothing.
   const justSaved = useRef(false);
   const [sendingId, setSendingId] = useState("");
-  // A tapped button that becomes "Logged", or comes back after Undo, takes the focus once it is drawn.
-  const focusWhen = useRef<"done" | "ready" | null>(null);
+  // The main button takes the focus once the page shows the save, or no longer
+  // holds the entry `gone`. Dropped when the PAX has moved to another day or AO.
+  const focusAfter = useRef<{ day: string; aoId?: string; gone?: string } | null>(null);
 
   const post = postLineOf(lines);
   const outpost = outpostLineOf(lines);
   const place = aoForDay({ picked: picked[day], day, live, recentAoIds, aos });
   const mainLine = place ? mainLineFor(place, lines) : post;
   const mainOn = mainLine ? lineOn(mainLine, day) : null;
-  const mine = place && mainLine ? live.find((c) => c.activityId === mainLine.id && c.day === day && c.aoId === place.id) : undefined;
-  const done = !!(place && mainOn && isUsedUp(mainOn, live, day, place.id));
+  const { state: at, mine } = mainStateOf(mainOn, live, day, place?.id);
   const when = day === today ? "today" : shortDay(day);
   const what = place ? `${place.name}, ${when}` : "";
 
@@ -121,7 +123,6 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const backToToday = useEffectEvent(() => {
     setDay(to);
     setPicked({});
-    setSheet(null);
   });
   useEffect(() => {
     const onAgain = () => backToToday();
@@ -151,7 +152,8 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     }
     form.set("viewDay", view.viewDay);
     const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => field(form, k)).join("|");
-    const id = attempt.current?.key === key ? attempt.current.id : newRequestId();
+    // Try again sends the same form, which already carries its id.
+    const id = field(form, "requestId") || (attempt.current?.key === key ? attempt.current.id : newRequestId());
     attempt.current = { key, id };
     form.set("requestId", id);
     // The main button's tap is named by its AO. Read from the form: a retry may come later.
@@ -170,7 +172,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         setSaid(`Logged ${name}${points}. ${pointsText(result.total)}.`);
         const tier = result.crossed && `You reached ${result.crossed}. ${pointsText(result.total)}.`;
         setNotice(tier || result.awards ? { kind: "news", tier, awards: result.awards } : null);
-        if (isMain) focusWhen.current = "done";
+        if (isMain) focusAfter.current = { day: field(form, "day"), aoId: field(form, "aoId") };
         return true;
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
@@ -197,6 +199,8 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     return null;
   }, null);
   const dispatch = (sent: Sent) => {
+    // Emptied at the tap, so the same words twice in a row are read out twice.
+    setSaid("");
     setSendingId(field(sent.form, "activityId"));
     startTransition(() => act(sent));
   };
@@ -209,11 +213,14 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   };
   const busy = saving || view.locked;
 
-  const state = saving && sendingId === mainLine?.id ? "saving" : !place ? "no-ao" : done ? "done" : !mainOn ? "closed" : "ready";
+  const state = saving && sendingId === mainLine?.id ? "saving" : at;
   useEffect(() => {
-    if (focusWhen.current !== state) return;
-    focusWhen.current = null;
-    focusMain();
+    const after = focusAfter.current;
+    if (!after) return;
+    const moved = after.day !== day || (after.aoId && after.aoId !== place?.id);
+    if (!moved && (after.gone ? live.some((c) => c.id === after.gone) : state !== "done")) return;
+    focusAfter.current = null;
+    if (!moved) focusMain();
   });
 
   const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
@@ -283,7 +290,9 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           onUndone={(total, awards) => {
             setSaid(`Undone ${what}. ${pointsText(total)}.`);
             setNotice(awards ? { kind: "news", awards } : null);
-            focusWhen.current = "ready";
+            // Another post of the day may now show here, with its own Undo.
+            holdUndo();
+            focusAfter.current = { day, gone: mine?.id };
           }}
         />
         <p role="status" className="sr-only">
@@ -324,6 +333,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
       {notice && (
         <LogNotice
           notice={notice}
+          busy={busy}
           onRetry={dispatch}
           onClose={() => {
             setNotice(null);

@@ -7,7 +7,7 @@ import { longDay, type StripWeek } from "@/app/lib/log-lines";
 const weekday = (day: string, length: "short" | "long") =>
   new Intl.DateTimeFormat("en-US", { weekday: length, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
-const STATE_WORDS = { posted: "posted", none: "nothing logged", closed: "not open yet" };
+const STATE_WORDS = { posted: "posted", none: "nothing logged", closed: "not open" };
 
 const MOVE =
   "min-h-11 min-w-11 shrink-0 rounded-lg px-1 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ink";
@@ -80,10 +80,11 @@ export function WeekStrip({
         {move("Later", week.later)}
         {move("Today", today <= to ? today : null)}
       </div>
-      <ol className="flex gap-[5px] max-[359px]:gap-[3px]">
+      {/* With large text the days wrap onto a second line, so no name is cut. */}
+      <ol className="flex flex-wrap gap-[5px] max-[359px]:gap-[3px]">
         {week.days.map(({ day, state }) => (
           // Sunday sits a little apart: the 6 Pack is Monday to Saturday.
-          <li key={day} className="min-w-0 flex-1 wrap-anywhere last:ml-[7px] max-[359px]:last:ml-1">
+          <li key={day} className="min-w-min flex-1 last:ml-[7px] max-[359px]:last:ml-1">
             <button
               type="button"
               disabled={state === "closed"}
