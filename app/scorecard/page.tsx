@@ -4,7 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { countText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
 import { loadCopy } from "@/app/lib/load-copy";
 import { localToday } from "@/app/lib/dates";
-import { currentSeason } from "@/app/lib/season";
+import { seasonForPax } from "@/app/lib/season";
 import { loadWing } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Frame } from "@/app/frame";
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Scorecard() {
   const db = getDb();
-  const [s, who] = await Promise.all([currentSeason(db), currentPax()]);
+  const [s, who] = await Promise.all([seasonForPax(db), currentPax()]);
   // Under Me when signed in. Signed out there is no menu.
   const frame = {
     tab: who ? ("me" as const) : null,

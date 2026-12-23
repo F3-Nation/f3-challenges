@@ -26,7 +26,7 @@ const SiteCopySchema = z.object({
     .object({
       group: heading.default("F3 Muletown"),
       headline: heading.default("Opens January 1"),
-      details: help.default("Runs through March 31, 2027. Logging and the leaderboard open here on day one."),
+      details: help.default("Runs through March 31, 2027. Logging opens here on day one, with a personal link from an organizer."),
       footnote: help.default("The 2026 challenge has ended. Watch Slack for the 2027 scorecard."),
     })
     .prefault({}),

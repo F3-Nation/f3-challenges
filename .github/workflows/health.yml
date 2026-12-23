@@ -1,7 +1,9 @@
 name: Health
-# Manual runs only for now. Phase 7 adds the 6-hourly schedule, once the first
-# nightly backup has reported in, so this does not fail before backups exist.
+# Every 6 hours: do the site and its database answer? A manual run also checks
+# that the last nightly backup reported in.
 on:
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -10,11 +12,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check the health route
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
           # The route returns only { ok, database, backupAgeHours }, which is
           # safe in a public log. A failed request prints nothing from the body.
           body="$(curl --silent --show-error --max-time 30 https://ironclad.f3muletown.com/api/health || true)"
           echo "$body" | jq -c . || echo "The health route did not return JSON."
-          # The old stub answered ok without backupAgeHours, so a number there
-          # means the real app answered.
-          echo "$body" | jq -e '.ok == true and (.backupAgeHours | type) == "number"' >/dev/null
+          # The route sends its body with a 503 too. A stale backup fails only a
+          # manual run.
+          if [ "$EVENT" = schedule ]; then
+            echo "$body" | jq -e '.database == true' >/dev/null
+          else
+            # The old stub answered ok without backupAgeHours, so a number there
+            # means the real app answered.
+            echo "$body" | jq -e '.ok == true and (.backupAgeHours | type) == "number"' >/dev/null
+          fi

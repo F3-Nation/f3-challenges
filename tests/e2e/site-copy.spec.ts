@@ -1,9 +1,7 @@
-import { DEFAULT_COPY } from "@/app/lib/site-copy";
 import { expect, signIn, test } from "./fixtures";
 
 const PUBLISHED = {
   version: 1,
-  home: { headline: "Published headline" },
   log: { otherLines: "Published lines" },
   me: { history: "Published history", goal: "Published goal", awards: "Published awards", restDays: "Published rest days" },
   scorecard: { intro: "Published intro", podium: "Published podium" },
@@ -12,10 +10,7 @@ const PUBLISHED = {
 test.use({ publishedCopy: JSON.stringify(PUBLISHED) });
 
 test("published copy shows on every page, with the code's text for the rest", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByText("Published headline")).toBeVisible();
-  await expect(page.getByText(DEFAULT_COPY.home.footnote)).toBeVisible();
-
+  // The opening page's text is checked in front-page-opens.spec.ts, on a season not yet open.
   await page.goto("/scorecard");
   await expect(page.getByText("Published intro")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Published podium" })).toBeVisible();

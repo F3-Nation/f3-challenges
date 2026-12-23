@@ -10,7 +10,7 @@ What the scripts are for:
 | `ops/backup/backup.yml` | A template for that private repo. It must never sit under this repo's `.github/workflows` |
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
-| `/api/health` | `.github/workflows/health.yml` (manual runs until it has a schedule), and anyone checking the site |
+| `/api/health` | `.github/workflows/health.yml` (every 6 hours: the site and its database answer; a manual run also checks the backup), and anyone checking the site |
 | `/api/cron/attendance` | The EventBridge schedule `ironclad-prod-attendance`, with `CRON_SECRET` (see "The attendance sync" below) |
 
 ## Restore after data loss
@@ -150,6 +150,8 @@ To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, wi
 ## Importing form rows
 
 If logging moves to the Google Form (the app is down, or the fallback is used), the rows are imported later so no points are lost.
+
+To send PAX to the form, set `LOGGING_MODE` to `"form"` in `app/lib/launch.ts` in a PR, then deploy with `NEXT_PUBLIC_FALLBACK_FORM_URL` set.
 
 1. Download the form's private Sheet as CSV to a folder outside this repo. The script refuses a path inside it.
 2. With the right database URL loaded, run `npm run import:form -- /path/to/rows.csv`. A host other than localhost is printed and must be typed back.

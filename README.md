@@ -4,7 +4,7 @@ Start with `AGENTS.md` (principles and what enforces them), `DESIGN.md` (look an
 
 Points tracker for the Iron Clad challenge. PAX log a workout or a special, and every point is a row in an append-only Postgres ledger. Undo and corrections add rows. Nothing is rewritten or deleted.
 
-The public site still shows the opening page. This repo holds the database, the ledger code and CI that the logging screens will sit on.
+PAX log from a personal link, organizers have their own sign-in, and anyone without a link sees only the front page, the scorecard and the pages to sign in.
 
 ## Setup
 

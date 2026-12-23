@@ -54,6 +54,8 @@ The critic rounds changed this much: Undo left the spot just tapped; the tier ba
 ## Consequences
 Logging gets shorter, and every scorecard line has one place. The look now depends on one traced drawing of the crest. Older plans and comments that say a PAX is never compared with others need updating when this is built.
 
+Correction, 12.23.26: Conner took out the board for people without a link. Names, points and tiers show only after a PAX opens a personal link, so the last sentence of Context and the public mock no longer apply.
+
 ## Open questions
 None. Conner looked at three mocks of each on 12.23.26 and leaned to goals folded on the Log, and chose one Board tab with a header.
 
