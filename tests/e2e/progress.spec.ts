@@ -107,6 +107,8 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await expect(undone).toHaveText(`Undone: ${name}, 5 miles, ${shortDay(localToday(BEHIND))}.`);
   await expect(shownTotal).toHaveText(`${before + 10} points`);
   const fifty = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<!\d)50 miles/ });
+  // A tap within a second of an undo is taken for the same tap, landing again.
+  await pax.waitForTimeout(1_100);
   await fifty.getByRole("button", { name: "Undo" }).click();
   // What the PAX undid leaves the list. The bonus it took along stays, with the reason.
   await expect(fifty).toHaveCount(0);

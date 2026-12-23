@@ -2,11 +2,11 @@
 
 import { createContext, use, useRef, useState, type ReactNode } from "react";
 import { LogNotice, type Notice } from "@/app/log/log-notice";
-import { UndoButton } from "@/app/log/undo-button";
+import { UNDO_WAIT_MS, UndoButton } from "@/app/log/undo-button";
 
-type OnUndone = (what: string, awards?: string) => void;
+type Undos = { onUndone: (what: string, awards?: string) => void; ignore: () => boolean };
 
-const Undone = createContext<OnUndone>(() => {});
+const Undone = createContext<Undos>({ onUndone: () => {}, ignore: () => false });
 
 /**
  * The history and its heading. A row leaves the list when its PAX undoes it,
@@ -21,9 +21,15 @@ export function History({ heading, children }: { heading: string; children: Reac
     setNotice(next);
     ref.current?.focus({ preventScroll: true });
   };
-  const undone: OnUndone = (what, awards) => show({ kind: "undone", what, awards });
+  // The next row moves up to where the finger is, so a repeat tap does nothing for a moment.
+  const justUndone = useRef(false);
+  const onUndone: Undos["onUndone"] = (what, awards) => {
+    justUndone.current = true;
+    window.setTimeout(() => (justUndone.current = false), UNDO_WAIT_MS);
+    show({ kind: "undone", what, awards });
+  };
   return (
-    <Undone value={undone}>
+    <Undone value={{ onUndone, ignore: () => justUndone.current }}>
       <h2 ref={ref} tabIndex={-1} className="text-xl outline-none">
         {heading}
       </h2>
@@ -35,6 +41,6 @@ export function History({ heading, children }: { heading: string; children: Reac
 
 /** `what` names the entry on its button; `gone` names it in the notice. */
 export function HistoryUndo({ entryId, what, gone }: { entryId: string; what: string; gone: string }) {
-  const undone = use(Undone);
-  return <UndoButton quiet entryId={entryId} what={what} onDone={(_, awards) => undone(gone, awards)} />;
+  const { onUndone, ignore } = use(Undone);
+  return <UndoButton quiet entryId={entryId} what={what} ignore={ignore} onDone={(_, awards) => onUndone(gone, awards)} />;
 }

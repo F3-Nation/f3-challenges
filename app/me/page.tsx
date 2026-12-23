@@ -171,8 +171,9 @@ function HistoryDay({ day, rows }: { day: string; rows: HistoryRow[] }) {
           // A correction's name already says who made it.
           const by = r.kind === "adjust" ? undefined : LOGGED_BY[r.source];
           return (
-            <li key={r.id} className="flex min-h-14 flex-wrap items-center gap-x-2 border-b border-line py-1.5">
-              <div className="min-w-0 flex-1 wrap-anywhere">
+            // With large text the points and Undo go to the next line before a plain word breaks.
+            <li key={r.id} className="flex min-h-14 flex-wrap items-center gap-x-2 border-b border-line py-1.5 [&_button]:ml-auto">
+              <div className="min-w-[min(100%,6.5rem)] flex-1 wrap-anywhere">
                 <p className={`font-semibold ${struck}`}>
                   {r.name}
                   {r.aoName ? `, ${r.aoName}` : ""}
@@ -181,15 +182,18 @@ function HistoryDay({ day, rows }: { day: string; rows: HistoryRow[] }) {
                 {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
                 {r.voidedBy && <p className="text-sm font-semibold text-ink-muted">Undone by {r.voidedBy}</p>}
               </div>
-              <span className={`shrink-0 pr-2 font-bold tabular-nums ${struck}`}>
+              <span className={`ml-auto shrink-0 pr-2 font-bold tabular-nums ${struck}`}>
                 {r.amount ?? `${r.points >= 0 ? "+" : ""}${r.points}`}
               </span>
               {r.canUndo && (
                 <HistoryUndo
                   entryId={r.id}
                   what={[r.name, r.aoName, r.amount, r.note, shortDay(day)].filter(Boolean).join(", ")}
-                  // A post is known by its AO, everything else by its line.
-                  gone={[(r.isPost && r.aoName) || r.name, r.amount, shortDay(day)].filter(Boolean).join(", ")}
+                  // A post is known by its AO. The rest need all they have: two on a day may differ only by note.
+                  gone={
+                    [...(r.isPost && r.aoName ? [r.aoName] : [r.name, r.aoName]), r.amount, shortDay(day)].filter(Boolean).join(", ") +
+                    (r.note ? `. Note: ${r.note}` : "")
+                  }
                 />
               )}
             </li>

@@ -155,8 +155,8 @@ describe("paceLine", () => {
   it("says the pace when the number in it is 10 or less", () => {
     expect(paceLine({ kind: "weekly", gap: 90, perWeek: 10 }, "Tin")).toBe("About 10 points a week from here gets you to Tin.");
     expect(paceLine({ kind: "weekly", gap: 1, perWeek: 1 }, "Tin")).toBe("About 1 point a week from here gets you to Tin.");
-    expect(paceLine({ kind: "final-week", gap: 10, by: "2039-05-04" }, "Tin")).toMatch(/^10 more by .+ gets you to Tin\.$/);
-    expect(paceLine({ kind: "grace", gap: 3, lastDay: "2039-05-10" }, "Tin")).toMatch(/^3 more logged by .+ gets you to Tin\.$/);
+    expect(paceLine({ kind: "final-week", gap: 10, by: "2039-05-04" }, "Tin")).toBe("10 more by May 4 gets you to Tin.");
+    expect(paceLine({ kind: "grace", gap: 3, lastDay: "2039-05-10" }, "Tin")).toBe("3 more logged by May 10 gets you to Tin.");
   });
   it("says nothing above 10", () => {
     expect(paceLine({ kind: "weekly", gap: 90, perWeek: 11 }, "Tin")).toBeNull();

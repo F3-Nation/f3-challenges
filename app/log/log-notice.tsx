@@ -61,9 +61,10 @@ export function LogNotice({
           </>
         )}
         {notice.kind === "undone" && (
-          <p>
-            Undone: {notice.what}.{notice.awards ? ` ${notice.awards}` : ""}
-          </p>
+          <>
+            {/* A long note is cut on screen, and read out whole. */}
+            <p className="line-clamp-4">Undone: {notice.what}.</p> {notice.awards && <p>{notice.awards}</p>}
+          </>
         )}
         {notice.kind === "newDay" && <p>{NEW_DAY_MESSAGE}</p>}
         {notice.kind === "error" && <p>{notice.reason}</p>}

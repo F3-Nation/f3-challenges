@@ -534,7 +534,7 @@ test("with text at 200% the total stays on one line and nothing scrolls sideways
       await expect(page.getByRole("button", { name: /^Undo Pre-party/ })).toBeVisible();
     }
     // No plain word is cut in two: the strip's days, the rows, the picked AO.
-    const cut = await page.locator("main ol button > span:first-child, main li[data-line] p, main button span").evaluateAll((parts) =>
+    const cut = await page.locator("main ol button > span:first-child, main li p, main button span, main button").evaluateAll((parts) =>
       parts.flatMap((el) => {
         const text = el.firstChild;
         if (!(text instanceof Text)) return [];
@@ -548,6 +548,10 @@ test("with text at 200% the total stays on one line and nothing scrolls sideways
       }),
     );
     expect(cut, path).toEqual([]);
+    const spilled = await page.locator("main button").evaluateAll((all) =>
+      all.flatMap((b) => (b.scrollWidth > b.clientWidth + 1 ? [b.textContent] : [])),
+    );
+    expect(spilled, path).toEqual([]);
     expect(await overflow(page), path).toBeLessThanOrEqual(0);
   }
 });
@@ -683,6 +687,8 @@ test("each Log button and Undo button names its line", async ({ page }) => {
     await expect(one).toHaveCount(0);
     // The button is called Saving until the undo lands, and leaving sooner could drop it.
     await expect(page.getByRole("button", { name: "Saving" })).toHaveCount(0);
+    // A tap within a second of an undo is taken for the same tap, landing again.
+    await page.waitForTimeout(1_100);
   }
 });
 

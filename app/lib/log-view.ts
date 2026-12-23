@@ -313,6 +313,8 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
     rows: rows.map(({ e, activityName, activityKind, slug, isPost, unit, aoName, voidSource }) => {
+      // The where clause leaves these out. Here so the compiler checks the kinds that are left.
+      if (e.kind === "void") throw new Error("A void row reached history");
       const voidedBy = !voidSource
         ? null
         : voidSource === "pax"
@@ -323,8 +325,7 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
       return {
         id: e.id,
         day: e.activityDate,
-        // The where clause leaves out every other kind.
-        kind: e.kind as HistoryRow["kind"],
+        kind: e.kind,
         source: e.source,
         isPost: isPost ?? false,
         slug,
