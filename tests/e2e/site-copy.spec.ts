@@ -2,7 +2,7 @@ import { expect, signIn, test } from "./fixtures";
 
 const PUBLISHED = {
   version: 1,
-  log: { otherLines: "Published lines" },
+  log: { goals: "Published goals" },
   me: { history: "Published history", goal: "Published goal", awards: "Published awards", restDays: "Published rest days" },
   scorecard: { intro: "Published intro", podium: "Published podium" },
 };
@@ -16,7 +16,7 @@ test("published copy shows on every page, with the code's text for the rest", as
   await expect(page.getByRole("heading", { name: "Published podium" })).toBeVisible();
 
   await signIn(page, process.env.E2E_TOKEN_MAIN);
-  await expect(page.getByRole("heading", { name: "Published lines" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Published goals" })).toBeVisible();
   await page.goto("/me");
   await expect(page.getByRole("heading", { name: "Published history" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Published goal" })).toBeVisible();

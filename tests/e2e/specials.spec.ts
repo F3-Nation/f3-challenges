@@ -3,6 +3,7 @@ import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
 import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
+import { openFold, sheet } from "./log-page";
 
 // The seed leaves two hidden, unpriced placeholders. The two browsers share one
 // database, so each takes its own: the second run would find the first one's gone.
@@ -82,13 +83,15 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
 
   // The PAX reloads the page and sees it. The server was never restarted.
+  // Once a season, so it is under Season goals.
   await pax.goto("/log");
+  await openFold(pax, "Season goals");
   await expect(line).toBeVisible();
   await expect(line).toContainText("5 points");
   await expect(line).toContainText("Do the whole workout.");
 
-  // The preview is the line PAX see: the same words and the same Log button,
-  // the filled one-tap button here, and the outlined one when it asks for a note.
+  // The preview is the line PAX see: the same words and the same button,
+  // which opens a note sheet when the line asks for one.
   const look = (button: Locator) =>
     button.evaluate((b) => {
       const c = getComputedStyle(b);
@@ -96,7 +99,7 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
     });
   const sameAsLog = async () => {
     expect(await previewLine.innerText()).toBe(await line.innerText());
-    expect(await look(previewLine.locator("button"))).toBe(await look(line.getByRole("button", { name: "Log" })));
+    expect(await look(previewLine.locator("button"))).toBe(await look(line.getByRole("button", { name: /^Mark / })));
   };
   await sameAsLog();
   const noteBox = words.getByLabel("PAX must add a short note");
@@ -109,14 +112,18 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
     ]);
     await expect(saved(words)).toBeVisible();
     await pax.reload();
-    const button = line.getByRole("button", { name: "Log" });
-    if (ticked) await expect(button).toHaveAttribute("aria-expanded", "false");
-    else await expect(button).not.toHaveAttribute("aria-expanded");
+    await openFold(pax, "Season goals");
+    const button = line.getByRole("button", { name: /^Mark / });
+    if (ticked) {
+      await button.click();
+      await expect(sheet(pax).getByLabel("Note")).toBeVisible();
+      await sheet(pax).getByRole("button", { name: "Close" }).click();
+    } else await expect(button).not.toHaveAttribute("aria-haspopup");
     await sameAsLog();
   }
 
-  await line.getByRole("button", { name: "Log" }).click();
-  await expect(line.getByText("Logged", { exact: true })).toBeVisible();
+  await line.getByRole("button", { name: /^Mark / }).click();
+  await expect(line.getByText(/^Done .+, \+5$/)).toBeVisible();
   expect(await lastRow(MAIN)).toMatchObject({ day: today, kind: "credit" });
 
   // The PAX's total, as an organizer reads it.
@@ -149,8 +156,8 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   // The total did not move, and the PAX still sees today's price.
   expect(await total()).toBe(before);
   await pax.reload();
-  await expect(line).toContainText("5 points");
-  await expect(line.getByText("Logged", { exact: true })).toBeVisible();
+  await openFold(pax, "Season goals");
+  await expect(line.getByText(/^Done .+, \+5$/)).toBeVisible();
 
   // Retire it. It leaves the log page, and the points stay.
   await page.goto("/organizer/specials");
@@ -158,6 +165,7 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await page.getByRole("button", { name: "Retire" }).click();
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "retired");
   await pax.reload();
+  await openFold(pax, "Season goals");
   await expect(line).toHaveCount(0);
   expect(await total()).toBe(before);
   await phone.close();

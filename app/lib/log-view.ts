@@ -48,7 +48,10 @@ export type LogView = {
     }
   | {
       state: "open";
+      seasonId: string;
       seasonName: string;
+      /** The season's last day that counts. */
+      endsOn: string;
       phase: SeasonPhase;
       /** The last day a PAX may log: the season's end plus its grace days. */
       lastDay: string;
@@ -107,6 +110,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       .select({
         id: ledgerEntry.id,
         source: ledgerEntry.source,
+        points: ledgerEntry.points,
         activityId: ledgerEntry.activityId,
         aoId: ledgerEntry.aoId,
         day: ledgerEntry.activityDate,
@@ -176,7 +180,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
     const own = rulesOf.get(a.id) ?? [];
     const from = a.startsOn ?? s.startsOn;
     const to = a.endsOn ?? s.endsOn;
-    // Lines whose dates ended are still returned, so "Earlier specials" can list them.
+    // Lines whose dates ended are still returned: a day inside them can still be picked.
     if (own.length === 0 || from > window.to) continue;
     lines.push({
       id: a.id,
@@ -201,7 +205,7 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
 
   const live = credits.flatMap((c) =>
     c.activityId
-      ? [{ id: c.id, activityId: c.activityId, aoId: c.aoId, day: c.day, isPost: c.isPost, source: c.source }]
+      ? [{ id: c.id, activityId: c.activityId, aoId: c.aoId, day: c.day, isPost: c.isPost, source: c.source, points: c.points }]
       : [],
   );
   const recentAoIds = [
@@ -210,7 +214,9 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
 
   return {
     state: "open",
+    seasonId: s.id,
     seasonName: s.name,
+    endsOn: s.endsOn,
     phase: seasonPhase(s, today),
     lastDay: lastLoggableDay(s),
     today,

@@ -17,7 +17,7 @@ import {
   unitProblem,
 } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
-import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm, pointsText } from "@/app/log/log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "@/app/log/log-line";
 import { OrgForm, field, labelClass } from "../org-form";
 import {
   addRuleAction,
@@ -50,8 +50,9 @@ type Kind = "claim" | "counter";
 
 /**
  * The line as the log page draws it, from what is typed so far, with the same
- * parts the log page uses. With no valid points it has no Log button, as the
- * log page shows no line at all for it.
+ * parts the log page uses: a season goal when it counts per season or adds up,
+ * else a plain line. With no valid points it has no button, as the log page
+ * shows no line at all for it.
  */
 function Preview(p: {
   name: string;
@@ -62,13 +63,13 @@ function Preview(p: {
   perAo?: boolean;
   seasonCap?: number | null;
   kind?: SpecialRow["kind"];
-  aoKind?: SpecialRow["aoKind"];
   /** For a counter: what it is counted in, and the target as typed. */
   unit?: string;
   target?: string;
-  noteRequired: boolean;
   from: string;
   to: string;
+  /** The season's last day, when the line has none of its own. */
+  seasonEnd: string;
 }) {
   const pts = pointsOf(p.points);
   const count = capCountOf(p.capCount);
@@ -89,36 +90,30 @@ function Preview(p: {
     soFar: 0,
     awardRemoved: false,
   };
-  const detail =
-    pts === null ? "No points yet" : (counter ? target === null : count === null) ? pointsText(pts) : undefined;
-  // Only a picture: hidden from screen readers and out of the tab order.
-  const picture = { "aria-hidden": true, tabIndex: -1 } as const;
+  const incomplete = pts === null || (counter ? target === null : count === null);
+  const goal = counter || p.capPeriod === "season";
+  const details =
+    pts === null
+      ? ["No points yet", line.hint]
+      : incomplete
+        ? [pointsText(pts), line.hint]
+        : counter
+          ? counterDetails(line, p.to || p.seasonEnd)
+          : goal
+            ? goalDetails(line)
+            : [lineDetail(line)];
   return (
     <section aria-label="PAX will see" className="rounded-2xl bg-sunken p-3">
       <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">PAX will see</h2>
-      <div data-testid="preview-line" className="mt-2 rounded-xl border border-line bg-raised p-3">
-        <LineHead line={line} detail={detail}>
-          {line.kind === "award" || counter || detail !== undefined ? null : opensForm(p) ? (
-            <OpenFormButton {...picture} />
-          ) : (
-            <span className="shrink-0">
-              <LogButton type="button" {...picture} />
-            </span>
-          )}
-        </LineHead>
-        {counter && detail === undefined && (
-          <div aria-hidden>
-            <CounterStatus line={line} />
-            <AmountRow
-              unit={line.unit ?? "units"}
-              inputProps={{ name: undefined, tabIndex: -1, readOnly: true }}
-              button={
-                <button type="button" tabIndex={-1} className={LOG_BUTTON}>
-                  Log
-                </button>
-              }
-            />
-          </div>
+      <div data-testid="preview-line" className={`mt-2 rounded-lg bg-page px-3 ${ROW}`}>
+        <RowText name={line.name} details={details}>
+          {counter && !incomplete && <Meter soFar={0} target={target} />}
+        </RowText>
+        {!incomplete && line.kind !== "award" && (
+          // Only a picture: hidden from screen readers and out of the tab order.
+          <button type="button" aria-hidden tabIndex={-1} className={ROW_BUTTON}>
+            <RowWords>{counter ? "Add" : goal ? "Mark done" : `+${line.points}`}</RowWords>
+          </button>
         )}
       </div>
       <p className="mt-2 text-sm text-ink-muted">
@@ -395,9 +390,9 @@ export function NewSpecial({ season }: { season: SeasonInfo }) {
         kind={kind}
         unit={unit}
         target={target}
-        noteRequired={noteRequired}
         from={startsOn}
         to={endsOn}
+        seasonEnd={season.endsOn}
       />
       <OrgForm
         action={createSpecialAction}
@@ -540,12 +535,11 @@ export function SpecialEditor({
         perAo={shown?.perAo}
         seasonCap={shown?.seasonCap}
         kind={special.kind === "award" ? "award" : kind}
-        aoKind={special.aoKind}
         unit={unit}
         target={target}
-        noteRequired={noteRequired}
         from={startsOn}
         to={endsOn}
+        seasonEnd={season.endsOn}
       />
 
       <section aria-labelledby="status">

@@ -1,7 +1,7 @@
 import { localToday } from "@/app/lib/dates";
 import { addOrganizer, addPlaceholder, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
-import { said } from "./log-page";
+import { openFold, said, sheet } from "./log-page";
 
 test("an organizer publishes a counter, and a PAX crosses its target, undoes below it, and crosses it again", async ({
   page,
@@ -33,8 +33,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await page.getByRole("button", { name: "Create hidden special" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Enter a target, a whole number from 1 to 100000." })).toBeVisible();
   await page.getByLabel("Target in miles, a whole number").fill("100");
-  await expect(preview).toContainText("10 points · Once you reach 100 miles");
-  await expect(preview).toContainText("0 of 100 miles");
+  await expect(preview).toContainText("0 of 100 miles, 10 points. Ends ");
   await page.getByRole("button", { name: "Create hidden special" }).click();
   await page.getByRole("link", { name: "Open it to publish" }).click();
   await expect(page.locator("[data-kind]")).toHaveAttribute("data-kind", "counter");
@@ -46,11 +45,15 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   const pax = await phone.newPage();
   await signIn(pax, process.env.E2E_TOKEN_MAIN);
   const line = pax.getByRole("listitem").filter({ hasText: name });
-  await expect(line).toContainText("10 points · Once you reach 100 miles");
-  await expect(line).toContainText("0 of 100 miles");
-  const box = line.getByLabel("Miles to add");
-  const button = line.getByRole("button", { name: "Log" });
-  for (const target of [box, button]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await openFold(pax, "Season goals");
+  await expect(line).toContainText("0 of 100 miles, 10 points. Ends ");
+  const add = line.getByRole("button", { name: `Add miles to ${name}` });
+  const box = sheet(pax).getByLabel("Miles to add");
+  const button = sheet(pax).getByRole("button", { name: /^Add miles/ });
+  await add.click();
+  for (const target of [add, box, button]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet(pax).getByRole("button", { name: "Close" }).click();
+  await expect(add).toBeFocused();
 
   const logged = said(pax);
   // The total at the top of /log and /me.
@@ -58,6 +61,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   const total = async () => Number(/(-?\d+) points?\.$/.exec((await logged.textContent()) ?? "")?.[1]);
   const today = localToday(BEHIND);
   const addMiles = async (amount: string) => {
+    await add.click();
     await box.fill(amount);
     // The read-out empties at the tap, so the same words twice in a row are heard twice.
     const emptied = await pax.locator("main p.sr-only[role=status]").evaluateHandle((el) => {
@@ -68,13 +72,17 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
     await button.click();
     await expect(logged).toContainText(`, ${amount} miles`);
     expect(await emptied.evaluate((seen) => seen.empty)).toBe(true);
+    await expect(sheet(pax)).toHaveCount(0);
     expect((await lastRow(MAIN)).day).toBe(today);
   };
 
   // A bad amount is refused and writes nothing.
+  await add.click();
   await box.fill("0");
   await button.click();
-  await expect(pax.getByRole("alert").filter({ hasText: "Enter an amount above 0, like 3 or 2.5." })).toBeVisible();
+  await expect(sheet(pax).getByRole("alert")).toHaveText("Enter an amount above 0, like 3 or 2.5.");
+  await expect(box).toHaveValue("0");
+  await sheet(pax).getByRole("button", { name: "Close" }).click();
 
   await addMiles("60");
   await expect(line).toContainText("60 of 100 miles");
@@ -108,6 +116,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
 
   // Across it again.
   await pax.goto("/log");
+  await openFold(pax, "Season goals");
   await expect(line).toContainText("60 of 100 miles");
   await addMiles("45");
   await expect(logged).toContainText("10 points.");
@@ -166,30 +175,37 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   const pax = await phone.newPage();
   await signIn(pax, process.env.E2E_TOKEN_MAIN);
   const line = pax.getByRole("listitem").filter({ hasText: name });
-  const box = line.getByLabel("Merkins to add");
-  const button = line.getByRole("button", { name: "Log" });
+  await openFold(pax, "Season goals");
+  const add = line.getByRole("button", { name: `Add merkins to ${name}` });
+  const box = sheet(pax).getByLabel("Merkins to add");
+  const button = sheet(pax).getByRole("button", { name: /^Add merkins/ });
   const logged = said(pax);
 
   // Refused, the amount stays to be fixed.
+  await add.click();
   await box.fill("1001");
   await button.click();
   await expect(pax.getByRole("alert").filter({ hasText: "Enter at most 1,000 merkins at a time." })).toBeVisible();
   await expect(box).toHaveValue("1001");
 
-  // ".5" is half, "1" is one merkin, and a save empties the box.
+  // ".5" is half, "1" is one merkin, and a save closes the sheet, which opens empty.
   await box.fill(".5");
   await button.click();
   await expect(logged).toContainText(`${name}, 0.5 merkins`);
+  await expect(sheet(pax)).toHaveCount(0);
+  await add.click();
   await expect(box).toHaveValue("");
   await expect(line).toContainText("0.5 of 1,000 merkins");
   await box.fill("1");
   await button.click();
   await expect(logged).toContainText(`${name}, 1 merkin.`);
+  await add.click();
   await box.fill("999");
   await button.click();
   await expect(logged).toContainText("10 points.");
   await expect(line).toContainText("1,000.5 of 1,000 merkins. Target reached.");
   // After the target, more still adds.
+  await add.click();
   await box.fill("5.");
   await button.click();
   await expect(logged).toContainText(`${name}, 5 merkins`);

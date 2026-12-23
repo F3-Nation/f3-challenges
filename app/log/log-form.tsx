@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { MapPin } from "@phosphor-icons/react";
 import {
   aoForDay,
-  aosFor,
-  isLoggedOut,
   lineNewest,
   lineOn,
   longDay,
@@ -18,16 +16,18 @@ import {
   stripWeek,
   type AoChoice,
   type DayChoice,
-  type DayLine,
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
 import { NEW_DAY, type SeasonPhase } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
+import type { AwardProgress } from "@/app/lib/awards";
 import { NAV_AGAIN } from "@/app/nav";
 import { logActivity, logProgress } from "./actions";
 import { AoSheet } from "./ao-sheet";
-import { AmountRow, CounterStatus, LineHead, LOG_BUTTON, LogButton, OpenFormButton, opensForm, pointsText } from "./log-line";
+import { EntrySheet } from "./entry-sheet";
+import { Extras } from "./extras";
+import { pointsText } from "./log-line";
 import { LogNotice, type Notice, type Sent } from "./log-notice";
 import { MainButton } from "./main-button";
 import { useViewDay } from "./new-day-check";
@@ -51,16 +51,23 @@ type Props = {
   phase: SeasonPhase;
   lastDay: string;
   live: LiveCredit[];
-  /** The heading over every line but the post. */
-  otherLines: string;
+  /** The season's last day that counts. */
+  endsOn: string;
+  /** The 6 Pack and Gauntlet lines, until the season's last day has passed. */
+  awards: AwardProgress | null;
+  /** The headings people may change. */
+  copy: { moreWays: string; moreWaysList: string; goals: string };
 };
+
+const rowOf = (lineId: string) => document.querySelector<HTMLElement>(`[data-line="${CSS.escape(lineId)}"]`);
+const focusLine = (lineId: string) => rowOf(lineId)?.focus({ preventScroll: true });
 
 /**
  * The log screen around one selected day. It is never remounted on a new day,
  * so a notice and the focus survive the refresh; only the day goes back to the
  * new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, otherLines }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, endsOn, awards, copy }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   const router = useRouter();
@@ -75,6 +82,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     setSelected({ day: d, viewDay: view.viewDay });
     // A sheet left from an earlier day must not open again when its day is picked.
     setSheet(null);
+    closeEntry();
     dropFailed();
   };
   const dateRef = useRef<HTMLInputElement>(null);
@@ -85,7 +93,16 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const notice = stored?.kind === "error" && (stored.viewDay !== view.viewDay || view.locked) ? null : stored;
   // Read out by a screen reader for every save and undo; the page itself shows it.
   const [said, setSaid] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The note or amount sheet. A refused save says so inside it, over the page it covers.
+  const [entry, setEntry] = useState<{ lineId: string; opener: HTMLElement; day: string; viewDay: string; error?: string } | null>(null);
+  // The line that sheet is for, as a save in flight reads it when its answer lands.
+  const entryLine = useRef<string | null>(null);
+  const closeEntry = () => {
+    entryLine.current = null;
+    setEntry(null);
+  };
+  // A row that was just logged, or that asked for an AO. It takes the focus if its button went away.
+  const focusRow = useRef<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
   // True for a moment after a save or an undo, while a tap on Undo does nothing.
@@ -147,6 +164,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     const { form } = sent;
     // The clock may have passed midnight since the last check.
     if (view.turned()) {
+      closeEntry();
       setNotice({ kind: "newDay" });
       return false;
     }
@@ -156,17 +174,23 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     const id = field(form, "requestId") || (attempt.current?.key === key ? attempt.current.id : newRequestId());
     attempt.current = { key, id };
     form.set("requestId", id);
+    const activityId = field(form, "activityId");
+    const inSheet = () => entryLine.current === activityId;
     // The main button's tap is named by its AO. Read from the form: a retry may come later.
     const isMain = [post?.id, outpost?.id].includes(field(form, "activityId"));
     const tappedAt = isMain ? aos.find((a) => a.id === form.get("aoId")) : undefined;
-    const failed = (reason: string, retry?: Sent) => setNotice({ kind: "error", reason, viewDay: view.viewDay, retry });
+    const failed = (reason: string, retry?: Sent) =>
+      inSheet()
+        ? setEntry((e) => e && { ...e, error: reason })
+        : setNotice({ kind: "error", reason, viewDay: view.viewDay, retry });
     try {
       // A counter's form sends an amount; every other line is one tap.
       const result = form.has("amount") ? await logProgress(null, form) : await logActivity(null, form);
       if (result.ok) {
         attempt.current = null;
         holdUndo();
-        setOpenId(null);
+        if (inSheet()) closeEntry();
+        if (!isMain) focusRow.current = activityId;
         const name = tappedAt?.name ?? result.name;
         const points = result.points ? `, ${pointsText(result.points)}` : "";
         setSaid(`Logged ${name}${points}. ${pointsText(result.total)}.`);
@@ -177,6 +201,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
       } else if (result.reason === NEW_DAY) {
         // Nothing was written. Today's view is on its way.
         view.newDay();
+        closeEntry();
         setNotice({ kind: "newDay" });
       } else {
         if (ALREADY_THERE.test(result.reason)) {
@@ -201,6 +226,9 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const dispatch = (sent: Sent) => {
     // Emptied at the tap, so the same words twice in a row are read out twice.
     setSaid("");
+    // A row that says less once it is logged keeps its height, so the rows below stay where they were.
+    const row = rowOf(field(sent.form, "activityId"));
+    if (row) row.style.minHeight = `${row.getBoundingClientRect().height}px`;
     setSendingId(field(sent.form, "activityId"));
     startTransition(() => act(sent));
   };
@@ -223,36 +251,20 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     if (!moved) focusMain();
   });
 
-  const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
+  useEffect(() => {
+    if (saving || !focusRow.current) return;
+    const id = focusRow.current;
+    focusRow.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // At an Outpost the row that asked is gone.
+    if (rowOf(id)) focusLine(id);
+    else focusMain();
+  });
 
-  // The two lines the main button logs are not in the list. Nor is a line the picked AO cannot take.
-  const others = lines.filter((l) => l !== post && l !== outpost && (!l.aoKind || !place || aosFor(l, [place]).length > 0));
-  // A special whose dates ended before the newest day moves to a folded group.
-  const earlier = others.filter((l) => l.section === "special" && l.to < to);
-  const rows = (group: LogLine[]) =>
-    group.map((line) => {
-      const on = lineOn(line, day);
-      const shown = on ?? lineNewest(line);
-      if (!shown) return null;
-      return (
-        <LineRow
-          key={line.id}
-          line={shown}
-          day={day}
-          place={place}
-          logged={on ? isLoggedOut(on, live, day, aos, place?.id ?? "") : false}
-          count={live.filter((c) => c.activityId === line.id && c.day === day).length}
-          outside={!on}
-          busy={busy}
-          locked={view.locked}
-          saving={saving}
-          open={openId === line.id}
-          onToggle={() => setOpenId(openId === line.id ? null : line.id)}
-          onPick={openSheet}
-          submit={onSubmit}
-        />
-      );
-    });
+  const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
+  // Hidden on a new day, whose message would sit behind it.
+  const entryFor = entry && entry.day === day && entry.viewDay === view.viewDay && !view.locked ? lines.find((l) => l.id === entry.lineId) : undefined;
+  const entryShown = entryFor && (lineOn(entryFor, day) ?? lineNewest(entryFor));
 
   return (
     <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
@@ -270,11 +282,11 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         <button
           type="button"
           onClick={(e) => openSheet(e.currentTarget)}
-          className="my-3 flex min-h-13 w-full items-center gap-2.5 rounded-lg border border-line-strong px-3.5 py-1 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="my-3 flex min-h-13 w-full flex-wrap items-center gap-x-2.5 rounded-lg border border-line-strong px-3.5 py-1 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <MapPin size={20} weight="bold" aria-hidden className="shrink-0" />
-          <span className="min-w-0 flex-1 wrap-anywhere">{place?.name ?? "No AO picked"}</span>
-          <span className="shrink-0 underline underline-offset-2">{place ? "Change" : "Pick"}</span>
+          <span className="min-w-[min(100%-2rem,6.5rem)] flex-1 wrap-anywhere">{place?.name ?? "No AO picked"}</span>
+          <span className="ml-auto shrink-0 underline underline-offset-2">{place ? "Change" : "Pick"}</span>
         </button>
         <MainButton
           state={state}
@@ -300,18 +312,50 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         </p>
       </div>
 
-      <div>
-        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted min-[1200px]:mt-0">{otherLines}</h2>
-        <ul className={LINE_LIST}>{rows(others.filter((l) => !earlier.includes(l)))}</ul>
-        {earlier.length > 0 && (
-          <details className="mt-4">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold uppercase tracking-wide text-ink-muted">
-              Earlier specials ({earlier.length})
-            </summary>
-            <ul className={LINE_LIST}>{rows(earlier)}</ul>
-          </details>
-        )}
-      </div>
+      <Extras
+        lines={lines}
+        aos={aos}
+        place={place}
+        live={live}
+        day={day}
+        today={today}
+        from={from}
+        endsOn={endsOn}
+        awards={awards}
+        copy={copy}
+        busy={busy}
+        saving={saving ? sendingId : ""}
+        onSubmit={onSubmit}
+        onPickAo={openSheet}
+        onOpenEntry={(lineId, opener) => {
+          entryLine.current = lineId;
+          setSaid("");
+          setEntry({ lineId, opener, day, viewDay: view.viewDay });
+        }}
+        ignoreUndo={() => justSaved.current}
+        onUndone={(lineId, what, total, awards) => {
+          setSaid(`Undone ${what}. ${pointsText(total)}.`);
+          setNotice(awards ? { kind: "news", awards } : null);
+          holdUndo();
+          focusLine(lineId);
+        }}
+      />
+
+      {entry && entryShown && (
+        <EntrySheet
+          key={entry.lineId}
+          line={entryShown}
+          day={day}
+          aoId={entryShown.aoKind ? place?.id : undefined}
+          opener={entry.opener}
+          busy={busy}
+          saving={saving}
+          error={entry.error}
+          onError={(error) => setEntry({ ...entry, error })}
+          onSubmit={onSubmit}
+          onClose={closeEntry}
+        />
+      )}
 
       {sheet && sheet.day === day && (
         <AoSheet
@@ -323,6 +367,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           opener={sheet.opener}
           onPick={(aoId) => {
             setPicked({ ...picked, [day]: aoId });
+            focusRow.current = sheet.opener.closest<HTMLElement>("[data-line]")?.dataset.line ?? null;
             dropFailed();
             setSheet(null);
           }}
@@ -342,152 +387,5 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         />
       )}
     </div>
-  );
-}
-
-const LINE_LIST = "mt-2 space-y-2";
-
-function LineRow({
-  line,
-  day,
-  place,
-  logged,
-  count,
-  outside,
-  busy,
-  locked,
-  saving,
-  open,
-  onToggle,
-  onPick,
-  submit,
-}: {
-  line: DayLine;
-  day: string;
-  /** The AO picked above, where a line that needs one is logged. */
-  place: AoChoice | null;
-  logged: boolean;
-  /** How many times this PAX has logged it on the picked day. */
-  count: number;
-  outside: boolean;
-  busy: boolean;
-  locked: boolean;
-  saving: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onPick: (opener: HTMLElement) => void;
-  submit: (e: FormEvent<HTMLFormElement>) => void;
-}) {
-  const needsForm = opensForm(line);
-  const needsPlace = !!line.aoKind && !place;
-  const award = line.kind === "award";
-  // Award lines have no control: their hint says organizers award them.
-  const status = logged ? "Logged" : outside ? "Not open that day" : null;
-  const fields = (
-    <>
-      <input type="hidden" name="activityId" value={line.id} />
-      {line.aoKind && <input type="hidden" name="aoId" value={place?.id ?? ""} />}
-      <input type="hidden" name="day" value={day} />
-    </>
-  );
-
-  if (line.kind === "counter") {
-    return (
-      <li className="rounded-xl border border-line bg-raised p-3">
-        <LineHead line={line}>
-          {status && (
-            <span className="shrink-0 rounded-lg bg-chip px-3 py-2 text-center text-sm font-semibold text-ink">
-              {status}
-            </span>
-          )}
-        </LineHead>
-        <CounterStatus line={line} />
-        {!status && (
-          <form onSubmit={submit} autoComplete="off" className="space-y-3">
-            <input type="hidden" name="activityId" value={line.id} />
-            <input type="hidden" name="day" value={day} />
-            {line.noteRequired && (
-              <label className="mt-2 block text-sm font-semibold">
-                Note
-                <textarea
-                  name="note"
-                  required
-                  maxLength={500}
-                  rows={2}
-                  className="mt-1 w-full rounded-xl border border-line-strong bg-raised p-3 text-base"
-                />
-              </label>
-            )}
-            <AmountRow
-              unit={line.unit ?? "amount"}
-              inputProps={{ required: true }}
-              button={
-                <button disabled={busy} aria-label={saving ? undefined : `Log ${line.name}`} className={LOG_BUTTON}>
-                  {saving ? "Saving" : "Log"}
-                </button>
-              }
-            />
-          </form>
-        )}
-      </li>
-    );
-  }
-
-  return (
-    <li className="rounded-xl border border-line bg-raised p-3">
-      <LineHead line={line}>
-        {award ? null : status ? (
-          <span className="shrink-0 rounded-lg bg-chip px-3 py-2 text-center text-sm font-semibold text-ink">
-            {status}
-          </span>
-        ) : needsPlace ? (
-          <OpenFormButton onClick={(e) => onPick(e.currentTarget)} disabled={locked} aria-label={`Log ${line.name}`} />
-        ) : needsForm ? (
-          <OpenFormButton
-            onClick={onToggle}
-            disabled={locked}
-            aria-expanded={open}
-            aria-label={`${open ? "Close" : "Log"} ${line.name}`}
-          >
-            {open ? "Close" : "Log"}
-          </OpenFormButton>
-        ) : (
-          <form onSubmit={submit} autoComplete="off" className="shrink-0">
-            {fields}
-            <LogButton disabled={busy} aria-label={`Log ${line.name}`} />
-          </form>
-        )}
-      </LineHead>
-      {line.aoKind && place && !award && !status && <p className="text-sm text-ink-muted wrap-anywhere">At {place.name}</p>}
-      {line.capCount > 1 && line.capPeriod === "day" && count > 0 && (
-        <p className="text-sm font-semibold">
-          {count} of {line.capCount} logged
-        </p>
-      )}
-      {open && !award && !status && needsForm && !needsPlace && (
-        <form onSubmit={submit} autoComplete="off" className="mt-3 space-y-3 border-t border-line pt-3">
-          {fields}
-          {line.noteRequired && (
-            <label className="block text-sm font-semibold">
-              Note
-              <textarea
-                name="note"
-                required
-                maxLength={500}
-                rows={2}
-                className="mt-1 w-full rounded-xl border border-line-strong bg-raised p-3 text-base"
-              />
-            </label>
-          )}
-          <button
-            disabled={busy}
-            aria-label={saving ? undefined : `Log for ${shortDay(day)}: ${line.name}`}
-            className={`${LOG_BUTTON} w-full`}
-          >
-            {saving ? "Saving" : `Log for ${shortDay(day)}`}
-          </button>
-        </form>
-      )}
-    </li>
   );
 }

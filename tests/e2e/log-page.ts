@@ -14,6 +14,13 @@ export const said = (page: Page) => page.getByRole("status").filter({ hasText: /
 export const underUndo = (page: Page) => page.getByRole("button", { name: /^Undo Fake / });
 export const row = (page: Page, line: string) => page.getByRole("listitem").filter({ hasText: line });
 
+/** Opens a folded part of /log, when it is closed. */
+export async function openFold(page: Page, name: "More ways to earn" | "Season goals") {
+  const fold = page.getByRole("button", { name: new RegExp(`^${name}`) });
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+}
+
 const weekday = (day: string) =>
   new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 /** A day on the strip, by its full name. */
@@ -51,7 +58,7 @@ export async function undoMain(page: Page) {
   await expect(mainButton(page)).not.toContainText("Logged");
 }
 
-/** Undoes the newest entry of a line on Me, where the Also log rows are undone, and comes back. */
+/** Undoes the newest entry of a line on Me, where every row can be undone, and comes back. */
 export async function undoOnMe(page: Page, line: string) {
   await page.goto("/me");
   // Earlier days are folded.

@@ -1,7 +1,7 @@
 import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
 import { SEEN } from "@/app/lib/privacy";
-import { AHEAD, BEHIND, clearOfTurn, DAY, lastRow, ledgerRows, OPENS, opensTomorrowBehind, setZone } from "./db";
+import { addOutpost, AHEAD, BEHIND, clearOfTurn, DAY, lastRow, ledgerRows, OPENS, OUTPOST_AO, opensTomorrowBehind, setZone } from "./db";
 import { comeBackToFront, expect, signIn, test } from "./fixtures";
 import { dayBox, mainButton, pickAo, row, sheet, tapMain, undoMain } from "./log-page";
 
@@ -30,12 +30,25 @@ test("the Opens screen turns into the log form on opening morning", async ({ pag
 
   // Both the button and a line that needs an AO ask for one first, and write nothing.
   const rows = await ledgerRows(OPENS);
-  for (const opener of [mainButton(page), row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown" })]) {
+  for (const opener of [mainButton(page), row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown, 2 points" })]) {
     await opener.click();
     await expect(sheet(page)).toBeVisible();
     await sheet(page).getByRole("button", { name: "Close" }).click();
     await expect(sheet(page)).toHaveCount(0);
     await expect(opener).toBeFocused();
+  }
+  // Picking an AO from the line leaves the focus on it, and on the main button when an Outpost takes the line away.
+  await addOutpost(OPENS);
+  await page.reload();
+  for (const [name, focused] of [
+    ["Fake AO North", row(page, "Q a beatdown")],
+    [OUTPOST_AO.name, mainButton(page)],
+  ] as const) {
+    await row(page, "Q a beatdown").getByRole("button", { name: "Log Q a beatdown, 2 points" }).click();
+    await sheet(page).getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(focused).toBeFocused();
+    await page.reload();
   }
   expect(await ledgerRows(OPENS)).toBe(rows);
 

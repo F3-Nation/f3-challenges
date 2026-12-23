@@ -20,13 +20,13 @@ const noSidewaysScroll = async (page: Page) => {
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 };
 
-test("on a wide screen /log puts the log button beside the Also log list, and it logs", async ({ page }) => {
+test("on a wide screen /log puts the log button beside the Also today list, and it logs", async ({ page }) => {
   await setZone(MAIN, BEHIND);
   await page.goto("/log");
   const main = mainButton(page);
   await expect(main).toBeVisible();
   const button = (await main.boundingBox())!;
-  const heading = (await page.getByRole("heading", { name: "Also log" }).boundingBox())!;
+  const heading = (await page.getByRole("heading", { name: "Also today" }).boundingBox())!;
   // Side by side: the list starts right of the button, not below it.
   expect(heading.x).toBeGreaterThan(button.x + button.width);
   await noSidewaysScroll(page);

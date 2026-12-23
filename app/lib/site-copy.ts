@@ -33,7 +33,9 @@ const SiteCopySchema = z.object({
   log: z
     .object({
       beforeOpening: help.default("Come back then and tap once to log your post."),
-      otherLines: heading.default("Also log"),
+      moreWays: heading.default("More ways to earn"),
+      moreWaysList: help.default("Serve, FNG, downrange and more"),
+      goals: heading.default("Season goals"),
     })
     .prefault({}),
   me: z
