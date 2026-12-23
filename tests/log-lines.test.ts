@@ -248,7 +248,7 @@ describe("goalState", () => {
   });
 
   it("is open inside its dates, at that day's price", () => {
-    expect(goalState(goal(), [], "2027-01-31")).toMatchObject({ kind: "open", line: { points: 10 } });
+    expect(goalState(goal(), [], "2027-01-31")).toMatchObject({ kind: "open", line: { points: 10 }, logged: null });
   });
 
   it("says its dates and which day to pick, before them and after them", () => {
@@ -264,7 +264,7 @@ describe("goalState", () => {
 
   it("is open until a season limit above one is used up", () => {
     const twice = goal({ rules: [{ ...goal().rules[0], capCount: 2 }] });
-    expect(goalState(twice, [mine("2027-01-12")], "2027-01-13").kind).toBe("open");
+    expect(goalState(twice, [mine("2027-01-12")], "2027-01-13")).toMatchObject({ kind: "open", logged: "1 of 2 logged" });
     expect(goalState(twice, [mine("2027-01-13"), mine("2027-01-12")], "2027-01-13")).toMatchObject({ kind: "done", day: "2027-01-13" });
   });
 

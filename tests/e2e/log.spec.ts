@@ -528,15 +528,26 @@ test("with text at 200% the total stays on one line and nothing scrolls sideways
       return range.getClientRects().length;
     });
     expect(lines, path).toBe(1);
-    // No day's name on the strip is cut in two.
-    const cut = await page.locator("main ol button > span:first-child").evaluateAll((names) =>
-      names.filter((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return range.getClientRects().length > 1;
-      }).length,
+    if (path === "/log") {
+      await page.getByRole("button", { name: /^More ways to earn/ }).click();
+      await page.getByRole("button", { name: /^Season goals/ }).click();
+      await expect(page.getByRole("button", { name: /^Undo Pre-party/ })).toBeVisible();
+    }
+    // No plain word is cut in two: the strip's days, the rows, the picked AO.
+    const cut = await page.locator("main ol button > span:first-child, main li[data-line] p, main button span").evaluateAll((parts) =>
+      parts.flatMap((el) => {
+        const text = el.firstChild;
+        if (!(text instanceof Text)) return [];
+        return [...text.data.matchAll(/\S{2,11}(?!\S)/g)].flatMap((word) => {
+          const range = document.createRange();
+          range.setStart(text, word.index);
+          range.setEnd(text, word.index + word[0].length);
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+          return lines.size > 1 && !word[0].includes("-") ? [word[0]] : [];
+        });
+      }),
     );
-    expect(cut, path).toBe(0);
+    expect(cut, path).toEqual([]);
     expect(await overflow(page), path).toBeLessThanOrEqual(0);
   }
 });
@@ -948,4 +959,90 @@ test("a PAX with something logged does not see the privacy sentence on Log", asy
   await page.goto("/log");
   await expect(mainButton(page)).toBeVisible();
   await expect(page.getByText(SEEN)).toHaveCount(0);
+});
+
+test("marking a goal done moves nothing, and puts Undo clear of the tap", async ({ page }) => {
+  await page.goto("/log");
+  await openFold(page, "Season goals");
+  const goal = row(page, "100-Burpee Challenge");
+  const mark = goal.getByRole("button", { name: /^Mark 100-Burpee/ });
+  const next = row(page, "Read the New Testament");
+  await mark.scrollIntoViewIfNeeded();
+  const tapped = (await mark.boundingBox())!;
+  const below = (await next.boundingBox())!.y;
+
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(
+    (url) => url.pathname === "/log",
+    async (route) => {
+      if (route.request().headers()["next-action"]) await held;
+      await route.continue();
+    },
+  );
+  await mark.click();
+  const saving = goal.getByRole("button", { name: "Saving" });
+  await expect(saving).toBeVisible();
+  expect(await saving.boundingBox()).toEqual(tapped);
+  release();
+
+  const undo = goal.getByRole("button", { name: /^Undo 100-Burpee/ });
+  await expect(undo).toBeVisible();
+  const box = (await undo.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(tapped.x);
+  expect((await next.boundingBox())!.y).toBe(below);
+  expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
+  await page.waitForTimeout(1_100);
+  await undo.click();
+  await expect(mark).toBeVisible();
+});
+
+/** Opens the downrange note sheet, well down the page, with a note typed in. */
+async function openNote(page: Page) {
+  await page.goto("/log");
+  await openFold(page, "More ways to earn");
+  await page.getByRole("button", { name: "Log Post DR (downrange), 3 points" }).click();
+  await sheet(page).getByLabel("Note").fill("Fake place");
+}
+
+for (const [how, found] of [
+  ["a tap", (page: Page) => sheet(page).getByRole("button", { name: "Log it, 3 points" }).click()],
+  ["coming back to the app", comeBackToFront],
+] as const)
+  test(`a new day found offline by ${how} closes the note sheet, and says why in view`, async ({ page, context }) => {
+    await page.clock.install();
+    await openNote(page);
+    const rows = await ledgerRows(MAIN);
+    await setZone(MAIN, AHEAD);
+    await context.setOffline(true);
+    await page.clock.setSystemTime(Date.now() + DAY);
+    await found(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.getByText(/No signal/)).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeInViewport({ ratio: 1 });
+    await context.setOffline(false);
+    await expect(dayBox(page)).toHaveValue(localToday(AHEAD));
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await ledgerRows(MAIN)).toBe(rows);
+  });
+
+test("a new day in the grace days closes the note sheet, though the day picked stays the same", async ({ page }) => {
+  const [season] = await run<{ ends_on: string }>(MAIN, "select ends_on::text from season");
+  const last = addDays(localToday(BEHIND), -1);
+  try {
+    await run(MAIN, "update season set ends_on = $1", [last]);
+    await page.clock.install();
+    await openNote(page);
+    await expect(dayBox(page)).toHaveValue(last);
+    const rows = await ledgerRows(MAIN);
+    await setZone(MAIN, AHEAD);
+    await page.clock.setSystemTime(Date.now() + DAY);
+    await sheet(page).getByRole("button", { name: "Log it, 3 points" }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(newDayMessage(page)).toBeInViewport();
+    await expect(dayBox(page)).toHaveValue(last);
+    expect(await ledgerRows(MAIN)).toBe(rows);
+  } finally {
+    await run(MAIN, "update season set ends_on = $1", [season.ends_on]);
+  }
 });

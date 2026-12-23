@@ -17,7 +17,7 @@ import {
   unitProblem,
 } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText } from "@/app/log/log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "@/app/log/log-line";
 import { OrgForm, field, labelClass } from "../org-form";
 import {
   addRuleAction,
@@ -112,7 +112,7 @@ function Preview(p: {
         {!incomplete && line.kind !== "award" && (
           // Only a picture: hidden from screen readers and out of the tab order.
           <button type="button" aria-hidden tabIndex={-1} className={ROW_BUTTON}>
-            {counter ? "Add" : goal ? "Mark done" : `+${line.points}`}
+            <RowWords>{counter ? "Add" : goal ? "Mark done" : `+${line.points}`}</RowWords>
           </button>
         )}
       </div>

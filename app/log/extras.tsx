@@ -18,7 +18,7 @@ import {
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText } from "./log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "./log-line";
 import { LOGGED_BY } from "./main-button";
 import { UndoButton } from "./undo-button";
 
@@ -184,7 +184,7 @@ function LogControl({
   onOpenEntry,
 }: RowActions & { line: DayLine; label: string; children: ReactNode }) {
   const needsPlace = !!line.aoKind && !place;
-  const words = saving === line.id ? "Saving" : children;
+  const words = <RowWords saving={saving === line.id}>{children}</RowWords>;
   if (needsPlace || line.noteRequired)
     return (
       <button
@@ -199,7 +199,7 @@ function LogControl({
       </button>
     );
   return (
-    <form onSubmit={onSubmit} autoComplete="off" className="shrink-0">
+    <form onSubmit={onSubmit} autoComplete="off" className="ml-auto shrink-0">
       <Fields line={line} day={day} place={place} />
       <button disabled={busy} aria-label={saving === line.id ? undefined : label} className={ROW_BUTTON}>
         {words}
@@ -229,9 +229,14 @@ function RowUndo({
   );
 }
 
-const Done = () => (
-  <span className="flex min-h-11 min-w-14 shrink-0 items-center justify-center">
-    <Check size={22} weight="bold" aria-hidden />
+/** The check that takes a button's place, as wide as its words made it, so Undo is never where the finger was. */
+const Done = ({ words }: { words: string }) => (
+  <span
+    aria-hidden
+    className="ml-auto grid min-h-11 min-w-14 shrink-0 place-items-center border border-transparent px-3 font-bold *:[grid-area:1/1]"
+  >
+    <span className="invisible">{words}</span>
+    <Check size={22} weight="bold" />
   </span>
 );
 
@@ -240,15 +245,16 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
   const { day, place } = actions;
   const all = live.filter((c) => c.activityId === line.id);
   // Where a limit is per AO, only the picked one counts.
-  const onDay = all.filter((c) => c.day === day && (!line.perAo || !line.aoKind || !place || c.aoId === place.id));
+  const here = all.filter((c) => !line.perAo || !line.aoKind || !place || c.aoId === place.id);
+  const onDay = here.filter((c) => c.day === day);
   const own = onDay.find((c) => c.source === "pax");
   const used = isLoggedOut(line, live, day, aos, place?.id ?? "");
-  // Used up with nothing on this day: earlier in its week or month.
-  const last = all.find((c) => periodKey(line.capPeriod, c.day) === periodKey(line.capPeriod, day)) ?? all[0];
-  const count = all.filter((c) => c.day === day).length;
+  // Used up with nothing on this day: earlier in its week or month, or by the
+  // season's cap, which counts every AO.
+  const last = here.find((c) => periodKey(line.capPeriod, c.day) === periodKey(line.capPeriod, day)) ?? all[0];
   const detail =
-    line.capCount > 1 && line.capPeriod === "day" && count > 0
-      ? `${count} of ${line.capCount} logged`
+    line.capCount > 1 && line.capPeriod === "day" && onDay.length > 0
+      ? `${onDay.length} of ${line.capCount} logged`
       : used
         ? onDay.length > 0
           ? (LOGGED_BY[onDay[0].source] ?? "Logged")
@@ -262,7 +268,7 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
       <RowText name={line.name} details={[detail]} />
       {own && <RowUndo line={line} credit={own} {...actions} />}
       {used ? (
-        <Done />
+        <Done words={`+${line.points}`} />
       ) : (
         <LogControl line={line} label={`Log ${line.name}, ${pointsText(line.points)}`} {...actions}>
           +{line.points}
@@ -271,6 +277,8 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
     </li>
   );
 }
+
+const MARK = "Mark done";
 
 /** One season goal, as it stands with the picked day. */
 function GoalRow({
@@ -299,7 +307,7 @@ function GoalRow({
         ? [state.dates, state.pick]
         : counter
           ? []
-          : goalDetails(shown)),
+          : [state.kind === "open" ? (state.logged ?? "") : "", ...goalDetails(shown)]),
   ];
 
   return (
@@ -318,14 +326,14 @@ function GoalRow({
           onClick={(e) => onOpenEntry(line.id, e.currentTarget)}
           className={ROW_BUTTON}
         >
-          {saving === line.id ? "Saving" : "Add"}
+          <RowWords saving={saving === line.id}>Add</RowWords>
         </button>
       ) : done ? (
-        <Done />
+        <Done words={MARK} />
       ) : (
         state.kind === "open" && (
           <LogControl line={state.line} label={`Mark ${line.name} done, ${pointsText(state.line.points)}`} {...actions}>
-            Mark done
+            {MARK}
           </LogControl>
         )
       )}

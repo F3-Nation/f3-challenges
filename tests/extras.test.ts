@@ -1,0 +1,82 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
+import { Extras } from "@/app/log/extras";
+import { goalDetails } from "@/app/log/log-line";
+
+vi.mock("@/app/log/undo-button", () => ({ UndoButton: () => null }));
+
+const rule = (more: Partial<LineRule> = {}): LineRule =>
+  ({ activityId: "x", effectiveFrom: "2027-01-01", version: 1, points: 3, capCount: 1, capPeriod: "day", perAo: false, seasonCap: null, target: null, ...more });
+const line = (id: string, rules: LineRule[], more: Partial<LogLine> = {}): LogLine =>
+  ({
+    id, slug: id, name: `Fake ${id}`, hint: "", section: "core", kind: "claim", aoKind: null, isPost: false,
+    noteRequired: false, unit: null, soFar: 0, awardRemoved: false, from: "2027-01-01", to: "2027-03-31", rules: rules.map((r) => ({ ...r, activityId: id })), ...more,
+  });
+const credit = (activityId: string, day: string, aoId: string | null = null): LiveCredit => ({
+  id: `${activityId}-${day}-${aoId}`, activityId, aoId, day, isPost: false, source: "pax", points: 3,
+});
+const ao = (id: string): AoChoice => ({ id, name: `Fake AO ${id}`, kind: "regular", meetsOn: null });
+const north = ao("north");
+
+function words(lines: LogLine[], live: LiveCredit[], { day = "2027-01-07", place = null as AoChoice | null } = {}) {
+  const none = () => {};
+  const html = renderToStaticMarkup(
+    createElement(Extras, {
+      lines, live, day, place, today: "2027-01-07", from: "2027-01-01", endsOn: "2027-03-31", aos: [north, ao("south")],
+      awards: null, copy: { moreWays: "More", moreWaysList: "And more", goals: "Goals" }, busy: false, saving: "",
+      onSubmit: none, onPickAo: none, onOpenEntry: none, onUndone: none, ignoreUndo: () => false,
+    }),
+  );
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+describe("the rows under the main button", () => {
+  it("are headed by the day they log to", () => {
+    const lines = [line("party", [rule()])];
+    expect(words(lines, [])).toContain("Also today");
+    expect(words(lines, [], { day: "2027-01-05" })).toContain("Also on Tue, Jan 5");
+  });
+
+  it("say which day used up a line's week", () => {
+    const weekly = [line("weekly", [rule({ capPeriod: "week" })])];
+    const live = [credit("weekly", "2027-01-04")];
+    expect(words(weekly, live)).toContain("Logged Mon, Jan 4");
+    // The week before is open.
+    expect(words(weekly, live, { day: "2027-01-02" })).not.toContain("Logged");
+  });
+
+  it("count only the picked AO where the limit is per AO", () => {
+    const live = [credit("q", "2027-01-06", "south"), credit("q", "2027-01-04", "north")];
+    const weekly = [line("q", [rule({ capPeriod: "week", perAo: true })], { aoKind: "any_post" })];
+    expect(words(weekly, live, { place: north })).toContain("Logged Mon, Jan 4");
+    const thrice = [line("q", [rule({ capCount: 3, perAo: true })], { aoKind: "any_post" })];
+    const day = "2027-01-07";
+    expect(words(thrice, [credit("q", day, "south"), credit("q", day, "north")], { place: north })).toContain("1 of 3 logged");
+  });
+});
+
+describe("the closed Season goals line", () => {
+  const season = [rule({ capPeriod: "season" })];
+  const goals = [
+    line("late", season, { to: "2027-02-28" }),
+    line("soon", season, { to: "2027-01-31" }),
+    line("done", season, { to: "2027-01-15" }),
+    line("open", season),
+  ];
+
+  it("counts what is done, and names the open goal that ends first", () => {
+    expect(words(goals, [credit("done", "2027-01-05")])).toContain("1 of 4 done. Fake soon ends Jan 31");
+  });
+
+  it("names no date when only goals that last all season are open", () => {
+    expect(words([goals[3]], [])).toMatch(/0 of 1 done$/);
+  });
+});
+
+it("a goal that counts more than once says how often, and one that counts once does not", () => {
+  const says = (capCount: number) => goalDetails({ hint: "", ...rule({ capCount, capPeriod: "season" }) })[0];
+  expect(says(1)).toBe("3 points");
+  expect(says(3)).toBe("3 points, 3 times this season");
+});

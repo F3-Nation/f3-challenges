@@ -174,7 +174,8 @@ export function NewDayCheck({
 
   return (
     <Day value={{ viewDay: today, locked, turned, newDay }}>
-      <div role="status">
+      {/* Held in view: a page scrolled down to the extras would hide why its buttons stopped. */}
+      <div role="status" className="sticky top-[env(safe-area-inset-top)] z-10">
         {locked && (
           <div className="mb-4 mt-2 rounded-xl border-2 border-line-strong bg-sunken p-3">
             <p className="font-semibold">Updating to today</p>

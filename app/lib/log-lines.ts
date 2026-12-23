@@ -167,7 +167,7 @@ export function placeLines(lines: LogLine[]): PlacedLines {
 
 export type GoalState =
   | { kind: "done"; day: string; points: number; entryId: string | null } // entryId only for the PAX's own tap
-  | { kind: "open"; line: DayLine }
+  | { kind: "open"; line: DayLine; logged: string | null } // "1 of 3 logged", when it counts more than once
   | { kind: "other-day"; dates: string; pick: string };
 
 /** How a season goal stands with `day` picked. `live` is newest first. */
@@ -184,7 +184,10 @@ export function goalState(line: LogLine, live: LiveCredit[], day: string): GoalS
     return { kind: "done", day: last.day, points: last.points, entryId: last.source === "pax" ? last.id : null };
   }
   const on = lineOn(line, day);
-  if (on) return { kind: "open", line: on };
+  if (on) {
+    const logged = line.kind === "counter" || !mine.length ? null : `${mine.length}${most < Infinity ? ` of ${most}` : ""} logged`;
+    return { kind: "open", line: on, logged };
+  }
   // The first day with both the line's dates and a price.
   const priced = line.rules.map((r) => r.effectiveFrom).sort()[0] ?? line.from;
   const from = priced > line.from ? priced : line.from;

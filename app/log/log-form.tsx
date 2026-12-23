@@ -59,8 +59,8 @@ type Props = {
   copy: { moreWays: string; moreWaysList: string; goals: string };
 };
 
-const focusLine = (lineId: string) =>
-  document.querySelector<HTMLElement>(`[data-line="${CSS.escape(lineId)}"]`)?.focus({ preventScroll: true });
+const rowOf = (lineId: string) => document.querySelector<HTMLElement>(`[data-line="${CSS.escape(lineId)}"]`);
+const focusLine = (lineId: string) => rowOf(lineId)?.focus({ preventScroll: true });
 
 /**
  * The log screen around one selected day. It is never remounted on a new day,
@@ -94,14 +94,14 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   // Read out by a screen reader for every save and undo; the page itself shows it.
   const [said, setSaid] = useState("");
   // The note or amount sheet. A refused save says so inside it, over the page it covers.
-  const [entry, setEntry] = useState<{ lineId: string; opener: HTMLElement; day: string; error?: string } | null>(null);
+  const [entry, setEntry] = useState<{ lineId: string; opener: HTMLElement; day: string; viewDay: string; error?: string } | null>(null);
   // The line that sheet is for, as a save in flight reads it when its answer lands.
   const entryLine = useRef<string | null>(null);
   const closeEntry = () => {
     entryLine.current = null;
     setEntry(null);
   };
-  // A row that was just logged, which takes the focus if its button went away.
+  // A row that was just logged, or that asked for an AO. It takes the focus if its button went away.
   const focusRow = useRef<string | null>(null);
   // A retry of the same tap reuses its request id, so it can never count twice.
   const attempt = useRef<{ key: string; id: string } | null>(null);
@@ -164,6 +164,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     const { form } = sent;
     // The clock may have passed midnight since the last check.
     if (view.turned()) {
+      closeEntry();
       setNotice({ kind: "newDay" });
       return false;
     }
@@ -225,6 +226,9 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const dispatch = (sent: Sent) => {
     // Emptied at the tap, so the same words twice in a row are read out twice.
     setSaid("");
+    // A row that says less once it is logged keeps its height, so the rows below stay where they were.
+    const row = rowOf(field(sent.form, "activityId"));
+    if (row) row.style.minHeight = `${row.getBoundingClientRect().height}px`;
     setSendingId(field(sent.form, "activityId"));
     startTransition(() => act(sent));
   };
@@ -251,11 +255,15 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     if (saving || !focusRow.current) return;
     const id = focusRow.current;
     focusRow.current = null;
-    if (!document.activeElement || document.activeElement === document.body) focusLine(id);
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // At an Outpost the row that asked is gone.
+    if (rowOf(id)) focusLine(id);
+    else focusMain();
   });
 
   const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
-  const entryFor = entry && entry.day === day ? lines.find((l) => l.id === entry.lineId) : undefined;
+  // Hidden on a new day, whose message would sit behind it.
+  const entryFor = entry && entry.day === day && entry.viewDay === view.viewDay && !view.locked ? lines.find((l) => l.id === entry.lineId) : undefined;
   const entryShown = entryFor && (lineOn(entryFor, day) ?? lineNewest(entryFor));
 
   return (
@@ -274,11 +282,11 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         <button
           type="button"
           onClick={(e) => openSheet(e.currentTarget)}
-          className="my-3 flex min-h-13 w-full items-center gap-2.5 rounded-lg border border-line-strong px-3.5 py-1 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="my-3 flex min-h-13 w-full flex-wrap items-center gap-x-2.5 rounded-lg border border-line-strong px-3.5 py-1 text-left font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <MapPin size={20} weight="bold" aria-hidden className="shrink-0" />
-          <span className="min-w-0 flex-1 wrap-anywhere">{place?.name ?? "No AO picked"}</span>
-          <span className="shrink-0 underline underline-offset-2">{place ? "Change" : "Pick"}</span>
+          <span className="min-w-[min(100%-2rem,6.5rem)] flex-1 wrap-anywhere">{place?.name ?? "No AO picked"}</span>
+          <span className="ml-auto shrink-0 underline underline-offset-2">{place ? "Change" : "Pick"}</span>
         </button>
         <MainButton
           state={state}
@@ -322,7 +330,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         onOpenEntry={(lineId, opener) => {
           entryLine.current = lineId;
           setSaid("");
-          setEntry({ lineId, opener, day });
+          setEntry({ lineId, opener, day, viewDay: view.viewDay });
         }}
         ignoreUndo={() => justSaved.current}
         onUndone={(lineId, what, total, awards) => {
@@ -359,6 +367,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           opener={sheet.opener}
           onPick={(aoId) => {
             setPicked({ ...picked, [day]: aoId });
+            focusRow.current = sheet.opener.closest<HTMLElement>("[data-line]")?.dataset.line ?? null;
             dropFailed();
             setSheet(null);
           }}

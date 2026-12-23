@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { counterNote, countText, lineHint, monthDay, progressText, type DayLine } from "@/app/lib/log-lines";
+import { capText, counterNote, countText, lineHint, lowerFirst, monthDay, progressText, type DayLine } from "@/app/lib/log-lines";
 
 // The parts of one row under the main button, without what they do when
 // pressed. The organizer's "PAX will see" preview draws the same parts, so the
@@ -13,13 +13,26 @@ export const ROW =
 
 /** The one control at the right of a row. Outlined: the page's one solid button is above. */
 export const ROW_BUTTON =
-  "min-h-11 min-w-14 shrink-0 rounded-lg border border-line-strong px-3 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:border-line disabled:text-ink-muted";
+  "ml-auto min-h-11 min-w-14 shrink-0 rounded-lg border border-line-strong px-3 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:border-line disabled:text-ink-muted";
+
+/** A row button's words. "Saving" fits the same width, so the Undo beside it stays put. */
+export function RowWords({ saving = false, children }: { saving?: boolean; children: ReactNode }) {
+  return (
+    <span className="inline-grid place-items-center *:[grid-area:1/1]">
+      <span aria-hidden={saving || undefined} className={saving ? "invisible" : undefined}>
+        {children}
+      </span>
+      {saving && <span className="-mx-2 text-sm font-stretch-condensed">Saving</span>}
+    </span>
+  );
+}
 
 /** A row's name and what there is to say about it. */
 export function RowText({ name, details, children }: { name: string; details: string[]; children?: ReactNode }) {
   return (
-    // A long name with no spaces breaks, so a phone never scrolls sideways.
-    <div className="min-w-0 flex-1 wrap-anywhere">
+    // A long name with no spaces breaks, so a phone never scrolls sideways. With
+    // large text the controls go to the next line before a plain word breaks.
+    <div className="min-w-[min(100%,6.5rem)] flex-1 wrap-anywhere">
       <p className="font-semibold">{name}</p>
       {details.filter(Boolean).map((detail) => (
         <p key={detail} className="text-sm text-ink-muted">
@@ -35,8 +48,11 @@ export function RowText({ name, details, children }: { name: string; details: st
 export const lineDetail = (line: Parameters<typeof lineHint>[0] & Parameters<typeof countText>[0]) =>
   lineHint(line) || countText(line);
 
-/** What a season goal that is open says. */
-export const goalDetails = (line: Pick<DayLine, "points" | "hint">) => [pointsText(line.points), line.hint];
+/** What a season goal that is open says: how often it counts too, when that is more than once. */
+export const goalDetails = (line: Pick<DayLine, "points" | "hint"> & Parameters<typeof capText>[0]) => [
+  line.capCount > 1 || line.perAo ? `${pointsText(line.points)}, ${lowerFirst(capText(line))}` : pointsText(line.points),
+  line.hint,
+];
 
 /** "11 of 28 miles, 5 points. Ends Feb 28", or once it is reached, that it is. */
 export function counterDetails(
