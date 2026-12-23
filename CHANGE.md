@@ -33,9 +33,10 @@ change_config:
         - /install
         - /connect
         - /organizer/sign-in
-        - { path: /log, auth: true }
-        - { path: /me, auth: true }
-        - { path: /organizer, auth: true }
+        # wait_for names something only a signed-in person sees there.
+        - { path: /log, auth: true, wait_for: 'nav a[href="/log"][aria-current="page"]' }
+        - { path: /me, auth: true, wait_for: 'nav a[href="/me"][aria-current="page"]' }
+        - { path: /organizer, auth: true, wait_for: 'a[href="/organizer/activity"]' }
       viewports:
         - { name: phone, width: 390, height: 844 }
         - { name: desktop, width: 1280, height: 800 }
