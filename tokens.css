@@ -7,6 +7,7 @@
   --line: #cdd2d5;           --line-strong: #757c81;
   --accent: #121416;         --on-accent: #ffffff;
   --on-chip: #2b3034;
+  --plate-edge: #121416;
   --ok-surface: #f0fdf4;     --ok-ink: #052e16;        --ok-line: #166534;
   --warn-surface: #fffbeb;   --warn-ink: #78350f;      --warn-line: #b45309;
   --danger-surface: #fef2f2; --danger-ink: #7f1d1d;    --danger-line: #991b1b;
@@ -32,6 +33,7 @@
     --line: #3a3f43;           --line-strong: #8a9196;
     --accent: #e8eaea;         --on-accent: #0b0c0d;
     --on-chip: #cfd4d6;
+    --plate-edge: #3a3f43;
     --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
     --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
     --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
@@ -43,6 +45,7 @@
   --line: #3a3f43;           --line-strong: #8a9196;
   --accent: #e8eaea;         --on-accent: #0b0c0d;
   --on-chip: #cfd4d6;
+  --plate-edge: #3a3f43;
   --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
   --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
   --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;

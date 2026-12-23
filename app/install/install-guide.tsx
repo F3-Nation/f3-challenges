@@ -120,7 +120,7 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 function IosSteps({ signedIn }: { signedIn: boolean }) {
   return (
     <>
-      <p className="rounded-xl bg-accent-surface p-3">
+      <p className="rounded-xl bg-sunken p-3">
         Open your personal link in Safari and tap Continue before you add the app to your home screen. The home
         screen app copies Safari&apos;s sign-in once, when you add it, so most PAX never need a code.
       </p>
@@ -143,7 +143,7 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
 function AndroidSteps() {
   return (
     <>
-      <p className="rounded-xl bg-accent-surface p-3">
+      <p className="rounded-xl bg-sunken p-3">
         The installed app shares Chrome&apos;s sign-in, so there is nothing else to do after you install it.
       </p>
       <Steps

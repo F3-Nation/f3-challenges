@@ -18,6 +18,8 @@ function block(pattern: RegExp): Record<string, string> {
 const light = block(/^:root\s*\{([^}]*)\}/m);
 const mediaDark = block(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/);
 const classDark = block(/:root\[data-theme="dark"\],\s*\.theme-dark\s*\{([^}]*)\}/);
+// The second top-level :root block: the colors that are the same in every theme.
+const fixed = declarations([...css.matchAll(/^:root\s*\{([^}]*)\}/gm)][1]?.[1] ?? "");
 const modes = { light, dark: classDark };
 
 function luminance(hex: string): number {
@@ -48,26 +50,29 @@ describe("theme tokens", () => {
       expect(names.filter((name) => !/^#[0-9a-f]{6}$/.test(tokens[name] ?? ""))).toEqual([]);
   });
 
+  it("gives every fixed token one hex value, in no other block", () => {
+    const names = Object.keys(fixed);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !/^#[0-9a-f]{6}$/.test(fixed[name]))).toEqual([]);
+    expect(names.filter((name) => name in light || name in classDark || name in mediaDark)).toEqual([]);
+  });
+
   it("exposes every token to Tailwind as --color-<name>", () => {
     const mapped = css.slice(css.indexOf("@theme inline"));
     const pairs = [...mapped.matchAll(/--color-([a-z-]+):\s*var\(--([a-z-]+)\)/g)].map((m) => [m[1], m[2]]);
     expect(pairs.every(([color, token]) => color === token)).toBe(true);
-    expect(pairs.map(([color]) => color).sort()).toEqual(Object.keys(light).sort());
+    expect(pairs.map(([color]) => color).sort()).toEqual([...Object.keys(light), ...Object.keys(fixed)].sort());
   });
 
   // [text, ground] pairs that carry words: 4.5 to 1.
   const text: [string, string][] = [
     ...["page", "raised", "sunken", "chip"].flatMap((g): [string, string][] => [["ink", g], ["ink-muted", g]]),
-    ...["page", "raised", "accent-surface"].map((g): [string, string] => ["accent-ink", g]),
     ["on-accent", "accent"],
-    ["on-idle", "idle"],
+    ["on-chip", "chip"],
     ["ok-ink", "ok-surface"],
     ["warn-ink", "warn-surface"],
     ["danger-ink", "danger-surface"],
-    ["gold", "page"],
-    ["gold", "raised"],
-    ["page", "ink"], // the current tab
-    ["on-accent", "danger-line"], // a red banner
+    ["page", "ink"], // a picked meeting day
   ];
   // Borders and fills a person has to see: 3 to 1.
   const nonText: [string, string][] = [
@@ -84,4 +89,12 @@ describe("theme tokens", () => {
       expect(contrast(tokens[fg], tokens[bg])).toBeGreaterThanOrEqual(3);
     });
   }
+
+  // The plate and what is drawn on it, which no theme changes.
+  it.each(["on-plate", "plate-muted", "tier-bronze", "tier-silver", "tier-gold"])("%s on plate is at least 4.5:1", (fg) => {
+    expect(contrast(fixed[fg], fixed.plate)).toBeGreaterThanOrEqual(4.5);
+  });
+  it("plate-line on plate is at least 3:1", () => {
+    expect(contrast(fixed["plate-line"], fixed.plate)).toBeGreaterThanOrEqual(3);
+  });
 });

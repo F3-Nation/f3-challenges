@@ -30,7 +30,7 @@ function Day({ day, state }: WeekDay) {
         href={state === "today" ? "/log" : `/log?day=${day}`}
         aria-label={`Log ${shortDay(day)}, ${SAID[state]}`}
         className={`${CELL} border-2 ${FOCUS} ${
-          state === "today" ? "border-accent bg-accent-surface text-accent-ink" : "border-line-strong text-ink"
+          state === "today" ? "border-ink bg-sunken text-ink" : "border-line-strong text-ink"
         }`}
       >
         <Plus size={20} weight="bold" aria-hidden />

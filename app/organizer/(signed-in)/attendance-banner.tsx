@@ -18,7 +18,7 @@ export async function AttendanceBanner() {
     <p
       role={shown.red ? "alert" : "status"}
       className={`mb-3 rounded-lg px-3 py-2 text-sm font-semibold ${
-        shown.red ? "bg-danger-line text-on-accent" : "bg-sunken text-ink"
+        shown.red ? "border border-danger-line bg-danger-surface text-danger-ink" : "bg-sunken text-ink"
       }`}
     >
       {shown.text}

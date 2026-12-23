@@ -1,5 +1,5 @@
 export const THEME_KEY = "theme";
-export const BAR = { light: "#ffffff", dark: "#020617" } as const;
+export const BAR = { light: "#ffffff", dark: "#0b0c0d" } as const;
 
 // Runs before first paint. System is no attribute. While Light or Dark is
 // chosen, every theme-color meta follows it: Next and React put the server's

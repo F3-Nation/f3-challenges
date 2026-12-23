@@ -5,10 +5,10 @@ import { counterNote, countText, lineHint, type DayLine, type LogLine } from "@/
 // "PAX will see" preview draws the same parts, so the two cannot drift apart.
 
 export const LOG_BUTTON =
-  "min-h-11 rounded-xl bg-accent px-4 py-2 font-semibold text-on-accent disabled:bg-idle disabled:text-on-idle";
+  "min-h-11 rounded-xl border border-accent bg-accent px-4 py-2 font-semibold text-on-accent disabled:border-line-strong disabled:bg-page disabled:text-ink";
 
 const TOGGLE_BUTTON =
-  "min-h-11 shrink-0 rounded-xl border-2 border-accent px-4 font-semibold text-accent-ink disabled:border-line disabled:text-ink-muted";
+  "min-h-11 shrink-0 rounded-xl border-2 border-accent px-4 font-semibold text-ink underline underline-offset-2 disabled:border-line disabled:text-ink-muted";
 
 type Words = Pick<
   DayLine,
@@ -39,7 +39,7 @@ export function LineHead({ line, detail, children }: { line: Words; detail?: str
   );
 }
 
-/** The one-tap Log button: filled orange. */
+/** The one-tap Log button: filled. */
 export function LogButton(props: Omit<ComponentProps<"button">, "className" | "children">) {
   return (
     <button {...props} className={LOG_BUTTON}>

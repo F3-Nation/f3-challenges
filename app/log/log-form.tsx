@@ -295,7 +295,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
             <button
               data-main-action
               disabled={busy || postDone || !aoId || !postOn}
-              className="min-h-20 w-full rounded-2xl bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:bg-idle disabled:text-on-idle"
+              className="min-h-20 w-full rounded-2xl border border-accent bg-accent px-4 py-4 text-2xl font-black text-on-accent disabled:border-line-strong disabled:bg-page disabled:text-ink"
             >
               {saving ? "Saving" : postDone ? "Logged" : postOn ? "I was there" : "Not open that day"}
               <span className="block text-base font-semibold">

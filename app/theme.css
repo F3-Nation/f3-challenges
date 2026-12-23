@@ -2,16 +2,21 @@
    text-ink, border-line ...), never a raw palette class: the guard in
    scripts/check-no-raw-colors.sh fails the build if one comes back. */
 :root {
-  --page: #ffffff;           --raised: #ffffff;        --sunken: #f1f5f9;      --chip: #e2e8f0;
-  --ink: #0f172a;            --ink-muted: #334155;
-  --line: #cbd5e1;           --line-strong: #64748b;
-  --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #c2410c;
-  --accent-surface: #fff7ed; --accent-line: #fb923c;
-  --idle: #cbd5e1;           --on-idle: #1e293b;
+  --page: #ffffff;           --raised: #ffffff;        --sunken: #eceeef;      --chip: #dfe3e5;
+  --ink: #121416;            --ink-muted: #50575c;     --on-chip: #2b3034;
+  --line: #cdd2d5;           --line-strong: #757c81;
+  --accent: #121416;         --on-accent: #ffffff;
+  --plate-edge: #121416;
   --ok-surface: #f0fdf4;     --ok-ink: #052e16;        --ok-line: #166534;
   --warn-surface: #fffbeb;   --warn-ink: #78350f;      --warn-line: #b45309;
   --danger-surface: #fef2f2; --danger-ink: #7f1d1d;    --danger-line: #991b1b;
-  --gold: #a16207;
+}
+
+/* Fixed: the same in every theme. The plate is black in all of them, and tier
+   colors are only ever drawn on it. tests/theme.test.ts reads this block apart. */
+:root {
+  --plate: #121416;          --on-plate: #e8eaea;      --plate-muted: #b4babd; --plate-line: #6f767b;
+  --tier-bronze: #b87440;    --tier-silver: #d5dadd;   --tier-gold: #d9a820;
 }
 
 /* Dark values. Written twice: for System when the phone is dark, and for an
@@ -19,29 +24,25 @@
    .theme-dark keeps the opening page dark whatever the phone says. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --page: #020617;           --raised: #0f172a;        --sunken: #1e293b;      --chip: #334155;
-    --ink: #f1f5f9;            --ink-muted: #cbd5e1;
-    --line: #334155;           --line-strong: #94a3b8;
-    --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #fb923c;
-    --accent-surface: #431407; --accent-line: #c2410c;
-    --idle: #334155;           --on-idle: #e2e8f0;
+    --page: #0b0c0d;           --raised: #1b1e20;        --sunken: #1b1e20;      --chip: #2b3034;
+    --ink: #e8eaea;            --ink-muted: #a5abaf;     --on-chip: #cfd4d6;
+    --line: #3a3f43;           --line-strong: #8a9196;
+    --accent: #e8eaea;         --on-accent: #0b0c0d;
+    --plate-edge: #3a3f43;
     --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
     --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
     --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
-    --gold: #facc15;
   }
 }
 :root[data-theme="dark"], .theme-dark {
-  --page: #020617;           --raised: #0f172a;        --sunken: #1e293b;      --chip: #334155;
-  --ink: #f1f5f9;            --ink-muted: #cbd5e1;
-  --line: #334155;           --line-strong: #94a3b8;
-  --accent: #c2410c;         --on-accent: #ffffff;     --accent-ink: #fb923c;
-  --accent-surface: #431407; --accent-line: #c2410c;
-  --idle: #334155;           --on-idle: #e2e8f0;
+  --page: #0b0c0d;           --raised: #1b1e20;        --sunken: #1b1e20;      --chip: #2b3034;
+  --ink: #e8eaea;            --ink-muted: #a5abaf;     --on-chip: #cfd4d6;
+  --line: #3a3f43;           --line-strong: #8a9196;
+  --accent: #e8eaea;         --on-accent: #0b0c0d;
+  --plate-edge: #3a3f43;
   --ok-surface: #052e16;     --ok-ink: #86efac;        --ok-line: #15803d;
   --warn-surface: #451a03;   --warn-ink: #fcd34d;      --warn-line: #d97706;
   --danger-surface: #450a0a; --danger-ink: #fca5a5;    --danger-line: #b91c1c;
-  --gold: #facc15;
 }
 
 html { color-scheme: light dark; background: var(--page); color: var(--ink); }
@@ -52,7 +53,7 @@ html[data-theme="dark"] { color-scheme: dark; }
 html:not([data-theme]) [data-theme-choice="system"],
 html[data-theme="light"] [data-theme-choice="light"],
 html[data-theme="dark"] [data-theme-choice="dark"] {
-  background: var(--ink); color: var(--page); border-color: var(--ink);
+  background: var(--chip); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); border-color: var(--ink);
 }
 
 @theme inline {
@@ -62,15 +63,12 @@ html[data-theme="dark"] [data-theme-choice="dark"] {
   --color-chip: var(--chip);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
+  --color-on-chip: var(--on-chip);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-surface: var(--accent-surface);
-  --color-accent-line: var(--accent-line);
-  --color-idle: var(--idle);
-  --color-on-idle: var(--on-idle);
+  --color-plate-edge: var(--plate-edge);
   --color-ok-surface: var(--ok-surface);
   --color-ok-ink: var(--ok-ink);
   --color-ok-line: var(--ok-line);
@@ -80,5 +78,19 @@ html[data-theme="dark"] [data-theme-choice="dark"] {
   --color-danger-surface: var(--danger-surface);
   --color-danger-ink: var(--danger-ink);
   --color-danger-line: var(--danger-line);
-  --color-gold: var(--gold);
+  --color-plate: var(--plate);
+  --color-on-plate: var(--on-plate);
+  --color-plate-muted: var(--plate-muted);
+  --color-plate-line: var(--plate-line);
+  --color-tier-bronze: var(--tier-bronze);
+  --color-tier-silver: var(--tier-silver);
+  --color-tier-gold: var(--tier-gold);
+
+  /* Shape and type. Changing the scale here restyles every rounded-* and text-* in the app. */
+  --radius-lg: 4px; --radius-xl: 4px; --radius-2xl: 4px; --radius-3xl: 4px;
+  --font-sans: var(--font-saira), system-ui, sans-serif;
+  --font-weight-black: 800;
+  --text-2xl: 1.5625rem; --text-3xl: 1.953rem;
+  /* Whole pixels, or a scrolling column cannot show the last fraction of one. */
+  --text-2xl--line-height: 2rem; --text-3xl--line-height: 2.25rem;
 }
