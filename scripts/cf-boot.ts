@@ -2,7 +2,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { adjust } from "../app/lib/adjust";
+import { addDays, localToday } from "../app/lib/dates";
 import { hashSecret } from "../app/lib/ids";
+import { credit, totals, voidEntry, type Result } from "../app/lib/ledger";
+import { appPool } from "../db/client";
+import * as schema from "../db/schema";
+import { SEASON_2027 } from "../db/scorecard-2027";
 import { addOrganizer, dbUrl, drop, rebuild, run } from "../tests/e2e/db";
 
 // Boots this checkout for cf:change and cf:screenshot (see CHANGE.md): a
@@ -18,6 +25,86 @@ const ORGANIZER = "organizer@example.com";
 const LINK = "fake-alpha";
 const PID_FILE = ".next/cf-boot.pid";
 const LOG_FILE = ".next/cf-boot.log";
+
+// Points for the screenshots, on top of the seed: each PAX's final total, and on
+// how many of the season's days so far each line is logged. One correction makes
+// up the difference. PAX not listed here stay as seeded.
+const SPREAD = [
+  // PAX, total, q, second-f, one-on-one, serve, outpost
+  ["fake-pax-1", 53, 6, 4, 3, 3, 2], // Fake Alpha, the viewer
+  ["fake-pax-2", 78, 9, 8, 6, 4, 3], // Fake Bravo
+  ["fake-pax-3", 104, 11, 11, 9, 6, 4], // Fake Charlie
+  ["fake-pax-4", 53, 7, 5, 4, 2, 1], // Fake Delta, tied with the viewer
+  ["fake-pax-5", 56, 6, 6, 4, 2, 2], // Fake Echo
+  ["fake-pax-6", 41, 5, 4, 3, 1, 1], // Fake Foxtrot
+  ["fake-pax-12", 0, 0, 0, 0, 0, 0], // Fake Lima
+] as const;
+const SPREAD_LINES = ["q", "second-f", "one-on-one", "serve", "outpost"] as const;
+
+/** Writes the spread through the app's own code, so every cap holds. */
+async function spread() {
+  await run(
+    DATABASE,
+    "insert into ao (id, name, kind, meets_on) values ('fake-ao-outpost', 'Fake Outpost Ridge', 'outpost', '{0,1,2,3,4,5,6}')",
+  );
+  const pool = appPool(dbUrl(DATABASE));
+  const db = drizzle({ client: pool, schema, casing: "snake_case" });
+  const saved = async (writing: Promise<Result>) => {
+    const result = await writing;
+    if (!result.ok) throw new Error(`Spread: ${result.reason}`);
+    return result.entry;
+  };
+  // The same season seed-fake just made: it started 14 days ago.
+  const today = localToday(SEASON_2027.timezone);
+  const seasonId = `fake-${addDays(today, -14)}`;
+  const tap = (paxId: string, slug: string, day: string, more: { aoId?: string; note?: string } = {}) =>
+    saved(
+      credit(db, {
+        paxId,
+        activityId: `${seasonId}-${slug}`,
+        day,
+        source: "pax",
+        actor: `pax:${paxId}`,
+        requestId: `cf-${paxId}-${slug}-${day}`,
+        ...more,
+      }),
+    );
+  try {
+    for (const [paxId, , ...counts] of SPREAD) {
+      for (const [line, slug] of SPREAD_LINES.entries()) {
+        for (let i = 0; i < counts[line]; i++) {
+          // Evenly back from today, one per day.
+          const day = addDays(today, -Math.floor((i * 15) / counts[line]));
+          await tap(paxId, slug, day, {
+            aoId: slug === "outpost" ? "fake-ao-outpost" : slug === "q" ? "fake-ao-1" : undefined,
+            note: paxId === "fake-pax-2" && slug === "serve" && i === 0 ? "Fake note for screenshots" : undefined,
+          });
+        }
+      }
+    }
+    // One entry an organizer undid.
+    const mistake = await tap("fake-pax-1", "eight-mile", addDays(today, -2));
+    await saved(
+      voidEntry(db, {
+        entryId: mistake.id,
+        actor: "cf-boot",
+        source: "organizer",
+        requestId: "cf-void",
+        note: "Fake reason: logged by mistake",
+      }),
+    );
+    const now = new Map((await totals(db, seasonId)).map((t) => [t.paxId, t.points]));
+    for (const [paxId, total] of SPREAD) {
+      const points = total - (now.get(paxId) ?? 0);
+      if (points)
+        await saved(
+          adjust(db, { paxId, points, day: today, note: "Fake correction for screenshots", actor: "cf-boot", requestId: `cf-total-${paxId}` }),
+        );
+    }
+  } finally {
+    await pool.end();
+  }
+}
 
 const env = {
   PATH: process.env.PATH,
@@ -53,6 +140,7 @@ async function up() {
     [hashSecret(LINK)],
   );
   await addOrganizer(DATABASE, ORGANIZER);
+  await spread();
   execFileSync("npx", ["next", "build"], { env, stdio: "inherit" });
 
   const log = openSync(LOG_FILE, "w");

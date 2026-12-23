@@ -24,7 +24,7 @@ change_config:
             wait_for_selector: 'nav a[href="/log"][aria-current="page"]'
           - url: /cf-boot/organizer
             submit_selector: 'a[href="/organizer"]'
-            wait_for_selector: 'a[href="/organizer/activity"]'
+            wait_for_selector: 'a[href="/organizer/specials"]'
     browserless:
       # cf:screenshot photographs these same routes and sizes.
       routes:
@@ -36,7 +36,7 @@ change_config:
         # wait_for names something only a signed-in person sees there.
         - { path: /log, auth: true, wait_for: 'nav a[href="/log"][aria-current="page"]' }
         - { path: /me, auth: true, wait_for: 'nav a[href="/me"][aria-current="page"]' }
-        - { path: /organizer, auth: true, wait_for: 'a[href="/organizer/activity"]' }
+        - { path: /organizer, auth: true, wait_for: 'a[href="/organizer/specials"]' }
       viewports:
         - { name: phone, width: 390, height: 844 }
         - { name: desktop, width: 1280, height: 800 }
@@ -48,7 +48,7 @@ change_config:
             wait_for_selector: 'nav a[href="/log"][aria-current="page"]'
           - url: /cf-boot/organizer
             submit_selector: 'a[href="/organizer"]'
-            wait_for_selector: 'a[href="/organizer/activity"]'
+            wait_for_selector: 'a[href="/organizer/specials"]'
     k6:
       # Two readers for 15 seconds, on the public page that reads the database.
       env: { HEALTH_PATH: /scorecard, VUS: "2", DURATION: "15s" }

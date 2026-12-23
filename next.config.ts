@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
-  // 2026 profiles read the deleted Google Sheet. Temporary until 2027 opens.
+  // 2026 profile links. They have no page any more.
   redirects: () =>
     Promise.resolve([
       { source: "/profile/:path*", destination: "/", permanent: false },
