@@ -2,8 +2,7 @@
 // it. Tier names, dates and caps all come from the season and rule rows: nothing
 // in this file knows a tier name, an activity slug or a 2027 date.
 import type { Tier } from "@/db/schema";
-import { addDays, weekStart } from "./dates";
-import { aosFor, isUsedUp, lineOn, progressText, type AoChoice, type LiveCredit, type LogLine } from "./log-lines";
+import { longDay } from "./log-lines";
 
 const byPoints = (tiers: Tier[]) => [...tiers].sort((a, b) => a.points - b.points);
 
@@ -50,69 +49,6 @@ export function plateLine(total: number, tiers: Tier[], posts: number): string {
   if (total <= 0 && posts === 0) return "Your first post starts it";
   if (total < 10 && !reached) return `${posts} ${posts === 1 ? "post" : "posts"} in. ${next.name} is at ${next.points}`;
   return `${reached ? `${reached}. ` : ""}${next.away} to ${next.name}`;
-}
-
-/**
- * "Iron Clad 2027: 82 points so far, Silver reached. 18 to Gold." Built from
- * the season name, the total and the tiers, so it names no one and links to
- * nothing. `final` drops "so far" and the way to the next tier.
- */
-export function progressSentence(input: { seasonName: string; total: number; tiers: Tier[]; final: boolean }): string {
-  const { seasonName, total, tiers, final } = input;
-  const points = `${total} ${total === 1 ? "point" : "points"}`;
-  const reached = tierOf(total, tiers);
-  const next = final ? null : nextTier(total, tiers);
-  const head = `${seasonName}: ${points}${final ? "" : " so far"}`;
-  return `${head}${reached ? `, ${reached} reached` : ""}.${next ? ` ${next.away} to ${next.name}.` : ""}`;
-}
-
-/** How many days back My page looks for a day with no post. */
-export const RECENT_DAYS = 7;
-
-/**
- * Days in the RECENT_DAYS before today, inside the season, with no live post.
- * Newest first. Today is never listed. In the grace days the look-back is the
- * last days of the season itself. Null when none of those days is a season
- * day yet (the first day), so there is nothing to praise or list.
- */
-export function recentNoPostDays(
-  live: Pick<LiveCredit, "day" | "isPost">[],
-  s: { startsOn: string; endsOn: string },
-  today: string,
-): string[] | null {
-  const posted = new Set(live.filter((c) => c.isPost).map((c) => c.day));
-  const days: string[] = [];
-  let checked = false;
-  for (let i = 1; i <= RECENT_DAYS; i++) {
-    const day = addDays(today, -i);
-    if (day < s.startsOn || day > s.endsOn) continue;
-    checked = true;
-    if (!posted.has(day)) days.push(day);
-  }
-  return checked ? days : null;
-}
-
-export type WeekDay = {
-  day: string;
-  /** posted: a live post. open: a past day with none. today: none yet. later: not here yet. off: outside the season. */
-  state: "posted" | "open" | "today" | "later" | "off";
-};
-
-/** Monday to Sunday of the week that holds `today`, and how each day stands for a post. */
-export function weekOf(
-  live: Pick<LiveCredit, "day" | "isPost">[],
-  s: { startsOn: string; endsOn: string },
-  today: string,
-): WeekDay[] {
-  const posted = new Set(live.filter((c) => c.isPost).map((c) => c.day));
-  const state = (day: string): WeekDay["state"] => {
-    if (day < s.startsOn || day > s.endsOn) return "off";
-    if (posted.has(day)) return "posted";
-    if (day === today) return "today";
-    return day < today ? "open" : "later";
-  };
-  const monday = weekStart(today);
-  return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((day) => ({ day, state: state(day) }));
 }
 
 /** The cookie that holds a PAX's goal on one device: `<seasonId>:<tier name>`. */
@@ -188,83 +124,26 @@ export function paceOf(input: {
   return { kind: "weekly", gap, perWeek: Math.ceil((gap * 7) / daysLeft) };
 }
 
-export type Unclaimed = {
-  id: string;
-  name: string;
-  /** What is still open, or null when the rule pays 0, so no number is shown. */
-  points: number | null;
-  left: number;
-  /** The day the link opens. Never a deadline. */
-  openDay: string;
-  /** A counter's "37 of 100 miles". Null for the rest. */
-  progress: string | null;
-};
+/** A week's ask above this says nothing: it does not encourage anyone. */
+const MOST_SAID = 10;
 
 /**
- * Points still open from lines the rule version in force allows a finite
- * number of times: claims with a seasonCap or a season cap period (lifetime
- * max = min(seasonCap ?? Infinity, capPeriod === "season" ? capCount : Infinity),
- * minus live credits), and counters not at target and not awardRemoved.
- * Award and habit lines are left out.
- *
- * openDay is the latest day from line.from to min(line.to, today) that still
- * has capacity under the ordinary form's cap logic: lineOn(line, day) is not
- * null and isUsedUp is false. A line with an AO and a per-AO cap is judged on
- * full that day only when every AO it offers is full. A line
- * with no such day is left out. points is what the rule pays on openDay per
- * claim, times left; null when that rule pays 0.
+ * One encouraging line about the pace to the goal, or null when the number in it
+ * is above MOST_SAID. This line never compares with other PAX. That lives on Board.
  */
-export function unclaimedOf(
-  lines: LogLine[],
-  live: LiveCredit[],
-  aos: AoChoice[],
-  today: string,
-): { rows: Unclaimed[]; points: number } {
-  const rows: Unclaimed[] = [];
-  for (const line of lines) {
-    if (line.kind === "award") continue;
-    if (line.kind === "counter" && (line.awardRemoved || line.rules.length === 0)) continue;
-    const mine = live.filter((c) => c.activityId === line.id);
-    const last = line.to < today ? line.to : today;
-    for (let day = last; day >= line.from; day = addDays(day, -1)) {
-      const dayLine = lineOn(line, day);
-      if (!dayLine) continue;
-      if (line.kind === "counter") {
-        if (dayLine.target === null || line.soFar >= dayLine.target) break;
-        rows.push({
-          id: line.id,
-          name: line.name,
-          points: dayLine.points > 0 ? dayLine.points : null,
-          left: 1,
-          openDay: day,
-          progress: progressText({ soFar: line.soFar, target: dayLine.target, unit: line.unit }),
-        });
-        break;
-      }
-      const max = Math.min(
-        dayLine.seasonCap ?? Infinity,
-        dayLine.capPeriod === "season" ? dayLine.capCount : Infinity,
-      );
-      // A habit line has no lifetime limit, so there is nothing left to claim.
-      if (max === Infinity) break;
-      const left = max - mine.length;
-      if (left <= 0) break;
-      const places = line.aoKind && dayLine.perAo ? aosFor(line, aos) : [];
-      const used =
-        places.length > 0
-          ? places.every((a) => isUsedUp(dayLine, live, day, a.id))
-          : isUsedUp(dayLine, live, day, null);
-      if (used) continue;
-      rows.push({
-        id: line.id,
-        name: line.name,
-        points: dayLine.points > 0 ? dayLine.points * left : null,
-        left,
-        openDay: day,
-        progress: null,
-      });
-      break;
-    }
+export function paceLine(pace: Pace, goal: string): string | null {
+  switch (pace.kind) {
+    case "before":
+      return "The pace shows once the challenge opens.";
+    case "reached":
+      return `${goal} reached.`;
+    case "weekly":
+      return pace.perWeek > MOST_SAID
+        ? null
+        : `About ${pace.perWeek} ${pace.perWeek === 1 ? "point" : "points"} a week from here gets you to ${goal}.`;
+    case "final-week":
+      return pace.gap > MOST_SAID ? null : `${pace.gap} more by ${longDay(pace.by)} gets you to ${goal}.`;
+    case "grace":
+      return pace.gap > MOST_SAID ? null : `${pace.gap} more logged by ${longDay(pace.lastDay)} gets you to ${goal}.`;
   }
-  return { rows, points: rows.reduce((sum, r) => sum + (r.points ?? 0), 0) };
 }

@@ -8,6 +8,7 @@ import {
   aosFor,
   goalState,
   isLoggedOut,
+  LOGGED_BY,
   lineNewest,
   lineOn,
   monthDay,
@@ -19,7 +20,6 @@ import {
   type LogLine,
 } from "@/app/lib/log-lines";
 import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "./log-line";
-import { LOGGED_BY } from "./main-button";
 import { UndoButton } from "./undo-button";
 
 type RowActions = {

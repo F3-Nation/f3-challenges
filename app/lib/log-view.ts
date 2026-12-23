@@ -234,7 +234,11 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
 export type HistoryRow = {
   id: string;
   day: string;
+  kind: "credit" | "adjust" | "progress";
+  source: LiveCredit["source"];
   name: string;
+  isPost: boolean;
+  slug: string | null;
   aoName: string | null;
   points: number;
   /** For a counter's amount, "12 miles". Null for the rest. */
@@ -260,7 +264,10 @@ export type History = {
   rows: HistoryRow[];
 };
 
-/** One PAX's own rows for the current season, newest day first. */
+/**
+ * One PAX's own rows for the current season, newest day first.
+ * Holds notes and undone rows. Never use it for another PAX: see app/lib/pax-view.ts.
+ */
 export async function loadHistory(db: Db, paxId: string, now = new Date()): Promise<History | null> {
   const s = await currentSeason(db, now);
   if (!s) return null;
@@ -274,6 +281,8 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
         e: ledgerEntry,
         activityName: activity.name,
         activityKind: activity.kind,
+        slug: activity.slug,
+        isPost: activity.isPost,
         unit: activity.unit,
         aoName: ao.name,
         voidSource: v.source,
@@ -303,7 +312,9 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
     seasonName: s.name,
     total: mine.at(0)?.points ?? 0,
     tiers: s.tiers,
-    rows: rows.map(({ e, activityName, activityKind, unit, aoName, voidSource }) => {
+    rows: rows.map(({ e, activityName, activityKind, slug, isPost, unit, aoName, voidSource }) => {
+      // The where clause leaves these out. Here so the compiler checks the kinds that are left.
+      if (e.kind === "void") throw new Error("A void row reached history");
       const voidedBy = !voidSource
         ? null
         : voidSource === "pax"
@@ -314,6 +325,10 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
       return {
         id: e.id,
         day: e.activityDate,
+        kind: e.kind,
+        source: e.source,
+        isPost: isPost ?? false,
+        slug,
         name:
           e.kind === "adjust"
             ? "Correction by an organizer"

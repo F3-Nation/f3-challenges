@@ -2,16 +2,9 @@
 
 import type { FormEvent } from "react";
 import { Check } from "@phosphor-icons/react";
-import type { LiveCredit, MainState } from "@/app/lib/log-lines";
+import { LOGGED_BY, type LiveCredit, type MainState } from "@/app/lib/log-lines";
 import { SEEN } from "@/app/lib/privacy";
 import { UndoButton } from "./undo-button";
-
-/** Who logged a post the PAX did not tap themselves. Only their own taps can be undone. */
-export const LOGGED_BY: Partial<Record<LiveCredit["source"], string>> = {
-  organizer: "Logged by an organizer",
-  f3nation: "From the backblast",
-  form: "From the form",
-};
 
 const WORDS = {
   "no-ao": "Pick your AO",

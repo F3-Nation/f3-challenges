@@ -104,6 +104,12 @@ export type LiveCredit = {
   /** What the ledger row paid. */
   points: number;
 };
+/** Who logged a row the PAX did not tap themselves. Only their own taps can be undone. */
+export const LOGGED_BY: Partial<Record<LiveCredit["source"], string>> = {
+  organizer: "Logged by an organizer",
+  f3nation: "From the backblast",
+  form: "From the form",
+};
 export type AoChoice = { id: string; name: string; kind: "regular" | "black_ops" | "outpost"; meetsOn: number[] | null };
 export type DayChoice = { day: string; label: string };
 

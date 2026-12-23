@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NEW_DAY } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
@@ -9,6 +9,9 @@ import { NEW_DAY_MESSAGE, useViewDay } from "./new-day-check";
 
 export const NOT_SAVED =
   "That did not save. Check your signal and tap again. A second tap will not count twice.";
+
+/** A tap on Undo this soon after a save or an undo is the same tap, landing again. */
+export const UNDO_WAIT_MS = 1000;
 
 /**
  * Undo for one entry. The request id is kept until an undo succeeds, so a tap
@@ -37,6 +40,14 @@ export function UndoButton({
   const router = useRouter();
   const requestId = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // A disabled button drops focus. One that failed takes it back, for the next try.
+  const failed = useRef(false);
+  useEffect(() => {
+    if (busy || !failed.current) return;
+    failed.current = false;
+    if (!document.activeElement || document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+  }, [busy]);
   // An error belongs to the day it happened on, and goes when the day turns.
   const [message, setMessage] = useState<{ text: string; error: boolean; viewDay: string } | null>(null);
   const shown = message && (!message.error || message.viewDay === view.viewDay) ? message : null;
@@ -64,11 +75,13 @@ export function UndoButton({
         view.newDay();
         say(NEW_DAY_MESSAGE, false);
       } else {
+        failed.current = true;
         say(result.reason, true);
         // Most often undone on another phone or tab, so this page is behind.
         router.refresh();
       }
     } catch {
+      failed.current = true;
       say(NOT_SAVED, true);
     } finally {
       setBusy(false);
@@ -78,6 +91,7 @@ export function UndoButton({
   return (
     <span className="contents">
       <button
+        ref={button}
         type="button"
         onClick={() => void undo()}
         disabled={busy || view.locked}

@@ -24,11 +24,7 @@ describe("the text in the code", () => {
         goals: "Season goals",
       },
       me: {
-        awards: "Awards on the way",
-        restDays: "Rest days show here too. Tap a day you worked out to log it.",
-        allPosted: "Every day this past week has a post. Nice work.",
         goal: "Your goal",
-        openPoints: "Points still open",
         reminder: "Add a daily reminder to your calendar",
         history: "Your history",
         historyEmpty: "Nothing logged yet.",

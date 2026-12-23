@@ -1,17 +1,18 @@
 "use client";
 
-import { createContext, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, use, useRef, useState, type ReactNode } from "react";
 import { LogNotice, type Notice } from "@/app/log/log-notice";
-import { UndoButton } from "@/app/log/undo-button";
+import { UNDO_WAIT_MS, UndoButton } from "@/app/log/undo-button";
 
-type OnUndone = (total: number, awards?: string) => void;
+type Undos = { onUndone: (what: string, awards?: string) => void; ignore: () => boolean };
 
-const Undone = createContext<OnUndone>(() => {});
+const Undone = createContext<Undos>({ onUndone: () => {}, ignore: () => false });
 
 /**
  * The history and its heading. A row leaves the list when its PAX undoes it,
- * and its button with it, so the heading takes the focus and the notice from
- * /log says what happened, on screen however far down the row was.
+ * and its button with it, so the heading takes the focus and a notice says what
+ * left, on screen however far down the row was. It stays drawn when the list is
+ * empty, so the last Undo keeps both.
  */
 export function History({ heading, children }: { heading: string; children: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);
@@ -20,10 +21,16 @@ export function History({ heading, children }: { heading: string; children: Reac
     setNotice(next);
     ref.current?.focus({ preventScroll: true });
   };
-  const undone: OnUndone = (total, awards) => show({ kind: "undone", total, awards });
+  // The next row moves up to where the finger is, so a repeat tap does nothing for a moment.
+  const justUndone = useRef(false);
+  const onUndone: Undos["onUndone"] = (what, awards) => {
+    justUndone.current = true;
+    window.setTimeout(() => (justUndone.current = false), UNDO_WAIT_MS);
+    show({ kind: "undone", what, awards });
+  };
   return (
-    <Undone value={undone}>
-      <h2 ref={ref} tabIndex={-1} className="text-lg font-black outline-none">
+    <Undone value={{ onUndone, ignore: () => justUndone.current }}>
+      <h2 ref={ref} tabIndex={-1} className="text-xl outline-none">
         {heading}
       </h2>
       {children}
@@ -32,7 +39,8 @@ export function History({ heading, children }: { heading: string; children: Reac
   );
 }
 
-export function HistoryUndo(props: Pick<ComponentProps<typeof UndoButton>, "entryId" | "what">) {
-  const undone = use(Undone);
-  return <UndoButton quiet {...props} onDone={undone} />;
+/** `what` names the entry on its button; `gone` names it in the notice. */
+export function HistoryUndo({ entryId, what, gone }: { entryId: string; what: string; gone: string }) {
+  const { onUndone, ignore } = use(Undone);
+  return <UndoButton quiet entryId={entryId} what={what} ignore={ignore} onDone={(_, awards) => onUndone(gone, awards)} />;
 }

@@ -11,15 +11,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 const goalCard = (page: Page) => page.getByRole("region", { name: "Your goal" });
-const week = (page: Page) => page.getByRole("region", { name: "Your week" });
 const goalButtons = (page: Page) => goalCard(page).locator("form").getByRole("button");
 const paceLine = (page: Page) => goalCard(page).locator("[data-pace]");
-
-/** Unfolds last week's days, when there are any. On a Monday they are the only ones. */
-async function showLastWeek(page: Page) {
-  const summary = week(page).locator("summary");
-  if (await summary.count()) await summary.click();
-}
 
 const ofTier = (name: string) => new RegExp(`^${name} `);
 
@@ -75,9 +68,8 @@ test("the reminder link downloads a calendar file with no personal link in it", 
   expect(body).not.toContain("/p/");
 });
 
-test("the chips, goal buttons and links are 44 px tall, and nothing overflows at 390 px", async ({ page }) => {
-  await showLastWeek(page);
-  await page.locator("summary", { hasText: "Points still open" }).click();
+test("the goal buttons, folds and links are 44 px tall, and nothing overflows at 390 px", async ({ page }) => {
+  for (const summary of await page.locator("main summary").all()) await summary.click();
   const targets = page.locator("main").locator("a:visible, button:visible, summary:visible");
   expect(await targets.count()).toBeGreaterThan(3);
   for (const target of await targets.all()) {
@@ -85,20 +77,4 @@ test("the chips, goal buttons and links are 44 px tall, and nothing overflows at
   }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-});
-
-test("when the browser refuses to copy, the first press shows the sentence selected", async ({ page }) => {
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: () => Promise.reject(new Error("refused")) },
-      configurable: true,
-    });
-  });
-  await page.getByRole("button", { name: "Copy my progress" }).click();
-  const refused = page.getByRole("alert").filter({ hasText: "did not let the page copy" });
-  await expect(refused).toBeVisible();
-  const sentence = refused.locator("xpath=following-sibling::p[1]");
-  const words = (await sentence.textContent())!.trim();
-  expect(words.length).toBeGreaterThan(0);
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim())).toBe(words);
 });

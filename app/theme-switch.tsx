@@ -69,7 +69,7 @@ export function ThemeSwitch() {
   return (
     <fieldset>
       <legend className="text-sm font-bold uppercase tracking-wide text-ink-muted">Theme</legend>
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         {CHOICES.map(({ value, label }) => (
           <button
             key={value}
@@ -77,7 +77,7 @@ export function ThemeSwitch() {
             data-theme-choice={value}
             aria-pressed={current === null ? undefined : current === value}
             onClick={() => choose(value)}
-            className="min-h-11 rounded-xl border border-line-strong px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            className="min-h-11 min-w-20 flex-1 rounded-xl border border-line-strong px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {label}
           </button>

@@ -296,6 +296,31 @@ export async function gauntletWaiting(db: Db, paxId: string, seasonId: string): 
   return due ? { month: due.month } : null;
 }
 
+/**
+ * The AOs still to post at for the season-long Gauntlet, A to Z, judged against
+ * the list the evaluator uses. Null when there is nothing to go for: no AOs on
+ * the list, the season over, or a Gauntlet or Modified Gauntlet already live.
+ */
+export async function gauntletToGo(
+  db: Db,
+  paxId: string,
+  seasonId: string,
+  now = new Date(),
+): Promise<{ name: string }[] | null> {
+  const s = await seasonDates(db, seasonId);
+  if (!s || localToday(CENTRAL, now) > s.endsOn) return null;
+  const state = await loadAwardState(db, paxId, s, now);
+  if (state.awards.some((a) => a.slug === GAUNTLET || a.slug === MODIFIED)) return null;
+  const list = state.lists.at(-1)?.aoIds ?? state.current;
+  if (list.length === 0) return null;
+  const posted = aoSet(state.posts);
+  return db
+    .select({ name: ao.name })
+    .from(ao)
+    .where(inArray(ao.id, list.filter((id) => !posted.has(id))))
+    .orderBy(asc(ao.name));
+}
+
 export type PaidAward = LedgerRow & { slug: string };
 /** `replaced`: a Modified the Gauntlet replaced, rather than one an undo broke. */
 export type VoidedAward = LiveAward & { replaced: boolean };
@@ -638,7 +663,7 @@ export function sundaySixPack(days: number, today: string, s: { startsOn: string
 }
 
 /**
- * What /me shows under the total. On a Sunday the 6 Pack line says how the
+ * The 6 Pack and Gauntlet lines under Season goals on /log. On a Sunday the 6 Pack line says how the
  * week that just ended went: Sunday never counts, and Monday starts the next.
  * On a month's list day the Gauntlet list can still change, so its line says
  * the month is worked out from tomorrow.

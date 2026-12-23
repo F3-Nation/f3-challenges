@@ -31,14 +31,13 @@ import { pointsText } from "./log-line";
 import { LogNotice, type Notice, type Sent } from "./log-notice";
 import { MainButton } from "./main-button";
 import { useViewDay } from "./new-day-check";
+import { UNDO_WAIT_MS } from "./undo-button";
 import { WeekStrip } from "./week-strip";
 
 /** What a save that got no answer says. Try again sends the same request id, so it cannot count twice. */
 const NO_ANSWER = "That did not save. Check your signal.";
 /** The server's refusals that mean the entry is already there, so the page is behind. */
 const ALREADY_THERE = /^(Already logged|Limit reached)/;
-/** A tap on Undo this soon after a save is the save's own tap, landing again. */
-const UNDO_WAIT_MS = 1000;
 
 type Props = {
   lines: LogLine[];
