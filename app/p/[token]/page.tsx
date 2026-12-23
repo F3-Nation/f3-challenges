@@ -28,14 +28,14 @@ export default async function PersonalLink({
 
   if (!found) {
     return (
-      <main className="mx-auto max-w-md p-6">
+      <main className="mx-auto max-w-md px-4.5 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))] max-[359px]:px-3.5">
         <h1 className="text-2xl font-bold">This link no longer works</h1>
         <p className="mt-2">Ask an organizer in Slack for a new one.</p>
       </main>
     );
   }
   return (
-    <main className="mx-auto max-w-md p-6">
+    <main className="mx-auto max-w-md px-4.5 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))] max-[359px]:px-3.5">
       <h1 className="text-2xl font-bold">Iron Clad 2027</h1>
       <form action={signIn} className="mt-6">
         <button className="w-full rounded-xl bg-accent py-4 text-lg font-semibold text-on-accent">

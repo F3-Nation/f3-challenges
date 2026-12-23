@@ -36,30 +36,8 @@ test("on a wide screen /log puts the log button beside the Also log list, and it
   await expect(page.getByText(/^Undone\./)).toBeVisible();
 });
 
-test("in a short window the /log column scrolls to its log button, and the notice stays in view", async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 360 });
-  await page.goto("/log");
-  await page.getByRole("combobox", { name: "AO" }).selectOption({ index: 1 });
-  const main = page.locator("[data-main-action]");
-  await main.click();
-  const logged = page.getByRole("status").filter({ hasText: /^Logged:/ });
-  await expect(logged).toBeVisible();
-
-  // Far enough down that the column is stuck, then a wheel turn over the column.
-  await page.evaluate(() => window.scrollTo(0, 400));
-  // The tap scrolled the column to the button, so put the column back to its top.
-  await page.getByRole("region", { name: "Your total" }).evaluate((el) => (el.parentElement!.scrollTop = 0));
-  await expect(main).not.toBeInViewport({ ratio: 1 });
-  await page.getByLabel("Day").hover();
-  await page.mouse.wheel(0, 300);
-  await expect(main).toBeInViewport({ ratio: 1 });
-  await expect(logged).toBeInViewport({ ratio: 1 });
-  await logged.getByRole("button", { name: /^Undo/ }).click();
-  await expect(page.getByText(/^Undone\./)).toBeVisible();
-});
-
 for (const [path, left, right] of [
-  ["/me", "Your total", "Your history"],
+  ["/me", "Your week", "Your history"],
   ["/scorecard", "Every day lines", "Specials"],
 ]) {
   test(`on a wide screen ${path} has two columns and no sideways scroll`, async ({ page }) => {
@@ -76,14 +54,22 @@ for (const [path, left, right] of [
   });
 }
 
-test("in a short window the whole left column of /me can be reached while it is stuck", async ({ page }) => {
+test("in a short window /me and /log are reached by scrolling the page, and no column scrolls by itself", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
-  await page.goto("/me");
-  await page.locator("summary", { hasText: /earlier days?$/ }).click();
-  await page.evaluate(() => window.scrollTo(0, 400));
-  const awards = page.getByRole("region", { name: "Awards on the way" });
-  await expect(awards).not.toBeInViewport({ ratio: 1 });
-  await page.getByRole("region", { name: "Your total" }).hover();
-  await page.mouse.wheel(0, 600);
-  await expect(awards).toBeInViewport({ ratio: 1 });
+  for (const path of ["/me", "/log"]) {
+    await page.goto(path);
+    await expect(page.getByRole("region", { name: "Your total" })).toBeVisible();
+    for (const summary of await page.locator("main summary").all()) await summary.click();
+    const scrollers = await page.locator("main").evaluate((main) =>
+      [...main.querySelectorAll("*")]
+        .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)
+        .map((el) => el.outerHTML.slice(0, 120)),
+    );
+    expect(scrollers, path).toEqual([]);
+    // The bottom of each column comes into view with the page's own scroll.
+    for (const last of await page.locator("main button:visible, main a:visible").all()) {
+      await last.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      await expect(last).toBeInViewport({ ratio: 1 });
+    }
+  }
 });

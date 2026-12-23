@@ -13,7 +13,7 @@ export default async function Connect({
 }) {
   const { expired } = await searchParams;
   return (
-    <main className="mx-auto max-w-md p-6">
+    <main className="mx-auto max-w-md px-4.5 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))] max-[359px]:px-3.5">
       <h1 className="text-2xl font-bold">Connect this app</h1>
       {expired ? (
         <p role="alert" className="mt-2 font-semibold text-danger-ink">

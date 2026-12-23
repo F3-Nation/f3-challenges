@@ -41,7 +41,7 @@ export default async function Roster() {
           {rows.length === 0 && <li className="p-3">Nobody is on the roster yet.</li>}
         </ul>
 
-        <div className="lg:sticky lg:top-4">
+        <div>
           <h2 className="mt-8 text-lg font-bold lg:mt-4">Add PAX</h2>
           <p className="mb-2 text-sm text-ink-muted">F3 names only. A name already on the roster is skipped, in any letter case.</p>
           <RosterImport />

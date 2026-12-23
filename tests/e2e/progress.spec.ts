@@ -84,7 +84,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await logged.getByRole("button", { name: "Undo" }).click();
   await expect(undone).toHaveText(`Undone. Total ${before + 10}.`);
   await pax.goto("/me");
-  await expect(shownTotal).toHaveText(`${before + 10}points`);
+  await expect(shownTotal).toHaveText(`${before + 10} points`);
   const fifty = pax.getByRole("listitem").filter({ hasText: name }).filter({ hasText: /(?<!\d)50 miles/ });
   await fifty.getByRole("button", { name: "Undo" }).click();
   // What the PAX undid leaves the list. The bonus it took along stays, with the reason.
@@ -92,7 +92,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await expect(undone).toHaveText(`Undone. Total ${before}.`);
   await expect(pax.getByRole("heading", { name: "Your history" })).toBeFocused();
   await expect(pax.getByRole("listitem").filter({ hasText: `${name}, target reached` })).toContainText("Undone by the system");
-  await expect(shownTotal).toHaveText(`${before}points`);
+  await expect(shownTotal).toHaveText(`${before} points`);
 
   // Across it again.
   await pax.goto("/log");

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { isRealDate } from "@/app/lib/dates";
 import { loadCopy } from "@/app/lib/load-copy";
-import { loadLogView } from "@/app/lib/log-view";
+import { loadLogView, loadWing } from "@/app/lib/log-view";
+import { plateLine, wingFill } from "@/app/lib/path";
 import { currentPax } from "@/app/lib/pax-session";
-import { Nav } from "@/app/nav";
-import { TierProgress } from "@/app/tier-progress";
+import { Frame } from "@/app/frame";
+import { Plate } from "@/app/plate";
 import { getDb } from "@/db/client";
 import { LogForm } from "./log-form";
 import { NewDayCheck } from "./new-day-check";
@@ -19,17 +20,17 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
   const who = await currentPax();
   if (!who) redirect("/connect");
   const [view, { log: copy }] = await Promise.all([loadLogView(getDb(), who.id), loadCopy()]);
-  // A link from My page opens on its day, when that is a real day this PAX may pick.
+  // A link from Me opens on its day, when that is a real day this PAX may pick.
   const { day } = await searchParams;
   const initialDay =
     view.state === "open" && typeof day === "string" && isRealDate(day) && view.days.some((d) => d.day === day)
       ? day
       : undefined;
 
+  const fill = view.state === "open" ? wingFill(view.total, view.tiers) : await loadWing(getDb(), who.id);
+
   return (
-    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
-      <Nav current="/log" />
-      <p className="text-sm text-ink-muted">Signed in as {who.name}</p>
+    <Frame tab="log" here="/log" crest={fill} wide>
       <NewDayCheck today={view.today} timezone={view.timezone}>
         {view.state === "closed" ? (
           <>
@@ -39,14 +40,15 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
         ) : (
           <>
             <h1 className="sr-only">Log for {view.seasonName}</h1>
+            <Plate
+              label="Your total"
+              value={view.total}
+              line={plateLine(view.total, view.tiers, view.live.filter((c) => c.isPost).length)}
+              fill={fill}
+            />
             <LogForm
               // Starts the form over when ?day changes, as when the menu's Log link drops it.
               key={typeof day === "string" ? day : ""}
-              total={
-                <section aria-label="Your total" className="mb-6 mt-2 rounded-2xl bg-sunken p-4">
-                  <TierProgress total={view.total} tiers={view.tiers} />
-                </section>
-              }
               lines={view.lines}
               aos={view.aos}
               recentAoIds={view.recentAoIds}
@@ -59,6 +61,6 @@ export default async function Log({ searchParams }: { searchParams: Promise<{ [k
           </>
         )}
       </NewDayCheck>
-    </main>
+    </Frame>
   );
 }
