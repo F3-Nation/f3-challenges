@@ -9,6 +9,7 @@ import { awardTakenBy } from "./progress";
 import {
   amountWithUnit,
   dayChoices,
+  entryName,
   longDay,
   type AoChoice,
   type DayChoice,
@@ -329,12 +330,7 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
         source: e.source,
         isPost: isPost ?? false,
         slug,
-        name:
-          e.kind === "adjust"
-            ? "Correction by an organizer"
-            : activityKind === "counter" && e.kind === "credit"
-              ? `${activityName}, target reached`
-              : (activityName ?? "Entry"),
+        name: entryName(e.kind, activityName, activityKind),
         aoName,
         points: e.points,
         amount: e.kind === "progress" ? amountWithUnit(e.quantity, unit) : null,

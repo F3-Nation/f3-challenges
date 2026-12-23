@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, season, user } from "@/db/schema";
 import { newestFirst, notVoided } from "./ledger";
-import { amountWithUnit } from "./log-lines";
+import { amountWithUnit, entryName } from "./log-lines";
 import { currentSeason } from "./season";
 
 /** The season organizers work in: the current one, else the latest. */
@@ -70,9 +70,8 @@ function rowLabel(
 ): string {
   if (e.kind === "adjust") return "Correction";
   if (e.kind === "void") return "Undo";
-  const name = activityName ?? "Entry";
-  if (e.kind === "progress") return `${name}, ${amountWithUnit(e.quantity, unit)}`;
-  return activityKind === "counter" && e.kind === "credit" ? `${name}, target reached` : name;
+  const name = entryName(e.kind, activityName, activityKind);
+  return e.kind === "progress" ? `${name}, ${amountWithUnit(e.quantity, unit)}` : name;
 }
 
 /** Who did it, in words an organizer can read. `actor` is "pax:<id>", "org:<user id>" or "system:<job>". */

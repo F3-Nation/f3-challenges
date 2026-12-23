@@ -118,3 +118,9 @@ export async function currentPax() {
   const raw = (await cookies()).get(COOKIE)?.value;
   return raw ? findPax(getDb(), raw, "session") : undefined;
 }
+
+/** The signed-in PAX, only when an organizer has them as active. Board, other PAX and pins all start here. */
+export async function activePax() {
+  const who = await currentPax();
+  return who?.status === "active" ? who : undefined;
+}
