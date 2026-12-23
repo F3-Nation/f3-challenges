@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { awardProgress } from "@/app/lib/awards";
 import { NewDayCheck } from "@/app/log/new-day-check";
 import { loadCopy } from "@/app/lib/load-copy";
 import { shortDay } from "@/app/lib/log-lines";
-import { loadHistory, type HistoryRow } from "@/app/lib/log-view";
-import { GOAL_COOKIE, progressSentence } from "@/app/lib/path";
+import { loadHistory, loadWing, type HistoryRow } from "@/app/lib/log-view";
+import { GOAL_COOKIE, plateLine, progressSentence, wingFill } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
 import { seasonPhase } from "@/app/lib/dates";
 import { currentPax } from "@/app/lib/pax-session";
-import { Nav } from "@/app/nav";
+import { Frame } from "@/app/frame";
+import { Plate } from "@/app/plate";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { getDb } from "@/db/client";
 import { History, HistoryUndo } from "./history";
@@ -19,7 +21,7 @@ import { TotalCard } from "./total-card";
 import { WeekCard } from "./week-card";
 
 export const metadata: Metadata = {
-  title: "My page | Iron Clad 2027",
+  title: "Me | Iron Clad 2027",
   robots: { index: false, follow: false },
 };
 
@@ -46,20 +48,28 @@ export default async function Me() {
   for (const row of shown) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
   const days = [...byDay];
   const older = days.slice(RECENT_SHOWN);
+  const fill = history ? wingFill(history.total, history.tiers) : await loadWing(db, who.id);
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12 has-data-notice:pb-28 md:max-w-3xl md:px-8 lg:max-w-6xl">
-      <Nav current="/me" />
-      <h1 className="text-2xl font-black">{who.name}</h1>
+    <Frame tab="me" here="/me" crest={fill} wide>
+      {history ? (
+        <Plate
+          label="Your total"
+          title={who.name}
+          value={history.total}
+          line={plateLine(history.total, history.tiers, path?.posts ?? 0)}
+          fill={fill}
+        />
+      ) : (
+        <h1 className="text-2xl font-black">{who.name}</h1>
+      )}
       {!history ? (
         <p className="mt-2">No challenge is open right now.</p>
       ) : (
         <NewDayCheck today={history.today} timezone={history.timezone}>
-          <div className="lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
-            {/* From lg the column stays put, and scrolls by itself when the window is too short for it. */}
-            <div className="lg:sticky lg:top-4 lg:-mx-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
+          <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
+            <div>
               <TotalCard
-                total={history.total}
                 tiers={history.tiers}
                 path={path}
                 goalHeading={copy.goal}
@@ -72,7 +82,7 @@ export default async function Me() {
               />
               {path && <WeekCard path={path} progress={progress} copy={copy} />}
             </div>
-            <div className="lg:mt-3">
+            <div>
               <History heading={copy.history}>
                 {days.length === 0 && <p className="mt-2">{copy.historyEmpty}</p>}
                 {days.slice(0, RECENT_SHOWN).map(([day, rows]) => (
@@ -95,6 +105,21 @@ export default async function Me() {
         </NewDayCheck>
       )}
       <div className="mt-8 border-t border-line pt-4 lg:max-w-sm">
+        <ul className="mb-2">
+          {[
+            ["/scorecard", "Scorecard"],
+            ["/install", "Put Iron Clad on your home screen"],
+          ].map(([href, label]) => (
+            <li key={href}>
+              <Link
+                href={href}
+                className="inline-flex min-h-11 items-center rounded-lg font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
         <ThemeSwitch />
         {/* In the grace days there is no day left to remind about. */}
         {path && path.phase !== "closing" && (
@@ -106,7 +131,7 @@ export default async function Me() {
           </a>
         )}
       </div>
-    </main>
+    </Frame>
   );
 }
 

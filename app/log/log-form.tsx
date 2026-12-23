@@ -9,7 +9,6 @@ import {
   useState,
   type ComponentProps,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import {
@@ -49,8 +48,6 @@ type Props = {
   /** The date this page was drawn for. It names the weeks in the Day picker. */
   today: string;
   live: LiveCredit[];
-  /** The total and tier card, drawn first; on wide screens it sits in the sticky left column. */
-  total?: ReactNode;
   /** The heading over every line but the post. */
   otherLines: string;
 };
@@ -86,7 +83,7 @@ function Select({ children, ...props }: ComponentProps<"select">) {
  * picked AO and the focus all survive the refresh. Only the day goes back to
  * the new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, total, otherLines }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live, otherLines }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   // By data, never by slug: see postLineOf.
@@ -240,11 +237,8 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
   };
 
   return (
-    // Room under the last line, so the notice never covers it for good.
-    <div className="pb-28 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-10">
-      {/* From lg the column scrolls by itself when the window is too short for it, so its button is always in reach. */}
-      <div className="lg:sticky lg:top-4 lg:-mx-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:px-1">
-        {total}
+    <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
+      <div>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm font-semibold">
             Day
@@ -308,7 +302,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
       </div>
 
       <div>
-        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted lg:mt-2">{otherLines}</h2>
+        <h2 className="mt-8 text-sm font-bold uppercase tracking-wide text-ink-muted min-[1200px]:mt-0">{otherLines}</h2>
         <ul className={LINE_LIST}>{rows(others.filter((l) => !earlier.includes(l)))}</ul>
         {earlier.length > 0 && (
           <details className="mt-4">
@@ -332,8 +326,7 @@ export function LogForm({ lines, aos, recentAoIds, days, initialDay, today, live
   );
 }
 
-// One column on a phone; two side by side on a wide screen.
-const LINE_LIST = "mt-2 space-y-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-3 xl:space-y-0";
+const LINE_LIST = "mt-2 space-y-2";
 
 function LineRow({
   line,

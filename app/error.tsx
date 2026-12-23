@@ -8,7 +8,7 @@ const FORM = process.env.NEXT_PUBLIC_FALLBACK_FORM_URL;
 // the browser already has, which is this error, so it never recovers.
 export default function ErrorPage({ retry }: { error: unknown; retry: () => void }) {
   return (
-    <main className="mx-auto max-w-md p-4 pt-12">
+    <main className="mx-auto max-w-md px-4.5 pt-12 pb-[max(2rem,env(safe-area-inset-bottom))] max-[359px]:px-3.5">
       <h1 className="text-2xl font-black">Logging is down. Nothing you already logged is lost.</h1>
       <p className="mt-2 text-ink-muted">
         {FORM ? "Use the form for now. An organizer adds your points when the app is back." : "Try again in a few minutes."}

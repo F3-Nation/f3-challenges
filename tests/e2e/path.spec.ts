@@ -10,12 +10,12 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/me");
 });
 
-const total = (page: Page) => page.getByRole("region", { name: "Your total" });
+const goalCard = (page: Page) => page.getByRole("region", { name: "Your goal" });
 const week = (page: Page) => page.getByRole("region", { name: "Your week" });
 // A past day with no post is a link to /log?day=YYYY-MM-DD, in the strip or under last week.
 const chips = (page: Page) => week(page).locator('a[href^="/log?day="]');
-const goalButtons = (page: Page) => total(page).locator("form").getByRole("button");
-const paceLine = (page: Page) => total(page).locator("[data-pace]");
+const goalButtons = (page: Page) => goalCard(page).locator("form").getByRole("button");
+const paceLine = (page: Page) => goalCard(page).locator("[data-pace]");
 
 /** Unfolds last week's days, when there are any. On a Monday they are the only ones. */
 async function showLastWeek(page: Page) {

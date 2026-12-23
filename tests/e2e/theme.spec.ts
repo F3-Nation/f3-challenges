@@ -48,7 +48,7 @@ test("headings are set in Saira's condensed width", async ({ page }) => {
   expect(normal).toBeGreaterThan(condensed * 1.1);
 });
 
-test("Dark on My page sets the attribute, paints dark right after load elsewhere, and survives client navigation", async ({ page }) => {
+test("Dark on Me sets the attribute, paints dark right after load elsewhere, and survives client navigation", async ({ page }) => {
   await signIn(page, process.env.E2E_TOKEN_MAIN);
   await page.goto("/me");
   await expect(choice(page, "system")).toHaveAttribute("aria-pressed", "true");
@@ -72,7 +72,7 @@ test("Dark on My page sets the attribute, paints dark right after load elsewhere
   expect(new Set(await bars(page))).toEqual(new Set([BAR.dark]));
 
   // Client navigation renders the server's metas again; they still follow Dark.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My page" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Me", exact: true }).click();
   await expect(page).toHaveURL(/\/me$/);
   await expect.poll(async () => new Set(await bars(page))).toEqual(new Set([BAR.dark]));
 
@@ -83,7 +83,7 @@ test("Dark on My page sets the attribute, paints dark right after load elsewhere
   expect(await pageColor(page)).toBe(LIGHT_PAGE);
 });
 
-test("the switch buttons are 44 px tall and My page does not scroll sideways at 390 px", async ({ page }) => {
+test("the switch buttons are 44 px tall and Me does not scroll sideways at 390 px", async ({ page }) => {
   await signIn(page, process.env.E2E_TOKEN_MAIN);
   await page.goto("/me");
   for (const which of ["system", "light", "dark"] as const) {

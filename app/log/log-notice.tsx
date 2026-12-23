@@ -34,7 +34,7 @@ const LOOK = {
 };
 
 /**
- * What the last tap did. It floats at the bottom of the screen, near the
+ * What the last tap did. It floats above the bottom bar, near the
  * thumb, so showing it, slimming it and closing it never move a Log button
  * that is about to be tapped. A Logged notice slims after FULL_MS and keeps its
  * Undo until it is closed or the next log replaces it. Slimming only hides
@@ -63,7 +63,7 @@ export function LogNotice({
       role={notice.kind === "error" ? "alert" : "status"}
       data-notice
       data-slim={logged ? slim : undefined}
-      className={`fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border-2 pl-4 pr-1 shadow-lg lg:left-auto lg:right-8 lg:mx-0 lg:w-md ${
+      className={`fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border-2 pl-4 pr-1 shadow-lg lg:bottom-6 lg:left-58 lg:right-auto lg:mx-0 lg:w-md ${
         slim ? "py-1" : "py-3"
       } ${LOOK[notice.kind]}`}
     >

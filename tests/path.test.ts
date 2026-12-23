@@ -6,11 +6,13 @@ import {
   crossedTier,
   goalTier,
   paceOf,
+  plateLine,
   progressSentence,
   RECENT_DAYS,
   recentNoPostDays,
   unclaimedOf,
   weekOf,
+  wingFill,
 } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
 import { reminderCalendar, reminderOpen } from "@/app/lib/reminder";
@@ -48,6 +50,51 @@ beforeAll(async () => {
 // The fork season has other tier names, another zone and other dates than 2027.
 const FORK_DAYS = { startsOn: FORK.startsOn, endsOn: FORK.endsOn };
 const post = (day: string): Pick<LiveCredit, "day" | "isPost"> => ({ day, isPost: true });
+
+// Invented tier names, listed out of order: nothing may depend on either.
+const LADDER = [
+  { name: "Tin", points: 75 },
+  { name: "Clay", points: 50 },
+  { name: "Brass", points: 100 },
+];
+
+describe("wingFill", () => {
+  it.each([
+    [-5, [0, 0, 0]],
+    [0, [0, 0, 0]],
+    [25, [0.5, 0, 0]],
+    [49, [0.98, 0, 0]],
+    [50, [1, 0, 0]],
+    [62, [1, 0.48, 0]],
+    [75, [1, 1, 0]],
+    [100, [1, 1, 1]],
+    [130, [1, 1, 1]],
+  ])("fills the bars from the bottom at %i points", (total, bars) => {
+    expect(wingFill(total, LADDER)).toEqual(bars);
+  });
+  it("leaves a bar with no tier empty", () => {
+    expect(wingFill(130, LADDER.slice(0, 2))).toEqual([1, 1, 0]);
+    expect(wingFill(130, [])).toEqual([0, 0, 0]);
+  });
+});
+
+describe("plateLine", () => {
+  it.each([
+    [0, 0, "Your first post starts it"],
+    [0, 2, "2 posts in. Clay is at 50"],
+    [1, 1, "1 post in. Clay is at 50"],
+    [9, 4, "4 posts in. Clay is at 50"],
+    [10, 4, "40 to Clay"],
+    [50, 20, "Clay. 25 to Tin"],
+    [99, 40, "Tin. 1 to Brass"],
+    [100, 40, "Brass, the top tier"],
+  ])("at %i points with %i posts", (total, posts, line) => {
+    expect(plateLine(total, LADDER, posts)).toBe(line);
+  });
+  it("names only the total when the season has no tiers", () => {
+    expect(plateLine(12, [], 3)).toBe("Season total");
+  });
+});
 
 describe("weekOf", () => {
   const s = { startsOn: "2039-03-08", endsOn: "2039-03-12" };

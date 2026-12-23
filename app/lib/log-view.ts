@@ -4,6 +4,7 @@ import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
 import { CENTRAL, editableWindow, lastLoggableDay, localToday } from "./dates";
 import { newestFirst, notVoided, totals } from "./ledger";
+import { wingFill } from "./path";
 import { awardTakenBy } from "./progress";
 import {
   amountWithUnit,
@@ -24,6 +25,14 @@ import { currentSeason, latestStartedSeason } from "./season";
 export async function seasonToday(db: Db, now = new Date()): Promise<string> {
   const s = await currentSeason(db, now);
   return localToday(s?.timezone ?? CENTRAL, now);
+}
+
+/** The rail's crest, for a page that shows no total of its own. Null with no season. */
+export async function loadWing(db: Db, paxId: string, now = new Date()) {
+  const s = (await currentSeason(db, now)) ?? (await latestStartedSeason(db, now));
+  if (!s) return null;
+  const mine = await totals(db, s.id, [paxId]);
+  return wingFill(mine.at(0)?.points ?? 0, s.tiers);
 }
 
 export type LogView = {

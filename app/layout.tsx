@@ -72,6 +72,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "light dark",
+  // Without it the safe-area values are 0 on an iPhone.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: BAR.light },
     { media: "(prefers-color-scheme: dark)", color: BAR.dark },
@@ -84,8 +86,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // While a notice floats at the bottom, a control reached by keyboard scrolls clear of it.
-    <html lang="en" suppressHydrationWarning className={`${saira.variable} has-data-notice:scroll-pb-40`}>
+    // A control reached by keyboard scrolls clear of the bottom bar, and of a notice floating above it.
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${saira.variable} scroll-pb-24 has-data-notice:scroll-pb-44 lg:scroll-pb-8`}
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
 
 const updating = (page: Page) => page.getByText("Updating to today");
 const mainButton = (page: Page) => page.locator("[data-main-action]");
+const menu = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const loggedNotice = (page: Page) => page.getByRole("status").filter({ hasText: /^Logged:/ });
 const notSaved = (page: Page) => page.getByText(/^That did not save/);
 const newDayMessage = (page: Page) =>
@@ -88,7 +89,7 @@ test("a tap on yesterday's page brought back by Back logs nothing and shows toda
   const before = localToday(BEHIND);
   const after = localToday(AHEAD);
   await page.goto("/log");
-  await page.getByRole("link", { name: "My page" }).click();
+  await page.getByRole("link", { name: "Me", exact: true }).click();
   await page.waitForURL("**/me");
 
   // The server's date turns. This phone's clock is a moment behind, so only the server knows.
@@ -240,6 +241,9 @@ test("the Logged notice slims to one line after a few seconds, moves nothing, an
   await expect(notice.getByText(/Total/)).toBeHidden();
   expect((await notice.boundingBox())!.height).toBeLessThan(full);
   expect(await y()).toBe(at);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const [n, bar] = [(await notice.boundingBox())!, (await menu(page).boundingBox())!];
+  expect(n.y + n.height).toBeLessThanOrEqual(bar.y);
   await page.clock.runFor(60_000);
   for (const name of [/^Undo 2ndF event/, "Close this message"]) {
     const box = (await notice.getByRole("button", { name }).boundingBox())!;
@@ -252,7 +256,37 @@ test("the Logged notice slims to one line after a few seconds, moves nothing, an
   await expect(page.getByLabel("Day")).toBeFocused();
 });
 
-test("a button reached by keyboard is never under the Logged notice", async ({ page }) => {
+test("closing a notice at the end of the page moves no line", async ({ page }) => {
+  await page.goto("/log");
+  await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
+  await undoLogged(page);
+  const close = page.getByRole("button", { name: "Close this message" });
+  await expect(close).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = page.locator("main li:visible").last();
+  const at = (await last.boundingBox())!.y;
+  await close.click();
+  await expect(close).toBeHidden();
+  expect((await last.boundingBox())!.y).toBe(at);
+});
+
+test("with text at 200% the total stays on one line and nothing scrolls sideways", async ({ page }) => {
+  for (const path of ["/log", "/me"]) {
+    await page.goto(path);
+    await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+    const number = page.getByRole("region", { name: "Your total" }).getByText(/^\d+ points$/);
+    const lines = await number.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.firstChild!);
+      return range.getClientRects().length;
+    });
+    expect(lines, path).toBe(1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});
+
+test("a button reached by keyboard is never under the Logged notice or the bottom bar", async ({ page }) => {
   await page.goto("/log");
   await page.getByRole("button", { name: "Log 2ndF event", exact: true }).click();
   const notice = loggedNotice(page);
@@ -262,7 +296,8 @@ test("a button reached by keyboard is never under the Logged notice", async ({ p
   for (const button of await buttons.all()) {
     await button.focus();
     const [b, n] = [(await button.boundingBox())!, (await notice.boundingBox())!];
-    expect(b.y + b.height, (await button.getAttribute("aria-label"))!).toBeLessThanOrEqual(n.y);
+    const bar = (await menu(page).boundingBox())!;
+    expect(b.y + b.height, (await button.getAttribute("aria-label"))!).toBeLessThanOrEqual(Math.min(n.y, bar.y));
   }
   await undoLogged(page);
 });
@@ -299,6 +334,51 @@ test("the menu's Log link puts a day picked by hand back to today", async ({ pag
   await expect(dayPicker).not.toHaveValue(today);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Log", exact: true }).click();
   await expect(dayPicker).toHaveValue(today);
+});
+
+for (const width of [320, 390, 1280]) {
+  test(`at ${width} px the menu marks the page, its links are 44 px tall and nothing scrolls sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [path, link, current] of [
+      ["/log", "Log", "page"],
+      ["/me", "Me", "page"],
+      // A screen under Me marks its tab.
+      ["/scorecard", "Me", "true"],
+    ]) {
+      await page.goto(path);
+      await expect(menu(page).getByRole("link", { name: link, exact: true })).toHaveAttribute("aria-current", current);
+      await expect(menu(page).locator("[aria-current]")).toHaveCount(1);
+      for (const tab of await menu(page).getByRole("link").all()) {
+        expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, path).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
+test("Scorecard and Install sit under Me, with a way back", async ({ page }) => {
+  for (const [link, path] of [
+    ["Scorecard", "/scorecard"],
+    ["Put Iron Clad on your home screen", "/install"],
+  ]) {
+    await page.goto("/me");
+    await page.getByRole("link", { name: link }).click();
+    await page.waitForURL(`**${path}`);
+    await expect(menu(page).getByRole("link", { name: "Me", exact: true })).toHaveAttribute("aria-current", "true");
+    await page.getByRole("link", { name: "Back to Me" }).click();
+    await page.waitForURL("**/me");
+  }
+});
+
+test("signed out, the scorecard and Install have no menu, only the way to the front page", async ({ page, context }) => {
+  await context.clearCookies();
+  for (const path of ["/scorecard", "/install"]) {
+    await page.goto(path);
+    await expect(page.getByRole("link", { name: "Front page" })).toHaveAttribute("href", "/");
+    await expect(menu(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Back to Me" })).toHaveCount(0);
+  }
 });
 
 test("each Log button and Undo button names its line", async ({ page }) => {
@@ -404,7 +484,7 @@ test("an undo on my page refused for a new day says so, and the next tap undoes"
   await page.getByLabel(/^AO/).selectOption({ label: "Fake AO East" });
   await mainButton(page).click();
   await expect(loggedNotice(page)).toBeVisible();
-  await page.getByRole("link", { name: "My page" }).click();
+  await page.getByRole("link", { name: "Me", exact: true }).click();
   await page.waitForURL("**/me");
 
   await setZone(MAIN, AHEAD);

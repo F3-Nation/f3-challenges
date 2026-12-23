@@ -5,7 +5,10 @@ import { countText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines"
 import { loadCopy } from "@/app/lib/load-copy";
 import { localToday } from "@/app/lib/dates";
 import { currentSeason } from "@/app/lib/season";
-import { Nav } from "@/app/nav";
+import { loadWing } from "@/app/lib/log-view";
+import { currentPax } from "@/app/lib/pax-session";
+import { Frame } from "@/app/frame";
+import { BackToMe } from "@/app/back-to-me";
 import { getDb } from "@/db/client";
 import { activity, activityRule } from "@/db/schema";
 
@@ -15,14 +18,21 @@ export const dynamic = "force-dynamic";
 
 export default async function Scorecard() {
   const db = getDb();
-  const s = await currentSeason(db);
+  const [s, who] = await Promise.all([currentSeason(db), currentPax()]);
+  // Under Me when signed in. Signed out there is no menu.
+  const frame = {
+    tab: who ? ("me" as const) : null,
+    here: "/scorecard",
+    crest: who ? await loadWing(db, who.id) : null,
+    wide: true,
+  };
   if (!s)
     return (
-      <main className="mx-auto max-w-md p-4 md:max-w-3xl md:px-8 lg:max-w-6xl">
-        <Nav current="/scorecard" />
+      <Frame {...frame}>
+        {who && <BackToMe />}
         <h1 className="text-2xl font-black">Scorecard</h1>
         <p className="mt-2">No challenge is open right now.</p>
-      </main>
+      </Frame>
     );
 
   // Before the season opens, the rules of its first day, so early links see the full card.
@@ -49,12 +59,12 @@ export default async function Scorecard() {
   const section = (name: "core" | "special") => lines.filter((l) => l.a.section === name);
 
   return (
-    <main className="mx-auto max-w-md p-4 pb-12 md:max-w-3xl md:px-8 lg:max-w-6xl">
-      <Nav current="/scorecard" />
+    <Frame {...frame}>
+      {who && <BackToMe />}
       <h1 className="text-2xl font-black">{s.name} scorecard</h1>
       <p className="mt-1 text-ink-muted">{copy.intro}</p>
 
-      <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+      <div className="min-[1200px]:grid min-[1200px]:grid-cols-2 min-[1200px]:items-start min-[1200px]:gap-12">
         {(["core", "special"] as const).map((name) => (
           <section key={name} className="mt-6">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
@@ -92,6 +102,6 @@ export default async function Scorecard() {
           color.
         </p>
       </section>
-    </main>
+    </Frame>
   );
 }

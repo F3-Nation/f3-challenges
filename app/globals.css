@@ -3,10 +3,24 @@
 
 html {
   -webkit-tap-highlight-color: transparent;
+  scroll-padding-top: env(safe-area-inset-top);
 }
 
+/* The page reaches under the status bar and the notch (viewportFit: cover). The
+   bottom is left to the menu bar and to each page without one. */
 body {
   -webkit-font-smoothing: antialiased;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+/* The installed iPhone app writes its status bar in white, so it gets a black strip. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: var(--plate);
+  z-index: 20;
 }
 
 /* Headings use Saira's condensed width. */

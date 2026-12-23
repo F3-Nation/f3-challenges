@@ -30,6 +30,28 @@ export function crossedTier(before: number, after: number, tiers: Tier[]): strin
   return byPoints(tiers).filter((t) => before < t.points && after >= t.points).at(-1)?.name ?? null;
 }
 
+/** How full each of the crest's three bars is. Bar 1 is the lowest tier. A season with fewer tiers leaves the rest empty. */
+export function wingFill(total: number, tiers: Tier[]): [number, number, number] {
+  const ladder = byPoints(tiers);
+  const bar = (i: number) => {
+    const t = ladder[i];
+    if (!t) return 0;
+    const from = i === 0 ? 0 : ladder[i - 1].points;
+    return Math.max(0, Math.min(1, (total - from) / Math.max(1, t.points - from)));
+  };
+  return [bar(0), bar(1), bar(2)];
+}
+
+/** The line under the total. `posts` is how many live posts this PAX has. */
+export function plateLine(total: number, tiers: Tier[], posts: number): string {
+  const next = nextTier(total, tiers);
+  const reached = tierOf(total, tiers);
+  if (!next) return reached ? `${reached}, the top tier` : "Season total";
+  if (total <= 0 && posts === 0) return "Your first post starts it";
+  if (total < 10 && !reached) return `${posts} ${posts === 1 ? "post" : "posts"} in. ${next.name} is at ${next.points}`;
+  return `${reached ? `${reached}. ` : ""}${next.away} to ${next.name}`;
+}
+
 /**
  * "Iron Clad 2027: 82 points so far, Silver reached. 18 to Gold." Built from
  * the season name, the total and the tiers, so it names no one and links to

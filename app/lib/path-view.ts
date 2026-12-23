@@ -19,6 +19,8 @@ export type PathView = {
   pace: Pace | null;
   unclaimed: { rows: Unclaimed[]; points: number };
   total: number;
+  /** Live posts this PAX has, for the line under the total. */
+  posts: number;
 };
 
 /**
@@ -54,5 +56,6 @@ export async function loadPathView(
     pace: goal ? paceOf({ total, goal, today, startsOn, endsOn, lastDay }) : null,
     unclaimed: unclaimedOf(lines, live, aos, today),
     total,
+    posts: live.filter((c) => c.isPost).length,
   };
 }
