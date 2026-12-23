@@ -43,11 +43,8 @@ locals {
   # GOOGLE_SA_JSON and DATABASE_URL_UNPOOLED never load here.
   ssm_names = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL", "F3_NATION_API_KEY"]
 
-  # Before the cutover the host is served by the old opening-page distribution,
-  # which is not managed here. It stays the rollback target until 1.15.
-  old_distribution = "d1zt1798ki03s.cloudfront.net"
-  cloudfront_zone  = "Z2FDTNDATAQYW2"
-  zone_id          = "Z07905843TYUWPBDCDR3R"
+  cloudfront_zone = "Z2FDTNDATAQYW2"
+  zone_id         = "Z07905843TYUWPBDCDR3R"
 }
 
 data "aws_route53_zone" "root" {
@@ -62,8 +59,8 @@ resource "aws_acm_certificate" "site" {
   lifecycle { create_before_destroy = true }
 }
 
-# allow_overwrite: the validation record for local.domain already exists, made
-# for the old distribution's certificate. ACM uses the same one for both.
+# allow_overwrite: the validation record for local.domain was first made for
+# an earlier certificate. ACM uses the same one for both.
 resource "aws_route53_record" "cert" {
   for_each        = { for o in aws_acm_certificate.site.domain_validation_options : o.domain_name => o }
   zone_id         = data.aws_route53_zone.root.zone_id
@@ -240,7 +237,7 @@ resource "aws_route53_record" "site" {
   name     = local.domain
   type     = each.key
   alias {
-    name                   = var.serve_prod_host ? aws_cloudfront_distribution.site.domain_name : local.old_distribution
+    name                   = aws_cloudfront_distribution.site.domain_name
     zone_id                = local.cloudfront_zone
     evaluate_target_health = false
   }
@@ -270,7 +267,7 @@ data "aws_cloudfront_origin_request_policy" "all_but_host" {
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
   is_ipv6_enabled = true
-  aliases         = var.serve_prod_host ? [local.domain, local.old_domain] : []
+  aliases         = [local.domain, local.old_domain]
   comment         = "Iron Clad prod (Next on Lambda)"
   price_class     = "PriceClass_100"
   http_version    = "http2and3"
@@ -325,10 +322,9 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = !var.serve_prod_host
-    acm_certificate_arn            = var.serve_prod_host ? aws_acm_certificate_validation.site.certificate_arn : null
-    ssl_support_method             = var.serve_prod_host ? "sni-only" : null
-    minimum_protocol_version       = var.serve_prod_host ? "TLSv1.2_2021" : "TLSv1"
+    acm_certificate_arn      = aws_acm_certificate_validation.site.certificate_arn
+    ssl_support_method       = "sni-only"
+    minimum_protocol_version = "TLSv1.2_2021"
   }
 }
 
@@ -555,7 +551,7 @@ resource "aws_budgets_budget" "monthly" {
 }
 
 output "url" {
-  value = var.serve_prod_host ? "https://${local.domain}" : "https://${aws_cloudfront_distribution.site.domain_name}"
+  value = "https://${local.domain}"
 }
 output "distribution_id" { value = aws_cloudfront_distribution.site.id }
 output "distribution_domain" { value = aws_cloudfront_distribution.site.domain_name }
