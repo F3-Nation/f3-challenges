@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PlusCircle, User } from "@phosphor-icons/react";
+import { ListNumbers, PlusCircle, User } from "@phosphor-icons/react";
 
 /** Sent when the menu link of the page already open is tapped, so that page can start over. */
 export const NAV_AGAIN = "navagain";
 
 const TABS = [
   { tab: "log", href: "/log", label: "Log", Icon: PlusCircle },
+  { tab: "board", href: "/board", label: "Board", Icon: ListNumbers },
   { tab: "me", href: "/me", label: "Me", Icon: User },
 ];
 

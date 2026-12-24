@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { getBoard } from "@/app/lib/board";
-import { credit, voidEntry } from "@/app/lib/ledger";
+import { credit, totals, voidEntry } from "@/app/lib/ledger";
 import { nextTier, tierOf } from "@/app/lib/path";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, pax, season } from "@/db/schema";
@@ -64,12 +64,15 @@ describe("getBoard", () => {
   it("leaves off pending and hidden PAX, and PAX with no points", async () => {
     const shown = await mk("Fake Shown");
     await give(shown, 5);
-    await give(await mk("Fake Pending", "pending"), 9);
+    const waiting = await mk("Fake Pending", "pending");
+    await give(waiting, 9);
     await give(await mk("Fake Hidden", "hidden"), 9);
     await mk("Fake Silent");
     const names = (await getBoard(db, SEASON)).map((r) => r.name);
     expect(names).toContain("Fake Shown");
     expect(names).not.toContain("Fake Pending");
+    // Left off for waiting, not for having nothing: their points are there.
+    expect((await totals(db, SEASON, [waiting])).at(0)?.points).toBe(9);
     expect(names).not.toContain("Fake Hidden");
     expect(names).not.toContain("Fake Silent");
   });

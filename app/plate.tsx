@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Crest } from "./crest";
 
 /**
- * The black header of Log and Me: one number, one line about it and the crest.
+ * The black header of a PAX screen: one number, one line about it and the crest.
  * It never holds a control. It runs to the edges of a phone's column; from
  * 1024 px it shows the wing alone, because the rail has the crest.
  */

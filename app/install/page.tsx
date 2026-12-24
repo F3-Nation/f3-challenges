@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { currentPax } from "@/app/lib/pax-session";
 import { loadWing } from "@/app/lib/log-view";
 import { Frame } from "@/app/frame";
-import { BackToMe } from "@/app/back-to-me";
+import { BackToMe } from "@/app/back-link";
 import { getDb } from "@/db/client";
 import { InstallGuide } from "./install-guide";
 

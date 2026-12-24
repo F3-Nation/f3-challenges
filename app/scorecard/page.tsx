@@ -8,7 +8,7 @@ import { seasonForPax } from "@/app/lib/season";
 import { loadWing } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { Frame } from "@/app/frame";
-import { BackToMe } from "@/app/back-to-me";
+import { BackToMe } from "@/app/back-link";
 import { getDb } from "@/db/client";
 import { activity, activityRule } from "@/db/schema";
 

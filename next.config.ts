@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
     Promise.resolve(
       [
         ["/profile/:path*", "/"],
-        ["/ranks", "/"],
+        ["/ranks", "/board"],
         ["/challenges", "/scorecard"],
         ["/submit", "/log"],
         ["/ranks/submit", "/log"],
