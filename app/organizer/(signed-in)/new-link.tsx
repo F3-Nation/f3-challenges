@@ -27,7 +27,7 @@ export function NewLink({ paxId, name, inList = false }: { paxId: string; name: 
       // In a list each button is outlined, and its name says whose link it makes.
       outline={inList}
       ariaLabel={inList ? `New link for ${name}` : undefined}
-      confirm="Make a new link? The old link stops working and every phone signed in with it is signed out."
+      confirm="Make a new link? Use this when a link is lost or forwarded. The old link stops working and every phone signed in with it is signed out."
       done={(r) => (
         <div role="status">
           <p className="text-sm">This link shows once. Copy it now.</p>

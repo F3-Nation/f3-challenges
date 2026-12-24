@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { compare, removalHold, RUNS_AT, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
 import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
-import { attendanceSource } from "@/app/lib/f3-bigquery";
+import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
@@ -21,7 +21,8 @@ export default async function Attendance() {
   await requireOrganizer();
   const db = getDb();
   const s = await organizerSeason(db);
-  const hasKey = attendanceSource().api !== null;
+  const source = attendanceSource();
+  const noKey = source.api ? null : missingKeyText(source.missing);
   const byName = asc(sql`lower(${pax.name})`);
   const linked = await db
     .select({ id: pax.id, name: pax.name, f3UserId: pax.f3UserId })
@@ -53,7 +54,7 @@ export default async function Attendance() {
   const shown = range.from <= range.to ? await compare(db, s.id, range) : null;
   // Run it now syncs the season that is on today, as the nightly run does.
   const running = await currentSeason(db);
-  const off = !running || running.autopilot === "off" ? "The sync is off." : hasKey ? null : "No F3 Nation key is set yet.";
+  const off = !running || running.autopilot === "off" ? "The sync is off." : noKey;
 
   return (
     <main className="space-y-8">
@@ -76,9 +77,9 @@ export default async function Attendance() {
           Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
           only records who was at each workout, for linked PAX. No points change.
         </p>
-        {!hasKey && (
+        {noKey && (
           <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
-            No F3 Nation key is set yet. The sync, the key test and Find F3 names wait for it.
+            {noKey} The sync, the key test and Find F3 names wait for it.
           </p>
         )}
         {status.failed && (
@@ -109,7 +110,7 @@ export default async function Attendance() {
             ))}
           </ul>
           <p className="mb-2 mt-2 text-sm text-ink-muted">
-            If they are right, accept them. The next daily run then removes exactly these rows, once. If the list has
+            If they are right, accept them. The next run, daily or by Run it now, then removes exactly these rows, once. If the list has
             changed by then, it changes nothing again and shows the new list here.
           </p>
           <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} />

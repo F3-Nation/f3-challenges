@@ -81,7 +81,7 @@ test("held removals are listed by AO and day, and Accept stores the acceptance o
   await expect(page.getByText("Fake AO North, Thu, Feb 10: 12 rows")).toBeVisible();
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Accept these removals" }).click();
-  const accepted = page.getByRole("status").filter({ hasText: "Accepted. The next daily run removes exactly these rows, once." });
+  const accepted = page.getByRole("status").filter({ hasText: "Accepted. The next run removes exactly these rows, once." });
   await expect(accepted).toBeVisible();
   await expect(accepted).toBeFocused();
   await expect(page.getByRole("button", { name: "Accept these removals" })).toHaveCount(0);

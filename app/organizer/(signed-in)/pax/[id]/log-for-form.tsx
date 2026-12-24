@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { LoggableActivity } from "@/app/lib/organizer-view";
 import { logForPaxAction } from "../../actions";
 import { OrgForm } from "../../org-form";
+import { Select } from "../../select";
 import { field, labelClass } from "../../styles";
 
 /** Log for a PAX. It asks only for what the picked line takes: an amount, an AO, a note. */
@@ -30,30 +31,22 @@ export function LogForForm({
     <OrgForm action={logForPaxAction} label="Log it" clearOnSave onSaved={() => setLineId(first)}>
       <p className="text-sm text-ink-muted">Any date in the season, also after logging has closed for PAX.</p>
       <input type="hidden" name="paxId" value={paxId} />
-      <label htmlFor="log-activity" className={labelClass}>
-        What
-      </label>
-      <select id="log-activity" name="activityId" onChange={(e) => setLineId(e.target.value)} className={field}>
+      <Select id="log-activity" name="activityId" label="What" onChange={(e) => setLineId(e.target.value)}>
         {lines.map((a) => (
           <option key={a.id} value={a.id}>
             {a.unit ? `${a.name}, in ${a.unit}` : a.name}
           </option>
         ))}
-      </select>
+      </Select>
       {line?.aoKind && (
-        <>
-          <label htmlFor="log-ao" className={labelClass}>
-            AO
-          </label>
-          <select id="log-ao" name="aoId" className={field}>
-            <option value="">No AO</option>
-            {aos.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </>
+        <Select id="log-ao" name="aoId" label="AO">
+          <option value="">No AO</option>
+          {aos.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </Select>
       )}
       <label htmlFor="log-day" className={labelClass}>
         Day

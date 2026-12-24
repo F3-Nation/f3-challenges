@@ -18,6 +18,7 @@ import { ao, pax } from "@/db/schema";
 import { adjustAction, renameAction, setStatusAction } from "../../actions";
 import { NewLink } from "../../new-link";
 import { OrgForm } from "../../org-form";
+import { Select } from "../../select";
 import { SheetButton } from "../../sheet-button";
 import { field, labelClass, tapRow } from "../../styles";
 import { VoidControl } from "../../void-control";
@@ -151,16 +152,13 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
               </OrgForm>
               <OrgForm action={setStatusAction} label="Set status" outline className="mt-6 space-y-3">
                 <input type="hidden" name="paxId" value={who.id} />
-                <label htmlFor="status" className={labelClass}>
-                  Status
-                </label>
-                <select id="status" name="status" defaultValue={who.status} aria-describedby="status-hint" className={field}>
+                <Select id="status" name="status" label="Status" defaultValue={who.status} aria-describedby="status-hint">
                   {Object.entries(STATUS).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <p id="status-hint" className="text-sm text-ink-muted">
                   A hidden PAX is off the Board and cannot sign in.
                 </p>

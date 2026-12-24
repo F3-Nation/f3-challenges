@@ -1,11 +1,10 @@
 "use client";
 
-import { CaretDown } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keyChecks, type Candidate } from "@/app/lib/attendance-checks";
 import { shortDay } from "@/app/lib/log-lines";
 import { OrgForm } from "../org-form";
-import { labelClass } from "../styles";
+import { Select } from "../select";
 import {
   acceptRemovalsAction,
   findF3NamesAction,
@@ -20,33 +19,6 @@ type RosterPax = { id: string; name: string };
 
 const workoutsText = (n: number) => `${n} ${n === 1 ? "workout" : "workouts"}`;
 
-/** WebKit ignores min-height on a native select, so it is drawn by hand, as on the log page. */
-function Select({ id, name, label, defaultValue, children }: { id: string; name: string; label: string; defaultValue: string; children: ReactNode }) {
-  return (
-    <>
-      <label htmlFor={id} className={`${labelClass} wrap-anywhere`}>
-        {label}
-      </label>
-      <div className="relative">
-        <select
-          id={id}
-          name={name}
-          defaultValue={defaultValue}
-          className="h-11 w-full appearance-none rounded-xl border-2 border-line-strong bg-raised pl-3 pr-9 text-base"
-        >
-          {children}
-        </select>
-        <CaretDown
-          size={18}
-          weight="bold"
-          aria-hidden
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
-        />
-      </div>
-    </>
-  );
-}
-
 /** The nightly sync, run now. `off` says why it cannot run, and the button waits. */
 export function RunNow({ off }: { off: string | null }) {
   return (
@@ -57,7 +29,8 @@ export function RunNow({ off }: { off: string | null }) {
       describedBy={off ? "run-off" : undefined}
       done={(r) => (
         <p role="status" className="font-semibold text-ok-ink">
-          Done. {workoutsText(r.workouts)}, {r.added} new {r.added === 1 ? "row" : "rows"}.
+          Done. {workoutsText(r.workouts)}, {r.added} new {r.added === 1 ? "row" : "rows"}
+          {r.removed > 0 && `, ${r.removed} removed`}.
         </p>
       )}
     >
@@ -230,7 +203,7 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
   if (accepted)
     return (
       <p ref={message} tabIndex={-1} role="status" className="font-semibold text-ok-ink">
-        Accepted. The next daily run removes exactly these rows, once.
+        Accepted. The next run removes exactly these rows, once.
       </p>
     );
   return (
@@ -238,7 +211,7 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
       action={acceptRemovalsAction}
       label="Accept these removals"
       outline
-      confirm="Accept these removals? The next daily run removes exactly these rows, once."
+      confirm="Accept these removals? The next run removes exactly these rows, once."
       onSaved={() => setPressed(true)}
     >
       <input type="hidden" name="fingerprint" value={fingerprint} />

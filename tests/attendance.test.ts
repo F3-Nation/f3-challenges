@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, season } from "@/db/schema";
@@ -714,6 +714,13 @@ describe("organizer actions", () => {
           reason: "No F3 Nation key is set yet. It goes in the server's settings (SSM) as F3_NATION_API_KEY.",
         });
       }
+      vi.stubEnv("ATTENDANCE_SOURCE", "bigquery");
+      vi.stubEnv("GOOGLE_SA_JSON", "");
+      expect(await actions.keyTestAction(null, form(rid()))).toEqual({
+        ok: false,
+        reason: "No Google key for F3 Nation's BigQuery is set yet. It goes in the server's settings (SSM) as GOOGLE_SA_JSON.",
+      });
+      vi.unstubAllEnvs();
       process.env.F3_NATION_API_KEY = KEY;
       const fake = fakeF3(fixtureState(localToday("America/Chicago")));
       vi.stubGlobal("fetch", fake.fetch);
@@ -766,7 +773,12 @@ describe("organizer actions", () => {
       expect((await beats()).map((b) => b.job)).toEqual(["attendance-failed"]);
 
       vi.stubGlobal("fetch", fakeF3(fixtureState(localToday("America/Chicago"))).fetch);
-      expect(await run()).toEqual({ ok: true, workouts: 4, added: 5 });
+      expect(await run()).toEqual({ ok: true, workouts: 4, added: 5, removed: 0 });
+      expect(await live()).toHaveLength(5);
+      // A row F3 Nation no longer has is taken off, and the answer says so.
+      const [gone] = await db.select().from(eventAttendance).where(isNull(eventAttendance.removedAt)).limit(1);
+      await db.insert(eventAttendance).values({ eventInstanceId: 829998, paxId: gone.paxId, aoId: gone.aoId, eventDate: gone.eventDate, role: "pax" });
+      expect(await run()).toEqual({ ok: true, workouts: 4, added: 0, removed: 1 });
       expect(await live()).toHaveLength(5);
       expect((await beats()).map((b) => b.job).sort()).toEqual(["attendance", "attendance-failed"]);
       expect(await ledgerCount()).toBe(ledger);

@@ -121,8 +121,51 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await expect(points).toHaveValue("5");
   await expect(takeAway).toBeChecked();
 
-  await sheet.getByLabel("Reason").fill("Fake recount");
-  await sheet.getByRole("button", { name: "Save correction" }).click();
+  // Selecting text from a box to outside the sheet does not close it. A press outside does.
+  const reason = sheet.getByLabel("Reason");
+  const phone = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await reason.fill("Fake recount");
+  const box = (await reason.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(20, box.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(reason).toHaveValue("Fake recount");
+  await page.mouse.click(20, box.y + 20);
+  await expect(sheet).toHaveCount(0);
+  await page.setViewportSize(phone);
+
+  // The server saves, but its answer is lost. The sheet stays while it waits, and
+  // the same correction typed again in a new sheet counts once.
+  const correction = async () => {
+    await correct.click();
+    await takeAway.check();
+    await points.fill("5");
+    await reason.fill("Fake recount");
+    await sheet.getByRole("button", { name: "Save correction" }).click();
+  };
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  const here = "**/organizer/pax/fake-pax-2";
+  await page.route(here, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await held;
+    await route.abort();
+  });
+  await correction();
+  await expect(sheet.getByRole("button", { name: "Saving" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeVisible();
+  answer();
+  await expect(alert("That did not save.")).toBeVisible();
+  await page.unroute(here);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await correction();
   await expect(sheet.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(summary).toHaveText(new RegExp(`^${before - 5} points?[,.] `));
   await expect(points).toHaveValue("");
@@ -163,8 +206,28 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await expect(sheet.getByLabel("Status").locator("option")).toHaveText(["Active", "Waiting for approval", "Hidden"]);
   await page.keyboard.press("Escape");
 
-  // An AO name that differs only in letter case is refused, and stays typed.
+  // An AO renamed so its row moves keeps its sheet a sheet: Escape still closes it.
   await page.goto("/organizer/aos");
+  const rename = async (from: string, to: string) => {
+    await page.getByRole("button", { name: new RegExp(`^${from}`) }).click();
+    await sheet.getByLabel("Name").fill(to);
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: new RegExp(`^${to}`), includeHidden: true })).toHaveCount(1);
+    expect(await sheet.evaluate((d) => d.matches(":modal"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  };
+  await rename("Fake AO Central", "Zzz Fake");
+  await rename("Zzz Fake", "Fake AO Central");
+
+  // The sheet fits a narrow phone, with its seven days.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("button", { name: /^Fake AO West/ }).click();
+  expect(await sheet.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(phone);
+
+  // An AO name that differs only in letter case is refused, and stays typed.
   await page.getByRole("button", { name: "Add an AO" }).click();
   const aoName = sheet.getByLabel("Name");
   await aoName.fill("fake ao NORTH");

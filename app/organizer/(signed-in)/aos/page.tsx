@@ -74,7 +74,7 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
         <p id={`meets-hint-${id}`} className="text-sm text-ink-muted">
           Leave all unticked if it can be logged any day.
         </p>
-        <div className="mt-1 flex gap-1">
+        <div className="mt-1 flex flex-wrap gap-1">
           {WEEKDAYS.map((d) => (
             <label
               key={d.value}
