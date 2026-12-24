@@ -23,3 +23,14 @@ test("the /install tabs move with arrow, Home and End keys", async ({ page }) =>
     await at(tab);
   }
 });
+
+test("each /install tab plays a video that is really there", async ({ page, request }) => {
+  await page.goto("/install");
+  for (const name of ["iPhone", "Android"]) {
+    await page.getByRole("tab", { name }).click();
+    const src = await page.getByRole("tabpanel").locator("video source").getAttribute("src");
+    const answer = await request.get(src!);
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()["content-type"]).toContain("video/mp4");
+  }
+});

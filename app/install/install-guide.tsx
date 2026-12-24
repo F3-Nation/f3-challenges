@@ -127,13 +127,13 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
       <Steps
         steps={[
           "Open your personal link in Safari and tap Continue.",
-          "Tap the Share button at the bottom of Safari.",
-          "Scroll down and tap Add to Home Screen.",
-          "Tap Add in the top right corner.",
+          "Tap the menu button to the left of the address, then tap Share. On an older iPhone, tap the Share button at the bottom.",
+          "Tap View More or scroll down, then tap Add to Home Screen.",
+          "Leave Open as Web App on and tap Add in the top right corner.",
         ]}
       />
-      <video className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
-        <source src="/ios.mp4" type="video/mp4" />
+      <video className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
+        <source src="/install-ios-2027.mp4" type="video/mp4" />
       </video>
       <CodeBox signedIn={signedIn} />
     </>
@@ -150,12 +150,12 @@ function AndroidSteps() {
         steps={[
           "Open your personal link in Chrome and tap Continue.",
           "Tap the menu button with three dots in the top right.",
-          "Tap Add to Home screen or Install app.",
-          "Tap Add or Install to confirm.",
+          "Tap Add to Home screen or Install app. If Chrome asks, pick Install, not Create shortcut.",
+          "Tap Install to confirm. If Chrome asks again, tap Add to home screen.",
         ]}
       />
-      <video className="mt-4 w-full rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
-        <source src="/android.mp4" type="video/mp4" />
+      <video className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
+        <source src="/install-android-2027.mp4" type="video/mp4" />
       </video>
     </>
   );
