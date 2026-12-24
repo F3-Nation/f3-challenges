@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { activePax } from "@/app/lib/pax-session";
+import { activePax, currentPax } from "@/app/lib/pax-session";
 import { setPin } from "@/app/lib/pins";
 import { getDb } from "@/db/client";
 
@@ -19,7 +19,7 @@ export async function pinAction(form: FormData): Promise<PinResult> {
   const input = PinInput.safeParse(Object.fromEntries(form));
   if (!input.success) return REFUSED;
   const viewer = await activePax();
-  if (!viewer) return REFUSED;
+  if (!viewer) return (await currentPax()) ? REFUSED : { ok: false, reason: "Open your personal link first." };
   const pinned = input.data.on === "true";
   if (!(await setPin(getDb(), viewer.id, input.data.paxId, pinned))) return REFUSED;
   revalidatePath("/board");

@@ -256,3 +256,30 @@ test("a PAX pins another from their page, sees them on the Board, and unpins", a
     await hide(id);
   }
 });
+
+test("a pinned PAX at 0 or below has no place, and a viewer with no points sees totals, not gaps", async ({ page }) => {
+  const tail = crypto.randomUUID().slice(0, 6);
+  const none = `e2e-board-pin-none-${tail}`;
+  const [viewer, docked] = [await plant(`Fake Board Viewer ${tail}`, 20), await plant(`Fake Board Docked ${tail}`, -3)];
+  await run(AWARDS, "insert into pax (id, name) values ($1, $2)", [none, `Fake Board Empty ${tail}`]);
+  const pin = (by: string, whom: string) => run(AWARDS, "insert into pax_pin (pax_id, pinned_pax_id) values ($1, $2)", [by, whom]);
+  await pin(viewer, docked);
+  await pin(viewer, none);
+  await pin(none, viewer);
+  const rows = page.getByRole("heading", { name: "Pinned" }).locator("..").getByRole("listitem");
+  try {
+    await signInAs(page, viewer);
+    await page.goto("/board");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveText(`Fake Board Docked ${tail}23 back-3 points`);
+    await expect(rows.nth(1)).toHaveText(`Fake Board Empty ${tail}20 back0 points`);
+
+    await page.context().clearCookies();
+    await signInAs(page, none);
+    await page.goto("/board");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveText(new RegExp(`^Place \\d+Fake Board Viewer ${tail}20 points20 points$`));
+  } finally {
+    for (const id of [viewer, docked, none]) await hide(id);
+  }
+});

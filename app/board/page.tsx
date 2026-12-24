@@ -6,7 +6,7 @@ import { and, count, eq } from "drizzle-orm";
 import { aroundYou, gapOf, type NearGroup } from "@/app/lib/around-you";
 import { getBoard } from "@/app/lib/board";
 import { localToday, seasonPhase } from "@/app/lib/dates";
-import { notVoided } from "@/app/lib/ledger";
+import { notVoided, totals } from "@/app/lib/ledger";
 import { longDay } from "@/app/lib/log-lines";
 import { loadWing } from "@/app/lib/log-view";
 import { nextTier, plateLine, wingFill } from "@/app/lib/path";
@@ -65,11 +65,14 @@ export default async function Board() {
 
   const toNextTier = mine ? plateLine(mine.points, s.tiers, await livePosts(db, who.id, s.id)) : "";
   const near = aroundYou(rows, who.id, toNextTier);
-  const pinned = (await loadPins(db, who.id)).map((p) => {
-    // The Board leaves off a PAX with no points, so they have no place.
-    const row = rows.find((r) => r.paxId === p.id);
-    return { ...p, rank: row?.rank ?? null, points: row?.points ?? 0 };
-  });
+  const pins = await loadPins(db, who.id);
+  // The Board leaves off a PAX at 0 or below, so they have no place, and their total comes from the ledger.
+  const sums = pins.length > 0 ? await totals(db, s.id, pins.map((p) => p.id)) : [];
+  const pinned = pins.map((p) => ({
+    ...p,
+    rank: rows.find((r) => r.paxId === p.id)?.rank ?? null,
+    points: sums.find((t) => t.paxId === p.id)?.points ?? 0,
+  }));
   const together = rows.reduce((sum, r) => sum + r.points, 0);
 
   return (

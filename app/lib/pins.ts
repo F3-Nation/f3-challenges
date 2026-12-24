@@ -22,7 +22,11 @@ export async function isPinned(db: Db, viewerId: string, targetId: string): Prom
   return rows.length > 0;
 }
 
-/** Pins or unpins. False, and nothing written, unless the two differ and both are active. */
+/**
+ * Pins or unpins, for an active viewer. A pin needs an active PAX: false, and
+ * nothing written, for anyone else. Unpinning always works, and answers the same
+ * whoever it was, so it never tells who is hidden, waiting or unknown.
+ */
 export async function setPin(db: Db, viewerId: string, targetId: string, on: boolean): Promise<boolean> {
   if (viewerId === targetId) return false;
   return db.transaction(async (tx) => {
@@ -30,7 +34,8 @@ export async function setPin(db: Db, viewerId: string, targetId: string, on: boo
       .select({ id: pax.id })
       .from(pax)
       .where(and(inArray(pax.id, [viewerId, targetId]), eq(pax.status, "active")));
-    if (people.length !== 2) return false;
+    if (!people.some((p) => p.id === viewerId)) return false;
+    if (on && people.length !== 2) return false;
     if (on) await tx.insert(paxPin).values({ paxId: viewerId, pinnedPaxId: targetId }).onConflictDoNothing();
     else await tx.delete(paxPin).where(thePin(viewerId, targetId));
     return true;

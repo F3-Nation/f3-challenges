@@ -2,7 +2,6 @@
 
 import { useActionState } from "react";
 import { PushPin } from "@phosphor-icons/react";
-import { NOT_SAVED } from "@/app/log/undo-button";
 import { pinAction, type PinResult } from "./actions";
 
 /** Pins or unpins the PAX whose page this is, and reads out which happened. */
@@ -11,7 +10,7 @@ export function PinButton({ paxId, name, pinned }: { paxId: string; name: string
     try {
       return await pinAction(form);
     } catch {
-      return { ok: false, reason: NOT_SAVED };
+      return { ok: false, reason: "That did not save. Check your signal and tap again." };
     }
   }, null);
   return (

@@ -12,7 +12,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const { signInPhone } = await import("@/app/lib/pax-session");
+const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { isPinned, loadPins, setPin } = await import("@/app/lib/pins");
 const { pinAction } = await import("@/app/pax/actions");
 const { getDb } = await import("@/db/client");
@@ -71,22 +71,42 @@ describe("pins", () => {
     expect(await rowsOf(me)).toEqual([]);
   });
 
-  it("refuses a waiting, hidden or unknown PAX with one answer", async () => {
+  it("answers the same for a waiting, hidden or unknown PAX", async () => {
     await signInPhone(db, me);
-    const answers = [];
-    for (const paxId of [await newPax("pending"), await newPax("hidden"), "nobody"])
-      for (const on of ["true", "false"]) answers.push(await press({ paxId, on }));
-    expect(answers[0].ok).toBe(false);
-    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    for (const paxId of [await newPax("pending"), await newPax("hidden"), "nobody"]) {
+      expect(await press({ paxId, on: "true" })).toEqual({ ok: false, reason: "That PAX cannot be pinned." });
+      // What unpinning an active PAX answers too.
+      expect(await press({ paxId, on: "false" })).toEqual({ ok: true, pinned: false });
+    }
     expect(await rowsOf(me)).toEqual([]);
+  });
+
+  it("unpins a PAX who was hidden after being pinned, for good", async () => {
+    await signInPhone(db, me);
+    await press({ paxId: other, on: "true" });
+    await setStatus(other, "hidden");
+    expect(await press({ paxId: other, on: "false" })).toEqual({ ok: true, pinned: false });
+    await setStatus(other, "active");
+    expect(await ids(me)).toEqual([]);
+  });
+
+  it("asks for the personal link once the phone is signed out", async () => {
+    const SIGN_IN = { ok: false, reason: "Open your personal link first." };
+    expect(await press({ paxId: other, on: "true" })).toEqual(SIGN_IN);
+    await signInPhone(db, me);
+    await reissueLink(db, me, "org:test");
+    expect(await press({ paxId: other, on: "true" })).toEqual(SIGN_IN);
   });
 
   it.each(["pending", "hidden"] as const)("refuses a %s viewer", async (status) => {
     await signInPhone(db, me);
+    const kept = await newPax();
+    await setPin(db, me, kept, true);
     await setStatus(me, status);
     expect((await press({ paxId: other, on: "true" })).ok).toBe(false);
     expect(await setPin(db, me, other, true)).toBe(false);
-    expect(await rowsOf(me)).toEqual([]);
+    expect(await setPin(db, me, kept, false)).toBe(false);
+    expect((await rowsOf(me)).map((r) => r.pinnedPaxId)).toEqual([kept]);
   });
 
   it("refuses a signed-out caller and input that does not parse", async () => {
