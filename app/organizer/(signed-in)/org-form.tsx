@@ -138,8 +138,9 @@ export function OrgForm<R extends Outcome>({
 
   // The button is disabled while saving, which drops keyboard focus to the page.
   // Bring it to the message, so a keyboard or screen reader user hears the result.
+  // Never from another box: what is being typed there would be lost.
   useEffect(() => {
-    if (state && !formRef.current?.contains(document.activeElement)) messageRef.current?.focus();
+    if (state && (!document.activeElement || document.activeElement === document.body)) messageRef.current?.focus();
   }, [state]);
 
   return (

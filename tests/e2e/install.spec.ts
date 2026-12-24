@@ -60,6 +60,23 @@ test("the installed app says there is nothing to install", async ({ page }) => {
   await expect(page.getByText("Nothing to install here.")).toBeVisible();
 });
 
+for (const tab of ["iPhone", "Android"]) {
+  test(`the ${tab} video has its space before it loads, so nothing on /install moves`, async ({ page }) => {
+    const video = page.locator("video");
+    const open = async () => {
+      await page.goto("/install");
+      await page.getByRole("tab", { name: tab }).click();
+      return (await video.boundingBox())!.height;
+    };
+    await page.route("**/*.mp4", (route) => route.abort());
+    const empty = await open();
+    await page.unroute("**/*.mp4");
+    await open();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoHeight)).toBeGreaterThan(0);
+    expect(Math.abs((await video.boundingBox())!.height - empty)).toBeLessThan(1);
+  });
+}
+
 test("a code from /install connects the app, as /connect says", async ({ page, browser, baseURL }) => {
   const app = await browser.newContext({ baseURL });
   const connect = await app.newPage();

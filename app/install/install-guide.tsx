@@ -134,7 +134,8 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
           "Leave Open as Web App on and tap Add in the top right corner.",
         ]}
       />
-      <video className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
+      {/* The size holds the space, so Get my code does not move under a finger when the video loads. */}
+      <video width={720} height={1710} className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
         <source src="/install-ios-2027.mp4" type="video/mp4" />
       </video>
       <CodeBox signedIn={signedIn} />
@@ -156,7 +157,7 @@ function AndroidSteps() {
           "Tap Install to confirm. If Chrome asks again, tap Add to home screen.",
         ]}
       />
-      <video className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
+      <video width={720} height={1744} className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
         <source src="/install-android-2027.mp4" type="video/mp4" />
       </video>
     </>
