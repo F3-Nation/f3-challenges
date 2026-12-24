@@ -67,6 +67,24 @@ export const pax = pgTable(
   ],
 );
 
+/** Who a PAX tracks on Board. Private to them. Not ledger data, so a row may be deleted. */
+export const paxPin = pgTable(
+  "pax_pin",
+  {
+    paxId: text()
+      .notNull()
+      .references(() => pax.id),
+    pinnedPaxId: text()
+      .notNull()
+      .references(() => pax.id),
+    createdAt: at().notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.paxId, t.pinnedPaxId] }),
+    check("pax_pin_self_ck", sql`${t.paxId} <> ${t.pinnedPaxId}`),
+  ],
+);
+
 // Links, installed-app codes and signed-in phones are all hashed secrets that
 // belong to one PAX, so they share a table. Revoking a PAX revokes all three.
 export const paxToken = pgTable(

@@ -9,6 +9,10 @@ export type AroundYou =
 export const namesOf = (g: { name: string }[]) =>
   g.length === 1 ? g[0].name : g.length === 2 ? `${g[0].name} and ${g[1].name}` : `${g[0].name} and ${g.length - 1} others`;
 
+/** How far another total is from yours, as a fact. */
+export const gapOf = (theirs: number, yours: number) =>
+  theirs === yours ? "Tied with you" : theirs > yours ? `${theirs - yours} ahead` : `${yours - theirs} back`;
+
 /** Facts only: who is next up, who is next back, and how far. */
 export function aroundYou(rows: BoardRow[], viewerId: string, toNextTier: string): AroundYou {
   const me = rows.find((r) => r.paxId === viewerId);
@@ -21,8 +25,7 @@ export function aroundYou(rows: BoardRow[], viewerId: string, toNextTier: string
   const near = (side: BoardRow[], next: BoardRow | undefined): NearGroup | null => {
     if (!next) return null;
     const g = side.filter((r) => r.points === next.points);
-    const gap = next.points > me.points ? `${next.points - me.points} ahead` : `${me.points - next.points} back`;
-    return { rank: next.rank, points: next.points, names: namesOf(g), gap, paxId: g.length === 1 ? next.paxId : null };
+    return { rank: next.rank, points: next.points, names: namesOf(g), gap: gapOf(next.points, me.points), paxId: g.length === 1 ? next.paxId : null };
   };
   const up = near(above, above.at(-1));
   const down = near(below, below[0]);

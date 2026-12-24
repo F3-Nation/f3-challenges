@@ -3,14 +3,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { and, count, eq } from "drizzle-orm";
-import { aroundYou, type NearGroup } from "@/app/lib/around-you";
+import { aroundYou, gapOf, type NearGroup } from "@/app/lib/around-you";
 import { getBoard } from "@/app/lib/board";
 import { localToday, seasonPhase } from "@/app/lib/dates";
-import { notVoided } from "@/app/lib/ledger";
+import { notVoided, totals } from "@/app/lib/ledger";
 import { longDay } from "@/app/lib/log-lines";
 import { loadWing } from "@/app/lib/log-view";
 import { nextTier, plateLine, wingFill } from "@/app/lib/path";
 import { currentPax } from "@/app/lib/pax-session";
+import { loadPins } from "@/app/lib/pins";
 import { seasonForPax } from "@/app/lib/season";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
@@ -64,6 +65,14 @@ export default async function Board() {
 
   const toNextTier = mine ? plateLine(mine.points, s.tiers, await livePosts(db, who.id, s.id)) : "";
   const near = aroundYou(rows, who.id, toNextTier);
+  const pins = await loadPins(db, who.id);
+  // The Board leaves off a PAX at 0 or below, so they have no place, and their total comes from the ledger.
+  const sums = pins.length > 0 ? await totals(db, s.id, pins.map((p) => p.id)) : [];
+  const pinned = pins.map((p) => ({
+    ...p,
+    rank: rows.find((r) => r.paxId === p.id)?.rank ?? null,
+    points: sums.find((t) => t.paxId === p.id)?.points ?? 0,
+  }));
   const together = rows.reduce((sum, r) => sum + r.points, 0);
 
   return (
@@ -71,21 +80,43 @@ export default async function Board() {
       {/* Everyone's total, and never the viewer's place. */}
       <Plate label="Everyone together" title="Board" value={together} line={`points from ${rows.length} PAX`} fill={[1, 1, 1]} />
       <div className="min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,520px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
-        <section className="mb-8">
-          <h2 className="text-xl">Around you</h2>
-          {near.kind === "none" ? (
-            <div className="mt-3 rounded-lg bg-sunken px-4 py-3">
-              <p className="font-semibold">{over ? "You have no points in this challenge." : "Log one post to get your place."}</p>
-              {!over && <p className="text-sm">It shows here once you have a point.</p>}
-            </div>
-          ) : (
-            <ul>
-              {near.above && <Near group={near.above} />}
-              <Row rank={near.you.rank} name="You" detail={near.you.line} points={near.you.points} you />
-              {near.below && <Near group={near.below} />}
-            </ul>
-          )}
-        </section>
+        <div>
+          <section className="mb-8">
+            <h2 className="text-xl">Around you</h2>
+            {near.kind === "none" ? (
+              <div className="mt-3 rounded-lg bg-sunken px-4 py-3">
+                <p className="font-semibold">{over ? "You have no points in this challenge." : "Log one post to get your place."}</p>
+                {!over && <p className="text-sm">It shows here once you have a point.</p>}
+              </div>
+            ) : (
+              <ul>
+                {near.above && <Near group={near.above} />}
+                <Row rank={near.you.rank} name="You" detail={near.you.line} points={near.you.points} you />
+                {near.below && <Near group={near.below} />}
+              </ul>
+            )}
+          </section>
+          <section className="mb-8">
+            <h2 className="text-xl">Pinned</h2>
+            {pinned.length === 0 ? (
+              <p className="mt-2 text-ink-muted">Open any PAX and pin them to track them here. Only you see your pins.</p>
+            ) : (
+              <ul>
+                {pinned.map((p) => (
+                  <Row
+                    key={p.id}
+                    rank={p.rank}
+                    name={p.name}
+                    // With no place of your own there is no gap to give.
+                    detail={mine ? gapOf(p.points, mine.points) : `${p.points} ${p.points === 1 ? "point" : "points"}`}
+                    points={p.points}
+                    href={`/pax/${p.id}`}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
         <section>
           <h2 className="text-xl">Everyone</h2>
           {/* The places are text, so ties read 1, 2, 2, 4 and not as list numbers. */}
@@ -143,7 +174,7 @@ function Row({
   href,
   you,
 }: {
-  rank: number;
+  rank: number | null;
   name: string;
   detail: string | null;
   points: number;
@@ -153,8 +184,12 @@ function Row({
   const cells = (
     <>
       <span className={`min-w-8 shrink-0 text-xl font-extrabold tabular-nums font-stretch-condensed ${you ? "text-on-chip" : "text-ink-muted"}`}>
-        <span className="sr-only">Place </span>
-        {rank}
+        {rank !== null && (
+          <>
+            <span className="sr-only">Place </span>
+            {rank}
+          </>
+        )}
       </span>
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span className="block font-semibold">{name}</span>

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { namesOf } from "@/app/lib/around-you";
+import { gapOf, namesOf } from "@/app/lib/around-you";
 import { addDays, localToday } from "@/app/lib/dates";
 import { hashSecret } from "@/app/lib/ids";
 import { longDay } from "@/app/lib/log-lines";
@@ -223,4 +223,63 @@ test("a PAX waiting for approval sees one sentence and no other name, as a page 
   await page.goto("/board");
   await expect(page.getByText(sentence)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Board" })).toBeVisible();
+});
+
+test("a PAX pins another from their page, sees them on the Board, and unpins", async ({ page }) => {
+  const id = await plant(`Fake Board Pinner ${crypto.randomUUID().slice(0, 6)}`, 20);
+  const pinned = page.getByRole("heading", { name: "Pinned" }).locator("..");
+  const empty = "Open any PAX and pin them to track them here. Only you see your pins.";
+  try {
+    await signInAs(page, id);
+    await page.goto("/board");
+    await expect(pinned).toContainText(empty);
+
+    await page.goto("/pax/fake-pax-2");
+    // By keyboard: the button keeps focus through the save. Safari does not focus a tapped button at all.
+    await page.getByRole("button", { name: "Pin to track Fake Bravo" }).press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: /^Pinned$/ })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Unpin Fake Bravo" })).toBeFocused();
+
+    await page.getByRole("link", { name: "Back to Board" }).click();
+    await page.waitForURL("**/board");
+    const theirs = (await standings()).find((r) => r.id === "fake-pax-2")!.points;
+    await expect(pinned.getByRole("listitem")).toHaveCount(1);
+    await expect(pinned.getByRole("listitem")).toContainText(`Fake Bravo${gapOf(theirs, 20)}${theirs}`);
+    await pinned.getByRole("link", { name: /Fake Bravo/ }).click();
+    await page.waitForURL("**/pax/fake-pax-2");
+
+    await page.getByRole("button", { name: "Unpin Fake Bravo" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^Unpinned$/ })).toBeAttached();
+    await page.goto("/board");
+    await expect(pinned).toContainText(empty);
+  } finally {
+    await hide(id);
+  }
+});
+
+test("a pinned PAX at 0 or below has no place, and a viewer with no points sees totals, not gaps", async ({ page }) => {
+  const tail = crypto.randomUUID().slice(0, 6);
+  const none = `e2e-board-pin-none-${tail}`;
+  const [viewer, docked] = [await plant(`Fake Board Viewer ${tail}`, 20), await plant(`Fake Board Docked ${tail}`, -3)];
+  await run(AWARDS, "insert into pax (id, name) values ($1, $2)", [none, `Fake Board Empty ${tail}`]);
+  const pin = (by: string, whom: string) => run(AWARDS, "insert into pax_pin (pax_id, pinned_pax_id) values ($1, $2)", [by, whom]);
+  await pin(viewer, docked);
+  await pin(viewer, none);
+  await pin(none, viewer);
+  const rows = page.getByRole("heading", { name: "Pinned" }).locator("..").getByRole("listitem");
+  try {
+    await signInAs(page, viewer);
+    await page.goto("/board");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveText(`Fake Board Docked ${tail}23 back-3 points`);
+    await expect(rows.nth(1)).toHaveText(`Fake Board Empty ${tail}20 back0 points`);
+
+    await page.context().clearCookies();
+    await signInAs(page, none);
+    await page.goto("/board");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveText(new RegExp(`^Place \\d+Fake Board Viewer ${tail}20 points20 points$`));
+  } finally {
+    for (const id of [viewer, docked, none]) await hide(id);
+  }
 });

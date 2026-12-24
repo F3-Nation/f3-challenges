@@ -140,3 +140,28 @@ test("a PAX waiting for approval gets 404 and no name, and the personal link sai
     expect(["Fake Bravo", SHOWN_AO, "Activity", CANARY].filter((w) => body.includes(w))).toEqual([]);
   }
 });
+
+test("nothing a pinned PAX can open says who pinned them", async ({ page }) => {
+  const tail = crypto.randomUUID().slice(0, 8);
+  const [pinner, pinned] = [`e2e-page-pinner-${tail}`, `e2e-page-pinned-${tail}`];
+  const link = crypto.randomUUID();
+  await run(AWARDS, "insert into pax (id, name) values ($1, $2), ($3, $4)", [pinner, `Fake Pinner ${tail}`, pinned, `Fake Pinned ${tail}`]);
+  await run(AWARDS, "insert into pax_pin (pax_id, pinned_pax_id) values ($1, $2)", [pinner, pinned]);
+  await run(AWARDS, "insert into pax_token (id, pax_id, kind, token_hash, created_by) values ($1, $1, 'link', $2, 'e2e')", [
+    pinned,
+    hashSecret(link),
+  ]);
+  try {
+    await signIn(page, link);
+    // Neither has points, so neither is on the Board: the name could only come from the pin.
+    for (const path of ["/me", "/board", "/log"]) {
+      const body = await (await page.request.get(path)).text();
+      expect(body.includes(`Fake Pinner ${tail}`), path).toBe(false);
+    }
+    await page.goto(`/pax/${pinner}`);
+    await expect(page.getByRole("button", { name: `Pin to track Fake Pinner ${tail}` })).toBeVisible();
+    await expect(page.getByText(/pinned you/i)).toHaveCount(0);
+  } finally {
+    await run(AWARDS, "update pax set status = 'hidden' where id in ($1, $2)", [pinner, pinned]);
+  }
+});

@@ -5,9 +5,11 @@ import { wingFill } from "@/app/lib/path";
 import { activePax, currentPax } from "@/app/lib/pax-session";
 import { loadPaxPage, viewerPoints, type PaxEntry } from "@/app/lib/pax-view";
 import { gapLine, placeOf } from "@/app/lib/place";
+import { isPinned } from "@/app/lib/pins";
 import { notesOnlyFor } from "@/app/lib/privacy";
 import { BackLink } from "@/app/back-link";
 import { Frame } from "@/app/frame";
+import { PinButton } from "@/app/pax/pin-button";
 import { AoList } from "@/app/me/ao-list";
 import { Plate } from "@/app/plate";
 import { StatsRow } from "@/app/stats-row";
@@ -34,7 +36,7 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
   const them = await loadPaxPage(db, me.id, id);
   // Missing, hidden and waiting all answer alike, so nobody can tell which.
   if (!them) notFound();
-  const mine = await viewerPoints(db, me.id);
+  const [mine, pinned] = await Promise.all([viewerPoints(db, me.id), isPinned(db, me.id, them.id)]);
 
   const byDay = new Map<string, PaxEntry[]>();
   for (const entry of them.entries) byDay.set(entry.day, [...(byDay.get(entry.day) ?? []), entry]);
@@ -54,6 +56,7 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
         fill={wingFill(them.points, them.tiers)}
       />
       {gap && <p className="mb-4 font-semibold">{gap}</p>}
+      <PinButton key={them.id} paxId={them.id} name={them.name} pinned={pinned} />
       <div
         className={
           logged
