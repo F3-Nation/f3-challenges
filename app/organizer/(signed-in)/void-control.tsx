@@ -46,7 +46,7 @@ export function VoidControl({
         aria-haspopup="dialog"
         aria-label={`Void ${what}`}
         onClick={(e) => setOpener(e.currentTarget)}
-        className={`flex min-h-11 items-center rounded-lg font-semibold underline ${focusRing}`}
+        className={`flex min-h-11 min-w-11 items-center rounded-lg font-semibold underline ${focusRing}`}
       >
         Void
       </button>

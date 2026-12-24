@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { BAR, THEME_SCRIPT } from "@/app/theme-script";
 import { expect, signIn, test } from "./fixtures";
 
@@ -81,6 +81,28 @@ test("Dark on Me sets the attribute, paints dark right after load elsewhere, and
   expect(await attr(page)).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem("theme"))).toBeNull();
   expect(await pageColor(page)).toBe(LIGHT_PAGE);
+});
+
+test("a field with no ring of its own shows the ink ring, and a tab keeps its inset one", async ({ page }) => {
+  const ring = (which: Locator) =>
+    which.evaluate((el) => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--ink)";
+      const ink = getComputedStyle(document.body.appendChild(probe)).color;
+      probe.remove();
+      const s = getComputedStyle(el);
+      return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor === ink];
+    });
+  await page.goto("/connect");
+  const code = page.getByRole("textbox");
+  await code.focus();
+  expect(await ring(code)).toEqual(["solid", "2px", "2px", true]);
+
+  await signIn(page, process.env.E2E_TOKEN_MAIN);
+  const tab = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Me", exact: true });
+  // As if from the keyboard: Safari's Tab key skips links.
+  await tab.evaluate((el) => el.focus({ focusVisible: true } as FocusOptions));
+  expect(await ring(tab)).toEqual(["solid", "2px", "-2px", true]);
 });
 
 test("the switch buttons are 44 px tall and Me does not scroll sideways at 390 px", async ({ page }) => {

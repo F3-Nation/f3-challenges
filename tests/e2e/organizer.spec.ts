@@ -189,7 +189,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // A void with no reason is refused. With one, the row is voided and says so
   // where the focus lands. This takes back the correction made above.
   const row = page.getByRole("listitem").filter({ hasText: "Note: Fake recount" }).filter({ has: page.getByRole("button", { name: /^Void / }) });
-  await row.getByRole("button", { name: /^Void / }).click();
+  const voidButton = row.getByRole("button", { name: /^Void / });
+  const size = (await voidButton.boundingBox())!;
+  expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+  await voidButton.click();
   await sheet.getByRole("button", { name: "Void this row" }).click();
   await expect(alert("Add a reason.")).toBeVisible();
   await expect(sheet).toBeVisible();
