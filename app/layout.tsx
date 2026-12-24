@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { PreviewBar } from "./preview-bar";
 import { BAR, THEME_SCRIPT } from "./theme-script";
 
 const saira = localFont({
@@ -95,7 +96,10 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <PreviewBar />
+        {children}
+      </body>
     </html>
   );
 }

@@ -167,8 +167,8 @@ To send PAX to the form, set `LOGGING_MODE` to `"form"` in `app/lib/launch.ts` i
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
 - The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/envs/prod/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
-- It reads F3 Nation with GET only, to the workout list and each workout's attendance. The key is in SSM as `/ironclad/prod/F3_NATION_API_KEY`, never in this repo, Slack or a chat, and the app loads it because `F3_NATION_API_KEY` is in the prod `ssm_names` list (`infra/envs/prod/main.tf`). It is created by a region admin at admin.f3nation.com, named `iron-clad-sync`, expiring 4.30.27.
-- On prod it reads F3 Nation's BigQuery instead, which is read-only: `ATTENDANCE_SOURCE = "bigquery"` and `GOOGLE_SA_JSON` in `infra/envs/prod/main.tf`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, remove `ATTENDANCE_SOURCE` and deploy. Keep `F3_NATION_API_KEY` until a week in shadow mode has matched.
+- It reads F3 Nation with GET only, to the workout list and each workout's attendance. Prod had an API key for this, which Patrick revoked on 12.24.26. Prod no longer loads `F3_NATION_API_KEY`.
+- On prod it reads F3 Nation's BigQuery instead, which is read-only: `ATTENDANCE_SOURCE = "bigquery"` and `GOOGLE_SA_JSON` in `infra/envs/prod/main.tf`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, a region admin makes a new key at admin.f3nation.com and saves it in SSM as `/ironclad/prod/F3_NATION_API_KEY`. Then add that name to `ssm_required` in `infra/envs/prod/main.tf`, remove `ATTENDANCE_SOURCE`, and deploy.
 - BigQuery leaves out workouts with no PAX count, so a run counts fewer workouts than the API does. A run also fails if no F3 workout anywhere has changed for a day, because that means F3 Nation's copy has stopped.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next run, daily or by "Run it now", removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
@@ -213,11 +213,11 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 2. 4.7, after the board is final: run the backup by hand. Copy its `season.dump` and `result.txt` to `final/` in the same bucket, which never expires, and to a second private place outside AWS. Copies under `nightly/` expire after 180 days.
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
 4. Then turn off the nightly backup (disable the `ironclad-prod-backup` schedule in `backup.tf`) and the `health.yml` schedule.
-5. 4.30: the F3 Nation key expires. Keep this order, because `ssm_names` is also the list the app requires at a cold start:
+5. 4.30: access to F3 Nation's BigQuery ends. Keep this order, because the app requires everything in `ssm_required` at a cold start:
    1. Set the attendance mode to off. In `infra/envs/prod/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
-   2. In the same reviewed change, remove `ATTENDANCE_SOURCE`, and take `CRON_SECRET`, `F3_NATION_API_KEY` and `GOOGLE_SA_JSON` out of `ssm_names`.
+   2. In the same reviewed change, remove `ATTENDANCE_SOURCE`, and take `CRON_SECRET` and `GOOGLE_SA_JSON` out of `ssm_required`.
    3. Merge, run `bash infra/envs/prod/deploy.sh`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
-   4. Only then delete `/ironclad/prod/F3_NATION_API_KEY`, `/ironclad/prod/GOOGLE_SA_JSON` and `/ironclad/prod/CRON_SECRET`, and delete the service account's keys in Google Cloud.
+   4. Only then delete `/ironclad/prod/GOOGLE_SA_JSON` and `/ironclad/prod/CRON_SECRET`, and delete the service account's keys in Google Cloud.
 6. Revoke every personal link.
 
 ## Deploy
@@ -245,7 +245,30 @@ What reached prod is deploy.sh's last line and the version list, where each vers
 aws lambda list-versions-by-function --function-name ironclad-prod --query 'Versions[].[Version,Description]' --output text
 ```
 
-A branch goes only to staging: `bash scripts/lambda/build-commit.sh && bash scripts/lambda/ship.sh staging`. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+A branch goes only to staging: `bash scripts/lambda/build-commit.sh && bash scripts/lambda/ship.sh staging`. Migrate its database first if the branch adds a migration. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+
+## Feature flags
+
+A flag hides unfinished work, so it can merge and reach prod switched off. Every flag is off until something turns it on.
+
+1. Add its name to `app/lib/flag-rules.ts`, such as `"new-board": { link: true }`.
+2. Ask in a page, a server action or a route: `if (await flagOn("new-board")) ...`. A hidden button is not a guard, so the action asks too.
+3. Merge and deploy as usual. Nothing changes for PAX.
+4. Try it, then turn it on for more people:
+
+| Who sees it | How |
+|---|---|
+| One device | Open any page with `?flag=new-board`. `?flag=-new-board` turns it off there, and `?flag=none` stops. A bar shows while it lasts, up to 30 days |
+| Organizers | `npm run flags -- prod set "new-board:organizers"` |
+| Some PAX | `npm run flags -- prod set "new-board:<PAX id>,<PAX id>"`. The id is in the address of the PAX's organizer page |
+| Everyone | `npm run flags -- prod set "new-board"` |
+| Nobody | Leave it out, or `npm run flags -- prod set none` |
+
+- `set` replaces the whole list, so name every flag that should stay on. `npm run flags -- prod` shows it. It takes effect in about a minute, with no deploy. For staging, say `staging`.
+- The installed app keeps its own cookies, so `?flag=` in a browser does not reach it. Use a PAX id for that.
+- Anyone can read flag names in this public repo and try them. Use `link: false` for anything that writes points or shows what a stranger should not see.
+- The nightly jobs are nobody's device, so for them only "Everyone" counts.
+- Once a flag is on for everyone and settled, delete the flag and the old code.
 
 ## Site copy
 
@@ -297,7 +320,8 @@ Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes the
 
 | Name | Loaded by the web Lambda |
 |---|---|
-| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `F3_NATION_API_KEY`, `GOOGLE_SA_JSON` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
+| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `GOOGLE_SA_JSON` | Yes. These are `ssm_required` in `infra/envs/prod/main.tf`: without one, the app does not start |
+| `FLAGS` | Yes, if it exists. Not a secret (see "Feature flags") |
 | `DATABASE_URL_UNPOOLED`, `BACKUP_DATABASE_URL` | No |
 
 The nightly backup reads `BACKUP_DATABASE_URL` and `OPS_SECRET` at each run. To change a parameter without the value reaching shell history, then make the app read it:
