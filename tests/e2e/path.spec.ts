@@ -51,8 +51,16 @@ test("the goal buttons switch the pace line, and the goal survives a reload", as
   await expect(paceLine(page)).toContainText(last);
 });
 
-test("the reminder link downloads a calendar file with no personal link in it", async ({ page, baseURL }) => {
-  const link = page.getByRole("link", { name: "Add a daily reminder to your calendar" });
+test("the reminder offers Google Calendar, and a calendar file with no personal link in it", async ({ page, baseURL }) => {
+  await expect(page.getByText("Add a daily reminder to your calendar")).toBeVisible();
+  const google = page.getByRole("link", { name: "Google Calendar" });
+  await expect(google).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&/);
+  const asked = new URL((await google.getAttribute("href"))!).searchParams;
+  expect(asked.get("recur")).toMatch(/^RRULE:FREQ=DAILY;COUNT=\d+$/);
+  expect(asked.get("details")).toBe(`Open ${baseURL}/log to log today.`);
+  expect(asked.toString()).not.toContain("%2Fp%2F");
+
+  const link = page.getByRole("link", { name: "Apple or other calendar" });
   await expect(link).toHaveAttribute("href", "/reminder.ics");
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   expect(download.suggestedFilename()).toBe("reminder.ics");

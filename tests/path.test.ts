@@ -10,7 +10,7 @@ import {
   wingFill,
 } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
-import { reminderCalendar, reminderOpen } from "@/app/lib/reminder";
+import { googleReminderUrl, reminderCalendar, reminderOpen } from "@/app/lib/reminder";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
@@ -236,11 +236,34 @@ describe("reminderCalendar", () => {
   });
 });
 
+describe("googleReminderUrl", () => {
+  const params = (now: string, season = { ...FORK, name: "Fake, Iron & Test" }) => {
+    const url = new URL(googleReminderUrl(season, "https://example.test", new Date(now)));
+    expect(url.origin + url.pathname).toBe("https://calendar.google.com/calendar/render");
+    return Object.fromEntries(url.searchParams);
+  };
+
+  it("fills in Google's form at 8 pm in the season's zone, with nothing personal", () => {
+    expect(params("2039-02-10T06:30:00Z")).toEqual({
+      action: "TEMPLATE",
+      text: "Log today for Fake, Iron & Test",
+      dates: "20390209T200000/20390209T200500",
+      ctz: "America/Denver",
+      details: "Open https://example.test/log to log today.",
+      recur: "RRULE:FREQ=DAILY;COUNT=85", // 2.9 through 5.4, both counted
+    });
+  });
+  it("starts on the first day before the season opens, and repeats once on the last day", () => {
+    expect(params("2039-01-10T12:00:00Z")).toMatchObject({ dates: "20390203T200000/20390203T200500", recur: "RRULE:FREQ=DAILY;COUNT=91" });
+    expect(params("2039-05-05T05:00:00Z")).toMatchObject({ dates: "20390504T200000/20390504T200500", recur: "RRULE:FREQ=DAILY;COUNT=1" });
+  });
+});
+
 describe("GET /reminder.ics", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("links to the public site, not the address the server listens on", async () => {
-    vi.stubEnv("BETTER_AUTH_URL", "https://example.test");
+    vi.stubEnv("BETTER_AUTH_URL", "https://example.test/");
     const res = await GET(new Request("https://0.0.0.0:8080/reminder.ics"));
     const text = await res.text();
     expect(text).toContain("URL:https://example.test/log\r\n");
