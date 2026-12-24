@@ -150,6 +150,35 @@ To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, wi
 - GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
 - To run it by hand: `aws codebuild start-build --project-name ironclad-prod-backup`, then `aws logs tail /aws/codebuild/ironclad-prod-backup --follow`. "Backup restores and matches" is the line that proves it.
 
+## Clearing the test roster
+
+Once, on 12.30, before the 2027 season is loaded. It deletes every PAX on prod with their log entries, attendance, links, pins and sign-ins. AOs, organizers, activities, rules and seasons stay. It refuses once any public season is loaded, without a tested backup from the last 2 hours, or without a person at a terminal. One person runs all of this, from a clean checkout of `origin/main` after `npm ci`. Add the new roster only after this is done:
+
+1. Tell the test PAX to stop logging. Then make a fresh backup and wait for its last line, "The app knows". "Backup restores and matches" comes earlier and is not enough:
+
+   ```bash
+   aws sso login --profile f3muletown && export AWS_PROFILE=f3muletown AWS_REGION=us-east-1
+   aws codebuild start-build --project-name ironclad-prod-backup --query build.id --output text
+   aws logs tail /aws/codebuild/ironclad-prod-backup --since 5m --follow
+   ```
+
+2. Load the database address, without showing it, and look at the counts. This changes nothing. The first line must name the prod database, and the list must say `pax: 3`. At any other number, stop and find out who the others are:
+
+   ```bash
+   export DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text)"
+   npx tsx scripts/reset-pax.ts
+   ```
+
+3. Clear them. It asks for the database host, then for a phrase with the number of PAX. It is all or nothing, and stops if anything changed since the counts:
+
+   ```bash
+   npx tsx scripts/reset-pax.ts --clear
+   ```
+
+4. Load the season with `npm run seed:scorecard`, then close that terminal, which forgets the address.
+
+To undo it, restore the backup from step 1 (see "Restore after data loss"). That also takes away everything done since: the 2027 season, new PAX, their links and Gauntlet ticks. Load and add those again. After 1.1, delete `scripts/reset-pax.ts`, `db/reset-pax.ts` and its test.
+
 ## Building the roster
 
 Before a season, the roster comes from F3 Nation: everyone with 2 or more posts in the region in the last 90 days. A person reviews the list before anyone is added. Both files hold PAX names, and the second holds sign-in links, so keep them outside this repo, off Slack, and delete them after.
