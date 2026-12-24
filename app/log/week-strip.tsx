@@ -2,10 +2,12 @@
 
 import { useEffect, type RefObject } from "react";
 import { Check } from "@phosphor-icons/react";
-import { longDay, type StripWeek } from "@/app/lib/log-lines";
+import type { StripWeek } from "@/app/lib/log-lines";
 
-const weekday = (day: string, length: "short" | "long") =>
-  new Intl.DateTimeFormat("en-US", { weekday: length, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const part = (day: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const dayName = (day: string, today: string) => (day === today ? "Today" : part(day, { weekday: "short" }));
+const dateOf = (day: string) => Number(day.slice(8));
 
 const STATE_WORDS = { posted: "posted", none: "nothing logged", closed: "not open" };
 
@@ -55,7 +57,7 @@ export function WeekStrip({
             ref={dateRef}
             type="date"
             autoComplete="off"
-            aria-label={`Week of ${longDay(week.days[0].day)}, pick a date`}
+            aria-label={`${week.title}, pick a date`}
             defaultValue={selected}
             min={from}
             max={to}
@@ -89,13 +91,14 @@ export function WeekStrip({
               type="button"
               disabled={state === "closed"}
               aria-pressed={day === selected}
-              aria-label={`${weekday(day, "long")}, ${longDay(day)}, ${STATE_WORDS[state]}`}
+              // Starts with the words on the button, so voice control finds it by them.
+              aria-label={`${dayName(day, today)} ${dateOf(day)} ${part(day, { month: "long" })}, ${STATE_WORDS[state]}`}
               onClick={() => onPick(day)}
               className="flex min-h-16 w-full flex-col items-center justify-center rounded-lg border border-line-strong text-sm font-semibold font-stretch-condensed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-chip aria-pressed:shadow-[inset_0_0_0_1px_var(--ink)] disabled:border-transparent disabled:text-ink-muted"
             >
-              <span>{day === today ? "Today" : weekday(day, "short")}</span>
+              <span>{dayName(day, today)}</span>{" "}
               <span className="grid h-5 place-items-center">
-                {state === "posted" ? <Check size={18} weight="bold" aria-hidden /> : Number(day.slice(8))}
+                {state === "posted" ? <Check size={18} weight="bold" aria-hidden /> : dateOf(day)}
               </span>
             </button>
           </li>

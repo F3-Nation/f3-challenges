@@ -75,7 +75,7 @@ export async function loadPaxPage(db: Db, viewerId: string, targetId: string, no
   return {
     id: target.id,
     name: target.name,
-    // Not from the board, which leaves off a PAX whose corrections took them below 0.
+    // Not from the board, which leaves off a PAX whose total is below 0.
     points: sum?.points ?? 0,
     rank: placed?.rank ?? null,
     tier: placed?.tier ?? null,

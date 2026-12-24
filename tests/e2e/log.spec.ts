@@ -397,6 +397,12 @@ test("Earlier, Later and Today move the strip a week at a time", async ({ page }
   await page.getByRole("button", { name: "Earlier", exact: true }).click();
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(dayBox(page)).toHaveValue(today);
+  // Voice control finds a button by the words on it, so its spoken name has them, in order.
+  for (const button of await page.locator("ol > li > button").all()) {
+    const seen = (await button.textContent())!.trim();
+    await expect(button).toHaveAccessibleName(new RegExp(`^${seen}\\b`));
+  }
+  await expect(dayBox(page)).toHaveAccessibleName("This week, pick a date");
   // A day still to come cannot be picked.
   const sunday = addDays(weekStart(today), 6);
   if (sunday > today) await expect(stripDay(page, sunday)).toBeDisabled();

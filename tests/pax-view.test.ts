@@ -128,7 +128,11 @@ describe("another PAX's page", () => {
 
   it("shows a total below 0, as their own Me page does", async () => {
     const docked = await newPax("Fake Docked");
-    must(await adjust(db, { paxId: docked, points: -3, day: DAY, note: CANARY, actor, requestId: request() }, NOW));
+    // No correction goes below 0, but an undo after one still can.
+    const fix = (points: number) => adjust(db, { paxId: docked, points, day: DAY, note: CANARY, actor, requestId: request() }, NOW).then(must);
+    const added = await fix(3);
+    await fix(-3);
+    must(await voidEntry(db, { entryId: added.id, source: "organizer", actor, note: CANARY, requestId: request() }));
     expect(await loadPaxPage(db, viewer, docked, NOW)).toMatchObject({ points: -3, rank: null, tier: null });
   });
 

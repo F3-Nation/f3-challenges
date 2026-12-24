@@ -2,14 +2,15 @@ import { and, eq, gte, lte } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { ledgerEntry, pax, season } from "@/db/schema";
 import { isRealDate, localToday } from "./dates";
-import { lockPax, type Result } from "./ledger";
+import { lockPax, totals, type Result } from "./ledger";
 import { newId } from "./ids";
 
 export const ADJUST_MAX = 50;
 
 /**
  * An organizer correction: points added or taken away, with a reason. It is a
- * new `adjust` row, so the history keeps both the mistake and the fix.
+ * new `adjust` row, so the history keeps both the mistake and the fix. It never
+ * takes a total below 0.
  */
 export async function adjust(
   db: Db,
@@ -44,6 +45,13 @@ export async function adjust(
       .where(and(lte(season.startsOn, input.day), gte(season.endsOn, input.day)));
     if (!s) return { ok: false, reason: "That date is outside every challenge." };
     if (input.day > localToday(s.timezone, now)) return { ok: false, reason: "Pick a date." };
+
+    if (input.points < 0) {
+      const have = (await totals(tx, s.id, [input.paxId])).at(0)?.points ?? 0;
+      if (have <= 0) return { ok: false, reason: "There are no points to take away." };
+      if (have + input.points < 0)
+        return { ok: false, reason: `That would take the total below 0. Take away ${have} or fewer.` };
+    }
 
     const [entry] = await tx
       .insert(ledgerEntry)

@@ -1,11 +1,11 @@
 // What a PAX does on /log, shared by the browser tests that log.
 import { expect, type Page } from "@playwright/test";
 import { addDays } from "@/app/lib/dates";
-import { longDay, shortDay } from "@/app/lib/log-lines";
+import { shortDay } from "@/app/lib/log-lines";
 
 export const mainButton = (page: Page) => page.locator("[data-main-action]");
 /** The native date input behind the week's name. It always holds the selected day. */
-export const dayBox = (page: Page) => page.getByLabel(/^Week of .+, pick a date$/);
+export const dayBox = (page: Page) => page.getByLabel(/^(This week|Week of .+), pick a date$/);
 /** The row that names the picked AO and opens the AO sheet. */
 export const aoRow = (page: Page) => page.getByRole("button", { name: /(Change|Pick)$/ });
 export const sheet = (page: Page) => page.getByRole("dialog");
@@ -21,11 +21,11 @@ export async function openFold(page: Page, name: "More ways to earn" | "Season g
   await expect(fold).toHaveAttribute("aria-expanded", "true");
 }
 
-const weekday = (day: string) =>
-  new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
-/** A day on the strip, by its full name. */
+const part = (day: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+/** A day on the strip, by its spoken name: "Mon 4 January, posted", or "Today 4 January, posted". */
 export const stripDay = (page: Page, day: string) =>
-  page.getByRole("button", { name: new RegExp(`^${weekday(day)}, ${longDay(day)}, `) });
+  page.getByRole("button", { name: new RegExp(`^(Today|${part(day, { weekday: "short" })}) ${Number(day.slice(8))} ${part(day, { month: "long" })}, `) });
 
 export const when = (day: string, today: string) => (day === today ? "today" : shortDay(day));
 
