@@ -8,6 +8,8 @@ export type ScorecardRule = {
   capPeriod: CapPeriod;
   perAo: boolean;
   seasonCap: number | null;
+  /** Set for a counter: what a PAX adds up to. Null for the rest. */
+  target: number | null;
 };
 
 export type ScorecardLine = {
@@ -15,11 +17,13 @@ export type ScorecardLine = {
   name: string;
   hint: string;
   section: "core" | "special";
-  kind: "claim" | "award";
+  kind: "claim" | "counter" | "award";
   status: "draft" | "published";
   aoKind: "any_post" | "outpost" | null;
   isPost: boolean;
   noteRequired: boolean;
+  /** What a counter counts, such as "miles". Null for the rest. */
+  unit: string | null;
   startsOn: string | null;
   endsOn: string | null;
   /** null means unpriced: the line stays a draft until organizers price it. */
@@ -54,6 +58,7 @@ const once = (
   capPeriod,
   perAo: false,
   seasonCap: null,
+  target: null,
   ...more,
 });
 
@@ -72,6 +77,7 @@ const line = (
   aoKind: null,
   isPost: false,
   noteRequired: false,
+  unit: null,
   startsOn: null,
   endsOn: null,
   rule,
@@ -130,8 +136,10 @@ export const SCORECARD_2027: ScorecardLine[] = [
     noteRequired: true,
   }),
   line("hero-wod", "Hero WOD", once(5, "season"), { status: "draft" }),
-  line("burpees", "100-Burpee Challenge", once(10, "season"), {
-    hint: "Tap once when you finish.",
+  line("burpees", "100-Burpee Challenge", once(10, "season", { target: 3100 }), {
+    kind: "counter",
+    unit: "burpees",
+    hint: "100 a day, all January. Burpees done at an AO count.",
     startsOn: "2027-01-01",
     endsOn: "2027-01-31",
   }),
