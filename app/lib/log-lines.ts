@@ -104,6 +104,21 @@ export type LiveCredit = {
   /** What the ledger row paid. */
   points: number;
 };
+/**
+ * What a ledger row was, in words: the challenge, "target reached" for a
+ * counter's award, and never more than who made it for a correction. Me,
+ * another PAX's page and the organizer's history all name rows with it.
+ */
+export function entryName(
+  kind: "credit" | "progress" | "adjust",
+  lineName: string | null,
+  lineKind: string | null,
+): string {
+  if (kind === "adjust") return "Correction by an organizer";
+  const name = lineName ?? "Entry";
+  return lineKind === "counter" && kind === "credit" ? `${name}, target reached` : name;
+}
+
 /** Who logged a row the PAX did not tap themselves. Only their own taps can be undone. */
 export const LOGGED_BY: Partial<Record<LiveCredit["source"], string>> = {
   organizer: "Logged by an organizer",

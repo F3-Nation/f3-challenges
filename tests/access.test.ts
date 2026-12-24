@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
 import { pax, paxToken } from "@/db/schema";
 import { hashSecret } from "@/app/lib/ids";
+import { loadPaxPage } from "@/app/lib/pax-view";
 import nextConfig from "@/next.config";
 
 // next/headers only works inside a request. This stands in for the cookie jar.
@@ -16,7 +17,7 @@ vi.mock("next/headers", () => ({
     }),
 }));
 
-const { currentPax, findPax, issueCode, redeemCode, reissueLink, signInPhone } = await import("@/app/lib/pax-session");
+const { activePax, currentPax, findPax, issueCode, redeemCode, reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 
 const db = getDb();
 
@@ -174,12 +175,20 @@ describe("hidden PAX", () => {
     const link = await reissueLink(db, id, "org:test");
     expect((await findPax(db, link, "link"))?.status).toBe("pending");
   });
+
+  it("a pending PAX cannot open another PAX's page", async () => {
+    const [me, other] = [await newPax("pending"), await newPax()];
+    await signInPhone(db, me);
+    expect((await currentPax())?.id).toBe(me);
+    expect(await activePax()).toBeUndefined();
+    expect(await loadPaxPage(db, me, other)).toBeNull();
+  });
 });
 
 describe("private headers", () => {
   // With no-referrer, Chrome and Safari send `Origin: null` on a form posted
   // before JavaScript loads, and Next.js refuses the server action.
-  it.each(["/p/:path*", "/connect"])("%s keeps its Referer same-origin, not no-referrer", async (path) => {
+  it.each(["/p/:path*", "/connect", "/pax/:path*", "/board"])("%s keeps its Referer same-origin, not no-referrer", async (path) => {
     const rules = (await nextConfig.headers!()).filter(
       (r) => r.source === path || r.source === "/:path*",
     );
