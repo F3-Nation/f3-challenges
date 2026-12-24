@@ -156,7 +156,7 @@ If logging moves to the Google Form (the app is down, or the fallback is used), 
 
 To send PAX to the form, set `LOGGING_MODE` to `"form"` in `app/lib/launch.ts` in a PR, then deploy with `NEXT_PUBLIC_FALLBACK_FORM_URL` set.
 
-1. Download the form's private Sheet as CSV to a folder outside this repo. The script refuses a path inside it.
+1. Download the form's Sheet as CSV to a folder outside this repo. The script refuses a path inside it.
 2. With the right database URL loaded, run `npm run import:form -- /path/to/rows.csv`. A host other than localhost is printed and must be typed back.
 3. It credits each row as source `form`, matching the PAX by exact name. Running the same file twice adds nothing.
 4. Rows it could not match or that the ledger refused are printed to the terminal with their line number. Fix the name in the Sheet or add the points by hand on the organizer pages.
