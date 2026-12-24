@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { SITE } from "@/app/lib/site";
 import "./globals.css";
 import { BAR, THEME_SCRIPT } from "./theme-script";
 
@@ -12,7 +13,6 @@ const saira = localFont({
   display: "swap",
 });
 
-const SITE = process.env.BETTER_AUTH_URL || "https://ironclad.f3muletown.com";
 const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. PAX log with a personal link.";
 
 export const metadata: Metadata = {

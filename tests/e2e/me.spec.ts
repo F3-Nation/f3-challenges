@@ -178,7 +178,7 @@ test("the goal and the reminder go once the season's last day has passed", async
   await signIn(page, me.link);
   await page.goto("/me");
   const goal = page.getByRole("region", { name: "Your goal" });
-  const reminder = page.getByRole("link", { name: "Add a daily reminder to your calendar" });
+  const reminder = page.getByText("Add a daily reminder to your calendar");
   await expect(goal).toBeVisible();
   await expect(reminder).toBeVisible();
   const [was] = await run<{ ends_on: string }>(AWARDS, "select ends_on::text from season");

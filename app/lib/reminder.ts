@@ -1,4 +1,4 @@
-import { localToday } from "./dates";
+import { daysBetween, localToday } from "./dates";
 
 /** Text in an iCalendar field: backslash, semicolon, comma and line breaks are escaped. */
 const text = (value: string) => value.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
@@ -8,14 +8,37 @@ export function reminderOpen(s: { endsOn: string; timezone: string }, now = new 
   return localToday(s.timezone, now) <= s.endsOn;
 }
 
+type ReminderSeason = { id: string; name: string; startsOn: string; endsOn: string; timezone: string };
+
+/** The first evening to remind: today, or the season's first day while that is still ahead. */
+function firstDay(s: ReminderSeason, now: Date): string {
+  const today = localToday(s.timezone, now);
+  return today > s.startsOn ? today : s.startsOn;
+}
+
+/** Google Calendar's own form, filled in. It cannot set an alert, so Google uses the person's default. */
+export function googleReminderUrl(s: ReminderSeason, origin: string, now = new Date()): string {
+  const first = firstDay(s, now);
+  const start = first.replaceAll("-", "");
+  // A count, not an end date: Google reads an end in UTC, where 8 pm on the last day is already the next day.
+  const days = daysBetween(first, s.endsOn) + 1;
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({
+    action: "TEMPLATE",
+    text: `Log today for ${s.name}`,
+    dates: `${start}T200000/${start}T200500`,
+    ctz: s.timezone,
+    details: `Open ${origin}/log to log today.`,
+    recur: `RRULE:FREQ=DAILY;COUNT=${days}`,
+  })}`;
+}
+
 /** The calendar file, with CRLF line ends as RFC 5545 asks. */
 export function reminderCalendar(
-  s: { id: string; name: string; startsOn: string; endsOn: string; timezone: string },
+  s: ReminderSeason,
   origin: string,
   now = new Date(),
 ): string {
-  const today = localToday(s.timezone, now);
-  const start = (today > s.startsOn ? today : s.startsOn).replaceAll("-", "");
+  const start = firstDay(s, now).replaceAll("-", "");
   const until = s.endsOn.replaceAll("-", "");
   const stamp = `${now.toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
   return [
