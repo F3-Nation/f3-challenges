@@ -399,7 +399,7 @@ test("Earlier, Later and Today move the strip a week at a time", async ({ page }
   await expect(dayBox(page)).toHaveValue(today);
   // Voice control finds a button by the words on it, so its spoken name has them, in order.
   for (const button of await page.locator("ol > li > button").all()) {
-    const seen = (await button.locator("span").allInnerTexts()).join(" ").trim();
+    const seen = (await button.textContent())!.trim();
     await expect(button).toHaveAccessibleName(new RegExp(`^${seen}\\b`));
   }
   await expect(dayBox(page)).toHaveAccessibleName("This week, pick a date");

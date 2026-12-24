@@ -96,7 +96,7 @@ export function WeekStrip({
               onClick={() => onPick(day)}
               className="flex min-h-16 w-full flex-col items-center justify-center rounded-lg border border-line-strong text-sm font-semibold font-stretch-condensed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-chip aria-pressed:shadow-[inset_0_0_0_1px_var(--ink)] disabled:border-transparent disabled:text-ink-muted"
             >
-              <span>{dayName(day, today)}</span>
+              <span>{dayName(day, today)}</span>{" "}
               <span className="grid h-5 place-items-center">
                 {state === "posted" ? <Check size={18} weight="bold" aria-hidden /> : dateOf(day)}
               </span>
