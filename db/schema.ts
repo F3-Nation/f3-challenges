@@ -40,7 +40,7 @@ export const season = pgTable(
     autopilot: text({ enum: ["off", "shadow", "on"] })
       .notNull()
       .default("off"),
-    // When the mode last changed. The organizer banner counts a missing run
+    // When the mode last changed. The sync notice counts a missing run
     // from here when no run has worked since.
     autopilotSince: at().notNull().defaultNow(),
   },

@@ -31,6 +31,7 @@ export function CopyLink({ name, token }: { name: string; token: string }) {
       <button
         type="button"
         onClick={() => void copy()}
+        aria-label={copied === "yes" ? `Copied the message for ${name}` : `Copy message for ${name}`}
         className="mt-2 min-h-11 rounded-xl border-2 border-line-strong px-4 font-semibold"
       >
         {copied === "yes" ? "Copied" : "Copy message"}

@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -106,6 +107,16 @@ async function spread() {
   }
 }
 
+/** A PAX who has signed in and logged nothing since the season began, for the organizer's quiet list. */
+async function addQuiet() {
+  await run(DATABASE, "insert into pax (id, name, created_at) values ('fake-pax-quiet', 'Fake Mike', now() - interval '14 days')");
+  await run(
+    DATABASE,
+    "insert into pax_token (id, pax_id, kind, token_hash, created_by) values ('cf-boot-quiet', 'fake-pax-quiet', 'session', $1, 'cf-boot')",
+    [hashSecret(randomUUID())],
+  );
+}
+
 const env = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
@@ -141,6 +152,7 @@ async function up() {
   );
   await addOrganizer(DATABASE, ORGANIZER);
   await spread();
+  await addQuiet();
   execFileSync("npx", ["next", "build"], { env, stdio: "inherit" });
 
   const log = openSync(LOG_FILE, "w");

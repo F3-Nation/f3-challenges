@@ -2,6 +2,7 @@
 // it. Tier names, dates and caps all come from the season and rule rows: nothing
 // in this file knows a tier name, an activity slug or a 2027 date.
 import type { Tier } from "@/db/schema";
+import { daysBetween } from "./dates";
 import { longDay } from "./log-lines";
 
 const byPoints = (tiers: Tier[]) => [...tiers].sort((a, b) => a.points - b.points);
@@ -95,11 +96,6 @@ export type Pace =
   | { kind: "weekly"; gap: number; perWeek: number }
   | { kind: "final-week"; gap: number; by: string }
   | { kind: "grace"; gap: number; lastDay: string }; // endsOn < today <= last loggable day
-
-/** Days from `from` to `to`, both plain dates. */
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-}
 
 /**
  * Required pace from day 1: perWeek = ceil(gap / (daysLeft / 7)), daysLeft
