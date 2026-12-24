@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { shortDay } from "@/app/lib/log-lines";
-import { loadWing } from "@/app/lib/log-view";
 import { wingFill } from "@/app/lib/path";
 import { activePax, currentPax } from "@/app/lib/pax-session";
 import { loadPaxPage, viewerPoints, type PaxEntry } from "@/app/lib/pax-view";
-import { placeOf } from "@/app/lib/place";
+import { gapLine, placeOf } from "@/app/lib/place";
 import { notesOnlyFor } from "@/app/lib/privacy";
 import { BackToMe } from "@/app/back-to-me";
 import { Frame } from "@/app/frame";
@@ -35,17 +34,17 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
   const them = await loadPaxPage(db, me.id, id);
   // Missing, hidden and waiting all answer alike, so nobody can tell which.
   if (!them) notFound();
-  const [mine, crest] = await Promise.all([viewerPoints(db, me.id), loadWing(db, me.id)]);
+  const mine = await viewerPoints(db, me.id);
 
   const byDay = new Map<string, PaxEntry[]>();
   for (const entry of them.entries) byDay.set(entry.day, [...(byDay.get(entry.day) ?? []), entry]);
   const days = [...byDay];
   const older = days.slice(RECENT_SHOWN);
-  const ahead = them.points - mine;
+  const gap = gapLine(them.points, mine);
   const logged = days.length > 0;
 
   return (
-    <Frame tab="board" here={`/pax/${them.id}`} crest={crest} wide>
+    <Frame tab="board" here={`/pax/${them.id}`} crest={wingFill(mine, them.tiers)} wide>
       <BackToMe />
       <Plate
         label="Their total"
@@ -54,9 +53,7 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
         line={them.rank ? [placeOf(them.rank), them.tier].filter(Boolean).join(", ") : "No points yet"}
         fill={wingFill(them.points, them.tiers)}
       />
-      {them.points > 0 && mine > 0 && (
-        <p className="mb-4 font-semibold">{ahead === 0 ? "Tied with you" : `${Math.abs(ahead)} ${ahead > 0 ? "ahead of" : "behind"} you`}</p>
-      )}
+      {gap && <p className="mb-4 font-semibold">{gap}</p>}
       <div
         className={
           logged

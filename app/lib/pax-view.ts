@@ -37,7 +37,7 @@ export async function loadPaxPage(db: Db, viewerId: string, targetId: string, no
   const s = await seasonForPax(db, now);
   if (!s) return null;
 
-  const [rows, board] = await Promise.all([
+  const [rows, board, [sum]] = await Promise.all([
     db
       .select({
         day: ledgerEntry.activityDate,
@@ -64,6 +64,7 @@ export async function loadPaxPage(db: Db, viewerId: string, targetId: string, no
       )
       .orderBy(desc(ledgerEntry.activityDate), ...newestFirst),
     getBoard(db, s.id),
+    totals(db, s.id, [targetId]),
   ]);
 
   const credits = rows
@@ -74,7 +75,8 @@ export async function loadPaxPage(db: Db, viewerId: string, targetId: string, no
   return {
     id: target.id,
     name: target.name,
-    points: placed?.points ?? 0,
+    // Not from the board, which leaves off a PAX whose corrections took them below 0.
+    points: sum?.points ?? 0,
     rank: placed?.rank ?? null,
     tier: placed?.tier ?? null,
     tiers: s.tiers,

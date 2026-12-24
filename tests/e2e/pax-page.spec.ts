@@ -1,4 +1,5 @@
 import { hashSecret } from "@/app/lib/ids";
+import { gapLine, placeOf } from "@/app/lib/place";
 import { notesOnlyFor, SEEN } from "@/app/lib/privacy";
 import { AWARDS, run } from "./db";
 import { expect, signIn, test } from "./fixtures";
@@ -65,7 +66,6 @@ test("another PAX's page shows their activity and sends nothing private, as a pa
 
   await page.goto(`/pax/${OTHER}`);
   await expect(page.getByRole("heading", { level: 1, name: "Fake Bravo" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Their total" })).toContainText(/\d+(st|nd|rd|th)|No points yet/);
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(page.getByText(notesOnlyFor("Fake Bravo"))).toBeVisible();
   await expect(page.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
@@ -73,6 +73,30 @@ test("another PAX's page shows their activity and sends nothing private, as a pa
   const back = await page.getByRole("link", { name: "Back to Me" }).boundingBox();
   expect(back!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("the plate gives their total, place and tier, and says how far apart you are", async ({ page }) => {
+  await signIn(page, process.env.E2E_TOKEN_AWARDS);
+  const totals = await run<{ id: string; points: number }>(
+    AWARDS,
+    `select p.id, sum(l.points)::int as points from ledger_entry l join pax p on p.id = l.pax_id
+     where p.status = 'active' group by p.id having sum(l.points) > 0`,
+  );
+  const of = (id: string) => totals.find((t) => t.id === id)?.points ?? 0;
+  const theirs = of(OTHER);
+  const place = placeOf(totals.filter((t) => t.points > theirs).length + 1);
+  const before = await run<{ id: string; tiers: unknown }>(AWARDS, "select id, tiers from season");
+  await run(AWARDS, "update season set tiers = $1::jsonb", [JSON.stringify([{ name: "Fake Tier", points: theirs }])]);
+  try {
+    await page.goto(`/pax/${OTHER}`);
+    await expect(page.getByRole("region", { name: "Their total" }).getByText(`${place}, Fake Tier`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Their total" })).toContainText(`${theirs} points`);
+    const gap = gapLine(theirs, of("fake-pax-1"));
+    if (gap) await expect(page.getByText(gap, { exact: true })).toBeVisible();
+    else await expect(page.getByText(/ of you$| behind you$|^Tied with you$/)).toHaveCount(0);
+  } finally {
+    for (const s of before) await run(AWARDS, "update season set tiers = $1::jsonb where id = $2", [JSON.stringify(s.tiers), s.id]);
+  }
 });
 
 test("your own page is Me, and a PAX who is not here answers 404", async ({ page }) => {

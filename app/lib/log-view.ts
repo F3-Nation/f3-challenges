@@ -17,7 +17,7 @@ import {
   type LiveCredit,
   type LogLine,
 } from "./log-lines";
-import { currentSeason, latestStartedSeason } from "./season";
+import { currentSeason, latestStartedSeason, seasonForPax } from "./season";
 
 /**
  * Today in the current season's time zone: the date a log or undo page is drawn
@@ -30,7 +30,7 @@ export async function seasonToday(db: Db, now = new Date()): Promise<string> {
 
 /** The rail's crest, for a page that shows no total of its own. Null with no season. */
 export async function loadWing(db: Db, paxId: string, now = new Date()) {
-  const s = (await currentSeason(db, now)) ?? (await latestStartedSeason(db, now));
+  const s = await seasonForPax(db, now);
   if (!s) return null;
   const mine = await totals(db, s.id, [paxId]);
   return wingFill(mine.at(0)?.points ?? 0, s.tiers);

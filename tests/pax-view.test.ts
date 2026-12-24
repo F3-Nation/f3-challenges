@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { adjust } from "@/app/lib/adjust";
 import { getBoard } from "@/app/lib/board";
 import { credit, totals, voidEntry, type Result } from "@/app/lib/ledger";
+import { loadWing } from "@/app/lib/log-view";
+import { wingFill } from "@/app/lib/path";
 import { loadPaxPage, viewerPoints } from "@/app/lib/pax-view";
 import { addProgress } from "@/app/lib/progress";
 import { getDb } from "@/db/client";
@@ -124,6 +126,12 @@ describe("another PAX's page", () => {
     expect(await loadPaxPage(db, viewer, quiet, NOW)).toMatchObject({ points: 0, rank: null, tier: null, entries: [], aoNames: [] });
   });
 
+  it("shows a total below 0, as their own Me page does", async () => {
+    const docked = await newPax("Fake Docked");
+    must(await adjust(db, { paxId: docked, points: -3, day: DAY, note: CANARY, actor, requestId: request() }, NOW));
+    expect(await loadPaxPage(db, viewer, docked, NOW)).toMatchObject({ points: -3, rank: null, tier: null });
+  });
+
   it("is null when either PAX may not be shown, or they are the same", async () => {
     const waiting = await newPax("Fake Waiting", "pending");
     const hidden = await newPax("Fake Hidden", "hidden");
@@ -145,5 +153,7 @@ describe("another PAX's page", () => {
     const page = await loadPaxPage(db, viewer, target, new Date("2070-06-01T18:00:00Z"));
     expect(page).toMatchObject({ points: 16, stats: { posts: 1 } });
     expect(page!.entries).toHaveLength(5);
+    // The menu's crest is about the same season as the page beside it.
+    expect(await loadWing(db, target, new Date("2070-06-01T18:00:00Z"))).toEqual(wingFill(16, page!.tiers));
   });
 });

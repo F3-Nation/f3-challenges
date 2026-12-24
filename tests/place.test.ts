@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { placeOf } from "@/app/lib/place";
+import { gapLine, placeOf } from "@/app/lib/place";
 
 it.each([
   [1, "1st"],
@@ -17,4 +17,16 @@ it.each([
   [111, "111th"],
 ])("place %i reads %s", (n, words) => {
   expect(placeOf(n)).toBe(words);
+});
+
+it.each([
+  [5, 2, "3 ahead of you"],
+  [2, 5, "3 behind you"],
+  [4, 4, "Tied with you"],
+  [0, 4, null],
+  [4, 0, null],
+  [-3, 4, null],
+  [0, 0, null],
+])("%i points against your %i reads %s", (theirs, yours, words) => {
+  expect(gapLine(theirs, yours)).toBe(words);
 });
