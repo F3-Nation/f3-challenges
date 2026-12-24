@@ -428,7 +428,11 @@ describe("every PAX total", () => {
     const undone = must(await tap(c, used));
     must(await voidEntry(db, { entryId: undone.entry.id, actor: `pax:${c}`, source: "pax", requestId: randomUUID() }, NOW));
 
-    const snapshot = async () => ({ totals: await totals(db, SEASON), ledger: await db.$count(ledgerEntry) });
+    // totals() promises no order, so sort before comparing.
+    const snapshot = async () => ({
+      totals: (await totals(db, SEASON)).sort((x, y) => x.paxId.localeCompare(y.paxId)),
+      ledger: await db.$count(ledgerEntry),
+    });
     const before = await snapshot();
     expect(before.totals.length).toBeGreaterThanOrEqual(3);
 
