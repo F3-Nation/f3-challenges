@@ -9,7 +9,7 @@ import { credit } from "./ledger";
  * Reads CSV text into rows of fields. A field may be quoted, and then it may
  * hold commas, doubled quotes ("") and line breaks. Blank lines are dropped.
  */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, keepBlank = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -18,7 +18,7 @@ export function parseCsv(text: string): string[][] {
   const endRow = () => {
     row.push(field);
     field = "";
-    if (row.some((f) => f.trim() !== "")) rows.push(row);
+    if (keepBlank || row.some((f) => f.trim() !== "")) rows.push(row);
     row = [];
   };
   for (let i = 0; i < source.length; i++) {

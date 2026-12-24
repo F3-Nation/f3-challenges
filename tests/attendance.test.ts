@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
-import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, season } from "@/db/schema";
+import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, paxToken, season } from "@/db/schema";
 import { fakeF3, fixtureState, type FakeAttendance, type FakeState } from "./helpers/fake-f3";
 
 // requireOrganizer reads the session cookie, which only exists inside a
@@ -35,6 +35,7 @@ const { requireOrganizer } = await import("@/app/lib/auth");
 const { compare, keyTest, MAX_REMOVALS, removalHold, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
+const { findPax } = await import("@/app/lib/pax-session");
 const { GET: cron } = await import("@/app/api/cron/attendance/route");
 const actions = await import("@/app/organizer/(signed-in)/attendance/actions");
 
@@ -629,6 +630,9 @@ describe("organizer actions", () => {
     ["linkPaxAction", { paxId: LINKER.id, f3UserId: "" }, "That F3 user is not here."],
     ["linkPaxAction", { paxId: LINKER.id, f3UserId: "1.5" }, "That F3 user is not here."],
     ["linkPaxAction", { paxId: LINKER.id, f3UserId: "9999999999" }, "That F3 user is not here."],
+    ["addF3PaxAction", { f3UserId: "0", name: "Fake Zulu" }, "That F3 user is not here."],
+    ["addF3PaxAction", { f3UserId: "740003", name: "  " }, "Enter a name."],
+    ["addF3PaxAction", { f3UserId: "740003", name: "x".repeat(61) }, "Keep the name to 60 characters or fewer."],
     ["unlinkPaxAction", { paxId: "" }, "Pick a PAX."],
     ["setModeAction", { seasonId: SEASON, mode: "on" }, "Pick Off or Shadow."],
     ["setModeAction", { seasonId: "../x", mode: "off" }, "That season is not here."],
@@ -650,6 +654,7 @@ describe("organizer actions", () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error("no call may be made")));
     const valid = {
       linkPaxAction: { paxId: LINKER.id, f3UserId: "740001" },
+      addF3PaxAction: { f3UserId: "740003", name: `Fake Signed Out ${tag}` },
       unlinkPaxAction: { paxId: LINKER.id },
       setModeAction: { seasonId: SEASON, mode: "shadow" },
       keyTestAction: {},
@@ -664,6 +669,7 @@ describe("organizer actions", () => {
       });
     }
     expect(await links()).toEqual({ [LINKER.id]: null, [OTHER.id]: null });
+    expect(await db.$count(pax, eq(pax.f3UserId, 740003))).toBe(0);
     expect((await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON)))[0]).toEqual(mode);
     expect(await db.$count(attendanceHold)).toBe(0);
   });
@@ -677,6 +683,24 @@ describe("organizer actions", () => {
     expect(await link("att-nobody", OTHER.userId)).toEqual({ ok: false, reason: "That PAX is not here." });
     expect(await links()).toEqual({ [LINKER.id]: LINKER.userId, [OTHER.id]: null });
     await db.update(pax).set({ f3UserId: null }).where(eq(pax.id, LINKER.id));
+  });
+
+  it("adds someone new, linked and with a link that works, and changes nobody already here", async () => {
+    const add = (u: number, name: string) => actions.addF3PaxAction(null, form({ f3UserId: String(u), name, ...rid() }));
+    const added = await add(740003, `  Fake   New ${tag} `);
+    if (!added.ok) throw new Error(added.reason);
+    expect(added.name).toBe(`Fake New ${tag}`);
+    const found = await findPax(db, added.token, "link");
+    expect(found).toMatchObject({ name: `Fake New ${tag}`, status: "active" });
+
+    expect(await add(740003, `Fake Again ${tag}`)).toEqual({ ok: false, reason: "That F3 user is already linked to a PAX. For a link, press New link on that PAX." });
+    // The same name in another letter case is someone already on the roster, who is not linked by name alone.
+    expect(await add(740004, `FAKE ${LINKER.id} ${tag}`)).toEqual({ ok: false, reason: "Another PAX already has that name. Link them instead, or change the name." });
+    expect(await links()).toEqual({ [LINKER.id]: null, [OTHER.id]: null });
+    expect(await db.$count(pax, inArray(pax.f3UserId, [740003, 740004]))).toBe(1);
+
+    await db.delete(paxToken).where(eq(paxToken.paxId, found!.id));
+    await db.delete(pax).where(eq(pax.id, found!.id));
   });
 
   it("unlinks a PAX and marks their attendance rows removed, so none is credited", async () => {
