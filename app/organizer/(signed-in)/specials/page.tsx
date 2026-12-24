@@ -1,37 +1,58 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { requireOrganizer } from "@/app/lib/auth";
 import { localToday } from "@/app/lib/dates";
-import { countText, longDay } from "@/app/lib/log-lines";
+import { countText, longDay, lowerFirst, monthDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { loadSpecials, shownPrice, type SpecialRow } from "@/app/lib/specials-view";
+import { pointsText } from "@/app/log/log-line";
 import { getDb } from "@/db/client";
-import { NewSpecial } from "./special-forms";
+import { focusRing, tapRow } from "../styles";
 
 export const metadata: Metadata = {
   title: "Specials | Iron Clad 2027",
   robots: { index: false, follow: false },
 };
 
-const GROUPS = [
-  { status: "published", title: "Live", empty: "Nothing is live." },
-  { status: "draft", title: "Hidden", empty: "Nothing is hidden." },
-  { status: "retired", title: "Retired", empty: "Nothing is retired." },
-] as const;
+type Days = { startsOn: string; endsOn: string };
 
-function summary(row: SpecialRow) {
+/** "5 points, once this season. Feb 1 to Feb 28", or "No points yet". */
+function summary(row: SpecialRow, season: Days) {
   const rule = shownPrice(row);
-  if (!rule) return "No points yet";
-  const when = row.inForce ? "" : `, from ${longDay(rule.effectiveFrom)}`;
-  // "Once per AO a day" reads "once per AO a day" mid-sentence: only the first letter drops.
-  const cap = countText({ ...rule, kind: row.kind, unit: row.unit });
-  return `${rule.points} point${rule.points === 1 ? "" : "s"}, ${cap[0].toLowerCase()}${cap.slice(1)}${when}`;
+  const price = rule
+    ? `${pointsText(rule.points)}, ${lowerFirst(countText({ ...rule, kind: row.kind, unit: row.unit }))}${
+        row.inForce ? "" : `, from ${longDay(rule.effectiveFrom)}`
+      }`
+    : "No points yet";
+  const days =
+    row.startsOn || row.endsOn
+      ? `${monthDay(row.startsOn ?? season.startsOn)} to ${monthDay(row.endsOn ?? season.endsOn)}`
+      : "All season";
+  return `${price}. ${days}`;
 }
 
-const openDays = (row: SpecialRow) =>
-  row.startsOn || row.endsOn
-    ? `${row.startsOn ? longDay(row.startsOn) : "season start"} to ${row.endsOn ? longDay(row.endsOn) : "season end"}`
-    : null;
+function Rows({ rows, season, empty }: { rows: SpecialRow[]; season: Days; empty: string }) {
+  return (
+    <ul className="mt-1">
+      {rows.map((r) => (
+        <li key={r.id} className="border-b border-line">
+          <Link href={`/organizer/specials/${r.id}`} className={tapRow}>
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="block font-semibold">{r.name}</span>
+              <span className="block text-sm text-ink-muted">
+                {summary(r, season)}
+                {r.section === "core" && r.status === "draft" ? ". Hidden" : ""}
+              </span>
+            </span>
+            <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+          </Link>
+        </li>
+      ))}
+      {rows.length === 0 && <li className="py-2 text-ink-muted">{empty}</li>}
+    </ul>
+  );
+}
 
 export default async function Specials() {
   await requireOrganizer();
@@ -40,56 +61,43 @@ export default async function Specials() {
   if (!s)
     return (
       <main>
-        <h1 className="text-2xl font-black">Specials</h1>
+        <h1 className="text-3xl">Specials</h1>
         <p className="mt-1 text-ink-muted">No season is loaded.</p>
       </main>
     );
   const rows = await loadSpecials(db, s.id, localToday(s.timezone));
+  const kept = rows.filter((r) => r.status !== "retired");
+  const specials = kept.filter((r) => r.section === "special");
+  const groups = [
+    { id: "live", title: "Live", empty: "Nothing is live.", rows: specials.filter((r) => r.status === "published") },
+    { id: "hidden", title: "Hidden", empty: "Nothing is hidden.", rows: specials.filter((r) => r.status === "draft") },
+    { id: "daily", title: "Daily lines", empty: "No daily lines.", rows: kept.filter((r) => r.section === "core") },
+  ];
+  const retired = rows.filter((r) => r.status === "retired");
 
   return (
     <main>
-      <h1 className="text-2xl font-black">Specials</h1>
-      <p className="mt-1 text-ink-muted">
-        Every line of {s.name}, core lines too. A new challenge starts hidden. Name it, price it and publish it here, with no deploy.
-      </p>
-
-      {GROUPS.map((g) => {
-        const group = rows.filter((r) => r.status === g.status);
-        return (
-          <section key={g.status} aria-labelledby={`group-${g.status}`} className="mt-6">
-            <h2 id={`group-${g.status}`} className="text-lg font-bold">
-              {g.title} ({group.length})
-            </h2>
-            <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
-              {group.map((r) => (
-                <li key={r.id}>
-                  {/* The name a screen reader hears, in parts: "Post at an AO, core, 1 point ...". */}
-                  <Link
-                    href={`/organizer/specials/${r.id}`}
-                    aria-label={[r.name, r.section === "core" ? "core" : null, summary(r), openDays(r) && `Open ${openDays(r)}`]
-                      .filter(Boolean)
-                      .join(", ")}
-                    className="flex min-h-11 flex-col justify-center px-3 py-2 wrap-anywhere"
-                  >
-                    <span className="font-semibold">
-                      {r.name}
-                      {r.section === "core" ? <span className="ml-2 text-sm font-normal text-ink-muted">core</span> : null}
-                    </span>
-                    <span className="text-sm text-ink-muted">{summary(r)}</span>
-                    {openDays(r) && <span className="text-sm text-ink-muted">Open {openDays(r)}</span>}
-                  </Link>
-                </li>
-              ))}
-              {group.length === 0 && <li className="p-3">{g.empty}</li>}
-            </ul>
-          </section>
-        );
-      })}
-
-      <h2 id="new-special" className="mt-8 text-lg font-bold">
+      <h1 className="text-3xl">Specials</h1>
+      <Link
+        href="/organizer/specials/new"
+        className={`mt-3 inline-flex min-h-11 items-center rounded-xl bg-accent px-5 font-semibold text-on-accent ${focusRing}`}
+      >
         New special
-      </h2>
-      <NewSpecial season={{ id: s.id, name: s.name, startsOn: s.startsOn, endsOn: s.endsOn }} />
+      </Link>
+      {groups.map((g) => (
+        <section key={g.id} aria-labelledby={`group-${g.id}`} className="mt-6">
+          <h2 id={`group-${g.id}`} className="text-xl">
+            {g.title}
+          </h2>
+          <Rows rows={g.rows} season={s} empty={g.empty} />
+        </section>
+      ))}
+      <details className="mt-6">
+        <summary className={`flex min-h-11 cursor-pointer items-center rounded-lg font-semibold underline ${focusRing}`}>
+          Retired ({retired.length})
+        </summary>
+        <Rows rows={retired} season={s} empty="Nothing is retired." />
+      </details>
     </main>
   );
 }

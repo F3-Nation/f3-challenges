@@ -23,6 +23,9 @@ import {
 // What an organizer can do to a challenge: make one, price it, change its words
 // and dates, show it and hide it. None of these writes to the ledger, so no
 // PAX's total can move. A price is a new `activity_rule` version, never an edit.
+// Each runs in its own transaction, or in a savepoint of the caller's: it
+// returns a refusal and does not throw, so a caller that saves several parts
+// must throw to undo the rest.
 
 export type SpecialResult<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
 const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
@@ -224,7 +227,7 @@ async function madeBy(db: Db | Tx, requestId: string | undefined) {
 }
 
 /** A new special. It starts hidden, and stays hidden until `publish`. */
-export async function createActivity(db: Db, input: NewActivity, now = new Date()): Promise<SpecialResult<{ id: string }>> {
+export async function createActivity(db: Db | Tx, input: NewActivity, now = new Date()): Promise<SpecialResult<{ id: string }>> {
   const name = input.name.trim();
   const hint = input.hint.trim();
   const kind = input.kind ?? "claim";
@@ -306,7 +309,7 @@ export type RuleChange = RuleInput & {
 };
 
 /** Prices an activity, or changes its price or cap from a date. */
-export async function addRule(db: Db, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
+export async function addRule(db: Db | Tx, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
   const bad = checkRule(input);
   if (bad) return no(bad);
   try {
@@ -328,7 +331,7 @@ export async function addRule(db: Db, input: RuleChange, now = new Date()): Prom
  * the challenge has no points: after that the database refuses, and so does this.
  */
 export async function setKind(
-  db: Db,
+  db: Db | Tx,
   input: { activityId: string; kind: "claim" | "counter"; unit: string | null; actor: string },
 ): Promise<SpecialResult> {
   const unit = input.kind === "counter" ? (input.unit ?? "").trim() : null;
@@ -365,7 +368,7 @@ export type Details = {
 };
 
 /** Words, dates and the note box. Never touches a rule, so no points move. */
-export async function updateDetails(db: Db, input: Details): Promise<SpecialResult> {
+export async function updateDetails(db: Db | Tx, input: Details): Promise<SpecialResult> {
   const name = input.name.trim();
   const hint = input.hint.trim();
   try {
@@ -397,7 +400,7 @@ export async function updateDetails(db: Db, input: Details): Promise<SpecialResu
 }
 
 /** Shows the activity on the log page. It needs a name, a price and dates inside the season. */
-export async function publish(db: Db, input: { activityId: string; actor: string }): Promise<SpecialResult> {
+export async function publish(db: Db | Tx, input: { activityId: string; actor: string }): Promise<SpecialResult> {
   return db.transaction(async (tx) => {
     const found = await lockActivity(tx, input.activityId);
     if (!found) return no("That challenge is not here.");
@@ -420,7 +423,7 @@ export async function publish(db: Db, input: { activityId: string; actor: string
 }
 
 /** Hides the activity from the log page. Every point already earned stays. */
-export async function retire(db: Db, input: { activityId: string; actor: string }): Promise<SpecialResult> {
+export async function retire(db: Db | Tx, input: { activityId: string; actor: string }): Promise<SpecialResult> {
   return db.transaction(async (tx) => {
     const found = await lockActivity(tx, input.activityId);
     if (!found) return no("That challenge is not here.");

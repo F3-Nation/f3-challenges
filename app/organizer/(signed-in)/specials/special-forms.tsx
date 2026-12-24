@@ -1,33 +1,23 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import { CaretDown } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import type { CapPeriod } from "@/app/lib/claim-key";
 import { countText, longDay, lowerFirst, rulesOn } from "@/app/lib/log-lines";
 import {
-  ALREADY_LOGGED,
   CAP_COUNT_MAX,
   POINTS_MAX,
-  ruleProblem,
+  POINTS_MESSAGE,
+  SET_POINTS_FIRST,
   TARGET_MAX,
-  TARGET_MESSAGE,
-  targetDropProblem,
-  TYPE_UNSAVED,
-  unitProblem,
+  TYPE_LOCKED,
 } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "@/app/log/log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW_BUTTON, RowWords } from "@/app/log/log-line";
 import { OrgForm } from "../org-form";
-import { field, labelClass } from "../styles";
-import {
-  addRuleAction,
-  createSpecialAction,
-  publishAction,
-  retireAction,
-  setKindAction,
-  updateDetailsAction,
-} from "./actions";
+import { Select } from "../select";
+import { field, focusRing, labelClass } from "../styles";
+import { publishAction, retireAction, saveSpecialAction } from "./actions";
 
 type SeasonInfo = { id: string; name: string; startsOn: string; endsOn: string };
 
@@ -71,6 +61,7 @@ function Preview(p: {
   to: string;
   /** The season's last day, when the line has none of its own. */
   seasonEnd: string;
+  live: boolean;
 }) {
   const pts = pointsOf(p.points);
   const count = capCountOf(p.capCount);
@@ -105,22 +96,27 @@ function Preview(p: {
             : [lineDetail(line)];
   return (
     <section aria-label="PAX will see" className="rounded-2xl bg-sunken p-3">
-      <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">PAX will see</h2>
-      <div data-testid="preview-line" className={`mt-2 rounded-lg bg-page px-3 ${ROW}`}>
-        <RowText name={line.name} details={details}>
-          {counter && !incomplete && <Meter soFar={0} target={target} />}
-        </RowText>
-        {!incomplete && line.kind !== "award" && (
-          // Only a picture: hidden from screen readers and out of the tab order.
-          <button type="button" aria-hidden tabIndex={-1} className={ROW_BUTTON}>
-            <RowWords>{counter ? "Add" : goal ? "Mark done" : `+${line.points}`}</RowWords>
-          </button>
-        )}
-      </div>
+      <h2 className="text-xl">PAX will see</h2>
+      <ul className="mt-2 rounded-lg bg-page px-3">
+        <Row
+          data-testid="preview-line"
+          name={line.name}
+          details={details}
+          below={counter && !incomplete && <Meter soFar={0} target={target} />}
+        >
+          {!incomplete && line.kind !== "award" && (
+            // Only a picture: hidden from screen readers and out of the tab order.
+            <button type="button" aria-hidden tabIndex={-1} className={ROW_BUTTON}>
+              <RowWords>{counter ? "Add" : goal ? "Mark done" : `+${line.points}`}</RowWords>
+            </button>
+          )}
+        </Row>
+      </ul>
       <p className="mt-2 text-sm text-ink-muted">
         {p.from || p.to
           ? `Open ${p.from ? `from ${longDay(p.from)}` : "from the first day"}${p.to ? ` to ${longDay(p.to)}` : ""}.`
-          : "Open all season."}
+          : "Open all season."}{" "}
+        {p.live ? "Live." : "Hidden from PAX."}
       </p>
     </section>
   );
@@ -144,8 +140,8 @@ function CapFields({
       <legend className={labelClass}>How often it counts</legend>
       <div className="flex gap-2">
         <div className="w-24">
-          <label htmlFor={`${id}-count`} className="sr-only">
-            Times it counts, from 1 to 20
+          <label htmlFor={`${id}-count`} className={labelClass}>
+            Times
           </label>
           <input
             id={`${id}-count`}
@@ -156,61 +152,370 @@ function CapFields({
             className={field}
           />
         </div>
-        <div className="relative min-w-0 flex-1">
-          <label htmlFor={`${id}-period`} className="sr-only">
-            Per
-          </label>
-          {/* WebKit ignores min-height on a native select, so it is drawn by hand, as on the log page. */}
-          <select
-            id={`${id}-period`}
-            name="capPeriod"
-            value={capPeriod}
-            onChange={(e) => setCapPeriod(e.target.value as CapPeriod)}
-            className="h-11 w-full appearance-none rounded-xl border-2 border-line-strong bg-raised pl-3 pr-9 text-base"
-          >
+        <div className="min-w-0 flex-1">
+          <Select id={`${id}-period`} label="Per" name="capPeriod" value={capPeriod} onChange={(e) => setCapPeriod(e.target.value as CapPeriod)}>
             {PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
             ))}
-          </select>
-          <CaretDown
-            size={18}
-            weight="bold"
-            aria-hidden
-            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
-          />
+          </Select>
         </div>
       </div>
     </fieldset>
   );
 }
 
-function PointsField({ id, value, set, counter = false }: { id: string; value: string; set: (v: string) => void; counter?: boolean }) {
+const STATUS_TEXT = {
+  published: "Live. PAX can log it.",
+  draft: "Hidden. PAX cannot see it yet.",
+  retired: "Retired. Hidden from the log page. Points already earned stay.",
+} as const;
+
+const AO_TEXT = {
+  any_post: "PAX pick the AO they were at. Outposts do not count.",
+  outpost: "PAX pick an Outpost.",
+  none: "No AO is asked for.",
+} as const;
+
+const NOT_SAVED = "That did not save. Check your signal and press the button again.";
+
+/**
+ * Retire, or Publish again. It sits inside the one form, so it is a plain
+ * button and not a form of its own.
+ */
+function StatusButton({ id, retired }: { id: string; retired: boolean }) {
+  const [pending, start] = useTransition();
+  const [reason, setReason] = useState("");
+  function press() {
+    if (!retired && !window.confirm("Hide this from the log page? Points already earned stay the same.")) return;
+    start(async () => {
+      const form = new FormData();
+      form.set("activityId", id);
+      try {
+        const result = await (retired ? publishAction : retireAction)(null, form);
+        setReason(result.ok ? "" : result.reason);
+      } catch {
+        setReason(NOT_SAVED);
+      }
+    });
+  }
   return (
     <>
-      <label htmlFor={`${id}-points`} className={labelClass}>
-        {counter ? "Points when the target is reached, from 0 to 100" : "Points, from 0 to 100"}
-      </label>
-      <input
-        id={`${id}-points`}
-        name="points"
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => set(e.target.value)}
-        className={field}
-      />
+      <button
+        type="button"
+        onClick={press}
+        disabled={pending}
+        className={`min-h-11 rounded-xl border-2 border-line-strong px-5 font-semibold disabled:opacity-60 ${focusRing}`}
+      >
+        {pending ? "Saving" : retired ? "Publish again" : "Retire"}
+      </button>
+      {reason && (
+        <p role="alert" className="font-semibold text-danger-ink">
+          {reason}
+        </p>
+      )}
     </>
   );
 }
 
-/** A counter pays once. Its how-often is fixed, so the form sends it as given. */
-function OncePerSeason() {
+/**
+ * The one form for a new special and for any line there is, with the PAX view
+ * beside it. Save sends only the parts that changed, so a new hint never writes
+ * a new price.
+ */
+export function SpecialForm({
+  special,
+  season,
+  logged = false,
+  today,
+  tomorrow,
+}: {
+  /** Left out for a new one. */
+  special?: SpecialRow;
+  season: SeasonInfo;
+  /** Whether any PAX was ever credited for it. */
+  logged?: boolean;
+  today: string;
+  tomorrow: string;
+}) {
+  const router = useRouter();
+  const rules = (special?.rules ?? []).map((r) => ({ ...r, activityId: "" }));
+  const ruleFrom = (day: string) => rulesOn(rules, day).get("");
+  const newest = special?.rules.at(-1) ?? null;
+  const later = (a: string, b: string) => (a > b ? a : b);
+  const earlier = (a: string, b: string) => (a < b ? a : b);
+  // A used price changes from tomorrow. An unused one starts with its window.
+  const autoFrom = (opens: string) =>
+    earlier(logged ? tomorrow : later(opens || season.startsOn, newest?.effectiveFrom ?? ""), season.endsOn);
+  // The boxes begin from what that day already pays.
+  const [shown] = useState(() => ruleFrom(autoFrom(special?.startsOn ?? "")) ?? special?.inForce ?? newest);
+
+  const [name, setName] = useState(special?.name ?? "");
+  const [hint, setHint] = useState(special?.hint ?? "");
+  const [noteRequired, setNoteRequired] = useState(special?.noteRequired ?? false);
+  const [startsOn, setStartsOn] = useState(special?.startsOn ?? "");
+  const [endsOn, setEndsOn] = useState(special?.endsOn ?? "");
+  const [points, setPoints] = useState(shown ? String(shown.points) : "");
+  const [capCount, setCapCount] = useState(String(shown?.capCount ?? 1));
+  const [capPeriod, setCapPeriod] = useState<CapPeriod>(shown?.capPeriod ?? "season");
+  const [target, setTarget] = useState(String(shown?.target ?? ""));
+  const savedKind: Kind = special?.kind === "counter" ? "counter" : "claim";
+  const [pickedKind, setKind] = useState<Kind>(savedKind);
+  const [unit, setUnit] = useState(special?.unit ?? "");
+  const [pickedFrom, setFrom] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+
+  const award = special?.kind === "award";
+  // Once it has points, its type is fixed.
+  const fixed = !!newest;
+  const kind = fixed ? savedKind : pickedKind;
+  const counter = kind === "counter";
+  // Priced before, so the saved dates still say where the price begins.
+  const from = pickedFrom ?? autoFrom(newest ? (special?.startsOn ?? "") : startsOn);
+
+  const detailsChanged =
+    !special ||
+    name.trim() !== special.name ||
+    hint.trim() !== special.hint ||
+    startsOn !== (special.startsOn ?? "") ||
+    endsOn !== (special.endsOn ?? "") ||
+    noteRequired !== special.noteRequired;
+  const typeChanged = !award && !fixed && (kind !== savedKind || (counter && unit.trim() !== (special?.unit ?? "")));
+  const paid = ruleFrom(from);
+  const samePrice =
+    !!paid &&
+    pointsOf(points) === paid.points &&
+    (counter
+      ? targetOf(target) === paid.target
+      : capCountOf(capCount) === paid.capCount && capPeriod === paid.capPeriod);
+  const priceChanged = newest ? !samePrice : points.trim() !== "";
+
+  const now = ruleFrom(today);
+  const next = pointsOf(points);
+  const startText = from === tomorrow ? "tomorrow" : longDay(from);
+  const pointsNote =
+    priceChanged && newest
+      ? logged && now && next !== null && next !== now.points
+        ? `${pointsText(now.points)} today, ${next} from ${startText}. Points already earned stay.`
+        : `This changes points from ${longDay(from)} on. Points already earned stay the same.`
+      : logged
+        ? "PAX have logged this. A new number starts tomorrow."
+        : "A whole number from 0 to 100.";
+
+  const status = special?.status ?? "draft";
+  // Only a hidden one has the choice. A pick made before it was retired must not bring it back.
+  const goingLive = status === "draft" && live;
+
+  // What the browser can say before anything is sent. The server checks all of it again.
+  const check = () => {
+    if (points.trim()) return null;
+    if (goingLive) return SET_POINTS_FIRST;
+    return counter && target.trim() && !newest ? POINTS_MESSAGE : null;
+  };
+
+  async function save(_: unknown, form: FormData) {
+    const out = new FormData();
+    const send = (...names: string[]) => {
+      for (const n of names) {
+        const value = form.get(n);
+        if (value !== null) out.set(n, value);
+      }
+    };
+    send("requestId");
+    if (special) out.set("activityId", special.id);
+    else out.set("seasonId", season.id);
+    if (!award) out.set("kind", kind);
+    if (detailsChanged) {
+      out.set("details", "1");
+      send("name", "hint", "startsOn", "endsOn", "noteRequired");
+    }
+    if (typeChanged) {
+      out.set("setType", "1");
+      send("unit");
+    }
+    if (priceChanged) {
+      send("points", "capCount", "capPeriod", "effectiveFrom");
+      if (counter) send("target");
+    }
+    if (goingLive) out.set("live", "1");
+    return saveSpecialAction(null, out);
+  }
+
   return (
-    <>
-      <input type="hidden" name="capCount" value="1" />
-      <input type="hidden" name="capPeriod" value="season" />
-    </>
+    <div className="flex flex-col gap-4 min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,560px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
+      <div className="min-[1200px]:order-2">
+        <Preview
+          name={name}
+          hint={hint}
+          points={points}
+          capCount={capCount}
+          capPeriod={capPeriod}
+          perAo={shown?.perAo}
+          seasonCap={shown?.seasonCap}
+          kind={award ? "award" : kind}
+          unit={unit}
+          target={target}
+          from={startsOn}
+          to={endsOn}
+          seasonEnd={season.endsOn}
+          live={status === "published" || goingLive}
+        />
+      </div>
+
+      <OrgForm
+        action={save}
+        label="Save"
+        className="space-y-3"
+        check={check}
+        onSaved={() => {
+          if (!special) router.push("/organizer/specials");
+          setFrom(null);
+        }}
+      >
+        <label htmlFor="name" className={labelClass}>
+          Name
+        </label>
+        <input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} className={field} />
+
+        {!award &&
+          (fixed ? (
+            <p data-kind={savedKind} className="text-sm text-ink-muted">
+              {counter ? `PAX add up to a target, counted in ${special?.unit}.` : "PAX log it with one tap."}{" "}
+              {logged ? "This cannot change now that it has been logged." : TYPE_LOCKED}
+            </p>
+          ) : (
+            <>
+              <KindField id="special" value={kind} set={setKind} />
+              {counter && <UnitField id="special" value={unit} set={setUnit} />}
+            </>
+          ))}
+        {counter && <TargetField id="special" value={target} set={setTarget} unit={unit} />}
+
+        <label htmlFor="points" className={labelClass}>
+          {counter ? "Points when the target is reached" : "Points"}
+        </label>
+        <input
+          id="points"
+          name="points"
+          inputMode="numeric"
+          aria-describedby="points-note"
+          value={points}
+          onChange={(e) => setPoints(e.target.value)}
+          className={field}
+        />
+        <p id="points-note" className="text-sm text-ink-muted">
+          {pointsNote}
+        </p>
+
+        <label htmlFor="hint" className={labelClass}>
+          What PAX read
+        </label>
+        <textarea
+          id="hint"
+          name="hint"
+          rows={3}
+          value={hint}
+          onChange={(e) => setHint(e.target.value)}
+          className="w-full rounded-xl border-2 border-line-strong bg-raised p-3 text-base"
+        />
+
+        <DayFields startsOn={startsOn} setStartsOn={setStartsOn} endsOn={endsOn} setEndsOn={setEndsOn} season={season} />
+
+        {special && status !== "draft" ? (
+          <p data-status={status} className="font-semibold">
+            {STATUS_TEXT[status]}
+          </p>
+        ) : (
+          <fieldset data-status={status}>
+            <legend className={labelClass}>Who can see it</legend>
+            {[
+              { value: false, label: "Hidden" },
+              { value: true, label: "Live" },
+            ].map((o) => (
+              <label key={o.label} className="flex min-h-11 items-center gap-2 font-semibold">
+                <input type="radio" name="live" checked={live === o.value} onChange={() => setLive(o.value)} className="size-6" />
+                {o.label}
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        <details>
+          <summary className={`flex min-h-11 cursor-pointer items-center rounded-lg font-semibold underline ${focusRing}`}>
+            More options
+          </summary>
+          <div className="mt-2 space-y-3">
+            {counter ? (
+              // A counter pays once, so how often it counts is not asked.
+              <>
+                <input type="hidden" name="capCount" value="1" />
+                <input type="hidden" name="capPeriod" value="season" />
+              </>
+            ) : (
+              <CapFields
+                id="special"
+                capCount={capCount}
+                setCapCount={setCapCount}
+                capPeriod={capPeriod}
+                setCapPeriod={setCapPeriod}
+              />
+            )}
+            <label htmlFor="rule-from" className={labelClass}>
+              Points count from
+            </label>
+            <input
+              id="rule-from"
+              name="effectiveFrom"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className={field}
+            />
+            <p className="text-sm text-ink-muted">
+              {logged
+                ? `PAX have logged this one, so the earliest start is tomorrow, ${longDay(tomorrow)}.`
+                : "No one has logged this one, so it can start on any day of the season, even a day that has passed."}{" "}
+              A day logged late earns the price in force on that day.
+            </p>
+            <label className="flex min-h-11 items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                name="noteRequired"
+                checked={noteRequired}
+                onChange={(e) => setNoteRequired(e.target.checked)}
+                className="size-6"
+              />
+              PAX must add a short note
+            </label>
+            {special && (
+              <>
+                <p className="text-sm">
+                  <span className="font-semibold">Which AOs: </span>
+                  {AO_TEXT[special.aoKind ?? "none"]}
+                </p>
+                <div>
+                  <h2 className="text-base">Points history</h2>
+                  {special.rules.length > 0 ? (
+                    <ul className="text-sm text-ink-muted">
+                      {special.rules.map((r) => (
+                        <li key={r.version}>
+                          {pointsText(r.points)}, {lowerFirst(countText({ ...r, kind: special.kind, unit: special.unit }))}, from{" "}
+                          {longDay(r.effectiveFrom)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-ink-muted">No points set yet.</p>
+                  )}
+                </div>
+                <StatusButton id={special.id} retired={status === "retired"} />
+              </>
+            )}
+          </div>
+        </details>
+      </OrgForm>
+    </div>
   );
 }
 
@@ -270,405 +575,49 @@ function KindField({ id, value, set }: { id: string; value: Kind; set: (v: Kind)
   );
 }
 
+/** Empty means the whole season. */
 function DayFields({
-  id,
   startsOn,
   setStartsOn,
   endsOn,
   setEndsOn,
   season,
 }: {
-  id: string;
   startsOn: string;
   setStartsOn: (v: string) => void;
   endsOn: string;
   setEndsOn: (v: string) => void;
   season: SeasonInfo;
 }) {
+  const boxes = [
+    { name: "startsOn", label: "Opens", value: startsOn, set: setStartsOn },
+    { name: "endsOn", label: "Closes", value: endsOn, set: setEndsOn },
+  ];
   return (
-    <>
-      <label htmlFor={`${id}-starts`} className={labelClass}>
-        First day (leave empty for {longDay(season.startsOn)})
-      </label>
-      <input
-        id={`${id}-starts`}
-        name="startsOn"
-        type="date"
-        min={season.startsOn}
-        max={season.endsOn}
-        value={startsOn}
-        onChange={(e) => setStartsOn(e.target.value)}
-        className={field}
-      />
-      <label htmlFor={`${id}-ends`} className={labelClass}>
-        Last day (leave empty for {longDay(season.endsOn)})
-      </label>
-      <input
-        id={`${id}-ends`}
-        name="endsOn"
-        type="date"
-        min={season.startsOn}
-        max={season.endsOn}
-        value={endsOn}
-        onChange={(e) => setEndsOn(e.target.value)}
-        className={field}
-      />
-    </>
-  );
-}
-
-function WordFields({
-  id,
-  name,
-  setName,
-  hint,
-  setHint,
-  noteRequired,
-  setNoteRequired,
-}: {
-  id: string;
-  name: string;
-  setName: (v: string) => void;
-  hint: string;
-  setHint: (v: string) => void;
-  noteRequired: boolean;
-  setNoteRequired: (v: boolean) => void;
-}) {
-  return (
-    <>
-      <label htmlFor={`${id}-name`} className={labelClass}>
-        Name
-      </label>
-      <input id={`${id}-name`} name="name" value={name} onChange={(e) => setName(e.target.value)} className={field} />
-      <label htmlFor={`${id}-hint`} className={labelClass}>
-        The rule, in one or two sentences
-      </label>
-      <textarea
-        id={`${id}-hint`}
-        name="hint"
-        rows={3}
-        value={hint}
-        onChange={(e) => setHint(e.target.value)}
-        className="w-full rounded-xl border-2 border-line-strong bg-raised p-3 text-base"
-      />
-      <label className="flex min-h-11 items-center gap-2 font-semibold">
-        <input
-          type="checkbox"
-          name="noteRequired"
-          checked={noteRequired}
-          onChange={(e) => setNoteRequired(e.target.checked)}
-          className="size-6"
-        />
-        PAX must add a short note
-      </label>
-    </>
-  );
-}
-
-/** Makes a new special. It starts hidden, so nothing shows until it is published. */
-export function NewSpecial({ season }: { season: SeasonInfo }) {
-  const blank = { name: "", hint: "", points: "", capCount: "1", startsOn: "", endsOn: "" };
-  const [name, setName] = useState(blank.name);
-  const [hint, setHint] = useState(blank.hint);
-  const [noteRequired, setNoteRequired] = useState(false);
-  const [points, setPoints] = useState(blank.points);
-  const [capCount, setCapCount] = useState(blank.capCount);
-  const [capPeriod, setCapPeriod] = useState<CapPeriod>("season");
-  const [startsOn, setStartsOn] = useState(blank.startsOn);
-  const [endsOn, setEndsOn] = useState(blank.endsOn);
-  const [kind, setKind] = useState<Kind>("claim");
-  const [unit, setUnit] = useState("");
-  const [target, setTarget] = useState("");
-
-  return (
-    <div className="mt-2 space-y-4">
-      <Preview
-        name={name}
-        hint={hint}
-        points={points}
-        capCount={capCount}
-        capPeriod={capPeriod}
-        kind={kind}
-        unit={unit}
-        target={target}
-        from={startsOn}
-        to={endsOn}
-        seasonEnd={season.endsOn}
-      />
-      <OrgForm
-        action={createSpecialAction}
-        label="Create hidden special"
-        className="space-y-3"
-        onSaved={() => {
-          setName(blank.name);
-          setHint(blank.hint);
-          setNoteRequired(false);
-          setPoints(blank.points);
-          setCapCount(blank.capCount);
-          setCapPeriod("season");
-          setStartsOn(blank.startsOn);
-          setEndsOn(blank.endsOn);
-          setKind("claim");
-          setUnit("");
-          setTarget("");
-        }}
-        done={(r) => (
-          <p role="status" className="font-semibold text-ok-ink">
-            Saved, and hidden for now.{" "}
-            <Link href={`/organizer/specials/${r.id}`} className="inline-flex min-h-11 items-center underline">
-              Open it to publish
-            </Link>
-          </p>
-        )}
-      >
-        <input type="hidden" name="seasonId" value={season.id} />
-        <WordFields
-          id="new"
-          name={name}
-          setName={setName}
-          hint={hint}
-          setHint={setHint}
-          noteRequired={noteRequired}
-          setNoteRequired={setNoteRequired}
-        />
-        <KindField id="new" value={kind} set={setKind} />
-        {kind === "counter" && <UnitField id="new" value={unit} set={setUnit} />}
-        <PointsField id="new" value={points} set={setPoints} counter={kind === "counter"} />
-        {kind === "counter" ? (
-          <TargetField id="new" value={target} set={setTarget} unit={unit} />
-        ) : (
-          <CapFields id="new" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
-        )}
-        <DayFields id="new" startsOn={startsOn} setStartsOn={setStartsOn} endsOn={endsOn} setEndsOn={setEndsOn} season={season} />
-      </OrgForm>
-    </div>
-  );
-}
-
-const STATUS_TEXT = {
-  published: "Live. PAX can log it.",
-  draft: "Hidden. PAX cannot see it yet.",
-  retired: "Retired. Hidden from the log page. Points already earned stay.",
-} as const;
-
-/** Everything an organizer can change about one challenge, with the PAX view beside it. */
-export function SpecialEditor({
-  special,
-  season,
-  logged,
-  defaultFrom,
-  tomorrow,
-}: {
-  special: SpecialRow;
-  season: SeasonInfo;
-  /** Whether any PAX was ever credited for it. */
-  logged: boolean;
-  defaultFrom: string;
-  tomorrow: string;
-}) {
-  const newest = special.rules.at(-1) ?? null;
-  // The price in force on the day new points would start, so the boxes begin
-  // from what that day already pays.
-  const shown =
-    rulesOn(special.rules.map((r) => ({ ...r, activityId: special.id })), defaultFrom).get(special.id) ??
-    special.inForce ??
-    newest;
-  const [name, setName] = useState(special.name);
-  const [hint, setHint] = useState(special.hint);
-  const [noteRequired, setNoteRequired] = useState(special.noteRequired);
-  const [startsOn, setStartsOn] = useState(special.startsOn ?? "");
-  const [endsOn, setEndsOn] = useState(special.endsOn ?? "");
-  const [points, setPoints] = useState(shown ? String(shown.points) : "");
-  const [capCount, setCapCount] = useState(String(shown?.capCount ?? 1));
-  const [capPeriod, setCapPeriod] = useState<CapPeriod>(shown?.capPeriod ?? "season");
-  const [target, setTarget] = useState(String(shown?.target ?? ""));
-  const [kind, setKind] = useState<Kind>(special.kind === "counter" ? "counter" : "claim");
-  const [unit, setUnit] = useState(special.unit ?? "");
-  const [from, setFrom] = useState(defaultFrom);
-  // The saved type decides the points form. The type form may be mid-change,
-  // and then points wait for Save type, so a picked type is never lost.
-  const counter = special.kind === "counter";
-  const typeUnsaved =
-    !newest &&
-    special.kind !== "award" &&
-    (kind !== (counter ? "counter" : "claim") || (kind === "counter" && unit.trim() !== (special.unit ?? "")));
-  const isReal = /^\d{4}-\d{2}-\d{2}$/.test(from);
-  const notice = isReal ? `This changes points from ${longDay(from)} on. Points already earned stay the same.` : "";
-
-  // The server's own checks, run first, so the notice is asked only of a price it can save.
-  const ruleCheck = (form: FormData) => {
-    const text = (k: string) => {
-      const v = form.get(k);
-      return typeof v === "string" ? v : "";
-    };
-    const effectiveFrom = text("effectiveFrom");
-    const bad = ruleProblem(
-      {
-        points: pointsOf(text("points")) ?? Number.NaN,
-        capCount: capCountOf(text("capCount")) ?? Number.NaN,
-        capPeriod: text("capPeriod") as CapPeriod,
-        effectiveFrom,
-      },
-      season,
-    );
-    if (bad) return bad;
-    if (logged && effectiveFrom < tomorrow) return ALREADY_LOGGED;
-    if (!counter) return null;
-    const newTarget = targetOf(text("target"));
-    if (newTarget === null) return TARGET_MESSAGE;
-    const earliest = logged ? tomorrow : season.startsOn;
-    return targetDropProblem(special.rules, { effectiveFrom, target: newTarget }, season, earliest, special.unit);
-  };
-  // The unit is checked in the browser too, so a bad one is named before the save.
-  const kindCheck = (form: FormData) => {
-    const u = form.get("unit");
-    return form.get("kind") === "counter" ? unitProblem(typeof u === "string" ? u : "") : null;
-  };
-
-  return (
-    <div className="space-y-6">
-      <Preview
-        name={name}
-        hint={hint}
-        points={points}
-        capCount={capCount}
-        capPeriod={capPeriod}
-        perAo={shown?.perAo}
-        seasonCap={shown?.seasonCap}
-        kind={special.kind === "award" ? "award" : kind}
-        unit={unit}
-        target={target}
-        from={startsOn}
-        to={endsOn}
-        seasonEnd={season.endsOn}
-      />
-
-      <section aria-labelledby="status">
-        <h2 id="status" className="text-lg font-bold">
-          Status
-        </h2>
-        <p className="mb-2" data-status={special.status}>
-          {STATUS_TEXT[special.status]}
-        </p>
-        {special.status !== "published" &&
-          (newest ? (
-            <OrgForm action={publishAction} label={special.status === "draft" ? "Publish" : "Publish again"} className="mb-3 space-y-3">
-              <input type="hidden" name="activityId" value={special.id} />
-            </OrgForm>
-          ) : (
-            <p className="mb-3 text-ink-muted">Set points below first. A challenge with no points cannot be published.</p>
-          ))}
-        {special.status !== "retired" && (
-          <OrgForm
-            action={retireAction}
-            label="Retire"
-            className="space-y-3"
-            confirm="Hide this from the log page? Points already earned stay the same."
-          >
-            <input type="hidden" name="activityId" value={special.id} />
-          </OrgForm>
-        )}
-      </section>
-
-      {special.kind !== "award" && (
-        <section aria-labelledby="kind-form">
-          <h2 id="kind-form" className="text-lg font-bold">
-            Type
-          </h2>
-          {newest ? (
-            <p data-kind={special.kind}>
-              {counter ? `Adds up to a target, counted in ${special.unit}.` : "One tap."} The type cannot change once points are set.
-            </p>
-          ) : (
-            <OrgForm action={setKindAction} label="Save type" className="space-y-3" check={kindCheck}>
-              <input type="hidden" name="activityId" value={special.id} />
-              <KindField id="type" value={kind} set={setKind} />
-              {kind === "counter" && <UnitField id="type" value={unit} set={setUnit} />}
-            </OrgForm>
-          )}
-        </section>
-      )}
-
-      <section aria-labelledby="points-form">
-        <h2 id="points-form" className="text-lg font-bold">
-          Points
-        </h2>
-        {special.rules.length > 0 ? (
-          <ul className="mb-2 text-sm text-ink-muted">
-            {special.rules.map((r) => (
-              <li key={r.version}>
-                {r.points} point{r.points === 1 ? "" : "s"}, {lowerFirst(countText({ ...r, kind: special.kind, unit: special.unit }))}, from{" "}
-                {longDay(r.effectiveFrom)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mb-2 text-ink-muted">No points set yet.</p>
-        )}
-        {typeUnsaved ? (
-          <p className="font-semibold">{TYPE_UNSAVED}</p>
-        ) : (
-          <OrgForm
-            action={addRuleAction}
-            label={newest ? "Save new points" : "Set points"}
-            className="space-y-3"
-            check={ruleCheck}
-            confirm={notice || undefined}
-          >
-            <input type="hidden" name="activityId" value={special.id} />
-            {special.kind !== "award" && <input type="hidden" name="kind" value={special.kind} />}
-            <PointsField id="rule" value={points} set={setPoints} counter={counter} />
-            <p className="text-sm text-ink-muted">
-              PAX can log any earlier day of the season. A day logged late earns the price in force on that day.
-            </p>
-            {counter ? (
-              <>
-                <TargetField id="rule" value={target} set={setTarget} unit={special.unit ?? ""} />
-                <OncePerSeason />
-              </>
-            ) : (
-              <CapFields id="rule" capCount={capCount} setCapCount={setCapCount} capPeriod={capPeriod} setCapPeriod={setCapPeriod} />
-            )}
-            <label htmlFor="rule-from" className={labelClass}>
-              Points count from
+    <div>
+      <div className="flex flex-wrap gap-3">
+        {boxes.map((b) => (
+          <div key={b.name} className="min-w-36 flex-1">
+            <label htmlFor={b.name} className={labelClass}>
+              {b.label}
             </label>
             <input
-              id="rule-from"
-              name="effectiveFrom"
+              id={b.name}
+              name={b.name}
               type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              min={season.startsOn}
+              max={season.endsOn}
+              aria-describedby="days-note"
+              value={b.value}
+              onChange={(e) => b.set(e.target.value)}
               className={field}
             />
-            <p className="text-sm text-ink-muted">
-              {logged
-                ? `PAX have logged this one, so the earliest start is tomorrow, ${longDay(tomorrow)}.`
-                : `No one has logged this one, so it can start on any day of the season, even a day that has passed.`}
-            </p>
-            {notice && <p className="font-semibold">{notice}</p>}
-          </OrgForm>
-        )}
-      </section>
-
-      <section aria-labelledby="details-form">
-        <h2 id="details-form" className="text-lg font-bold">
-          Words and dates
-        </h2>
-        <p className="mb-2 text-sm text-ink-muted">Changing these never changes anyone&apos;s points.</p>
-        <OrgForm action={updateDetailsAction} label="Save words and dates" className="space-y-3">
-          <input type="hidden" name="activityId" value={special.id} />
-          <WordFields
-            id="details"
-            name={name}
-            setName={setName}
-            hint={hint}
-            setHint={setHint}
-            noteRequired={noteRequired}
-            setNoteRequired={setNoteRequired}
-          />
-          <DayFields id="details" startsOn={startsOn} setStartsOn={setStartsOn} endsOn={endsOn} setEndsOn={setEndsOn} season={season} />
-        </OrgForm>
-      </section>
+          </div>
+        ))}
+      </div>
+      <p id="days-note" className="mt-1 text-sm text-ink-muted">
+        Leave empty for the whole season, {longDay(season.startsOn)} to {longDay(season.endsOn)}.
+      </p>
     </div>
   );
 }

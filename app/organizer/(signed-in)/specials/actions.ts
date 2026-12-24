@@ -1,5 +1,6 @@
 "use server";
 
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrganizer } from "@/app/lib/auth";
@@ -10,13 +11,15 @@ import {
   NAME_MAX,
   POINTS_MAX,
   POINTS_MESSAGE,
+  SET_POINTS_FIRST,
   TARGET_MAX,
   TARGET_MESSAGE,
   UNIT_MAX,
   UNIT_MESSAGE,
 } from "@/app/lib/special-checks";
-import { addRule, createActivity, publish, retire, setKind, updateDetails } from "@/app/lib/specials";
+import { addRule, createActivity, publish, retire, setKind, updateDetails, type SpecialResult } from "@/app/lib/specials";
 import { getDb } from "@/db/client";
+import { activityRule } from "@/db/schema";
 
 // Every action here parses its input first, then asks who is calling, then
 // touches the database. The schemas are not exported: a "use server" file may
@@ -53,9 +56,8 @@ const capCount = z
   .transform(Number)
   .refine((n) => n >= 1 && n <= CAP_COUNT_MAX, CAP_COUNT_MESSAGE);
 const capPeriod = z.enum(["day", "week", "month", "season"], "Pick how often it counts.");
-// One tap, or adds up to a target. Left out, one tap.
+// One tap, or adds up to a target.
 const kinds = z.enum(["claim", "counter"], "Pick how PAX log it.");
-const kind = kinds.default("claim");
 const unit = z
   .string(UNIT_MESSAGE)
   .trim()
@@ -67,9 +69,19 @@ const target = z
   .regex(/^\d{1,6}$/, TARGET_MESSAGE)
   .transform(Number)
   .refine((n) => n >= 1 && n <= TARGET_MAX, TARGET_MESSAGE);
-// What a new special adds after its words: a cap for one tap, a unit and target for a counter.
-const ClaimPrice = z.object({ capCount, capPeriod });
-const CounterPrice = z.object({ unit, target });
+// The one form sends only the parts that changed. `details` and `setType` mark
+// theirs, and a price is there when `points` is.
+const Head = z.object({
+  activityId: activityId.optional(),
+  seasonId: id("That season is not here.").optional(),
+  requestId,
+  kind: kinds.optional(),
+  details: ticked,
+  setType: ticked,
+  live: ticked,
+});
+const Details = z.object({ name, hint, startsOn: optionalDay, endsOn: optionalDay, noteRequired: ticked });
+const Price = z.object({ points, capCount, capPeriod, effectiveFrom: day, target: target.optional() });
 
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
@@ -82,85 +94,80 @@ function refresh() {
   revalidatePath("/scorecard");
 }
 
-export async function createSpecialAction(_: unknown, form: FormData): Promise<Done<{ id: string }>> {
-  const fields = Object.fromEntries(form);
-  const input = z
-    .object({
-      seasonId: id("That season is not here."),
-      name,
-      hint,
-      startsOn: optionalDay,
-      endsOn: optionalDay,
-      noteRequired: ticked,
-      kind,
-      points,
-      requestId,
-    })
-    .safeParse(fields);
-  if (!input.success) return fail(input.error);
-  const counter = input.data.kind === "counter";
-  const price = counter ? CounterPrice.safeParse(fields) : ClaimPrice.safeParse(fields);
-  if (!price.success) return fail(price.error);
+/** Thrown to undo every part of a save, with the message for the organizer. */
+class Refused extends Error {}
 
-  const { actor } = await requireOrganizer();
-  const { points: p, ...details } = input.data;
-  // Priced from the first day of its window: a new special has no rows to disturb.
-  // A press that arrives twice returns the special the first one made. A counter
-  // pays once, when the sum reaches its target.
-  const result = await createActivity(getDb(), {
-    ...details,
-    actor,
-    ...("unit" in price.data
-      ? { unit: price.data.unit, rule: { points: p, capCount: 1, capPeriod: "season" as const, target: price.data.target } }
-      : { rule: { points: p, ...price.data } }),
-  });
-  if (!result.ok) return result;
-  refresh();
+function must<T extends object>(result: SpecialResult<T>) {
+  if (!result.ok) throw new Refused(result.reason);
   return result;
 }
 
-export async function updateDetailsAction(_: unknown, form: FormData): Promise<Done> {
-  const input = z
-    .object({ activityId, name, hint, startsOn: optionalDay, endsOn: optionalDay, noteRequired: ticked })
-    .safeParse(Object.fromEntries(form));
-  if (!input.success) return fail(input.error);
-
-  const { actor } = await requireOrganizer();
-  const result = await updateDetails(getDb(), { ...input.data, actor });
-  if (!result.ok) return result;
-  refresh();
-  return { ok: true };
-}
-
-export async function addRuleAction(_: unknown, form: FormData): Promise<Done> {
-  const input = z
-    // The target is sent by a counter's form only. The kind is the type the
-    // editor showed, so a page left open across a type change is refused.
-    .object({ activityId, points, capCount, capPeriod, effectiveFrom: day, target: target.optional(), kind: kinds.optional() })
-    .safeParse(Object.fromEntries(form));
-  if (!input.success) return fail(input.error);
-
-  const { actor } = await requireOrganizer();
-  const result = await addRule(getDb(), { ...input.data, actor });
-  if (!result.ok) return result;
-  refresh();
-  return { ok: true };
-}
-
-export async function setKindAction(_: unknown, form: FormData): Promise<Done> {
+/**
+ * The one Save of a new or existing special. Every part goes in one
+ * transaction, so a refused price never leaves a renamed special behind.
+ */
+export async function saveSpecialAction(_: unknown, form: FormData): Promise<Done<{ id: string }>> {
   const fields = Object.fromEntries(form);
-  const input = z.object({ activityId, kind }).safeParse(fields);
-  if (!input.success) return fail(input.error);
-  const counted = input.data.kind === "counter" ? z.object({ unit }).safeParse(fields) : null;
+  const head = Head.safeParse(fields);
+  if (!head.success) return fail(head.error);
+  const { activityId: existing, seasonId, kind, live, setType } = head.data;
+  const made = existing === undefined;
+  if (made && seasonId === undefined) return { ok: false, reason: "That season is not here." };
+
+  const details = made || head.data.details ? Details.safeParse(fields) : null;
+  if (details && !details.success) return fail(details.error);
+  // A counter's unit, when the type is being set.
+  const counted = (made || setType) && kind === "counter" ? z.object({ unit }).safeParse(fields) : null;
   if (counted && !counted.success) return fail(counted.error);
+  const price = fields.points === undefined ? null : Price.safeParse(fields);
+  if (price && !price.success) return fail(price.error);
 
   const { actor } = await requireOrganizer();
-  const result = await setKind(getDb(), { ...input.data, unit: counted?.data.unit ?? null, actor });
-  if (!result.ok) return result;
-  refresh();
-  return { ok: true };
+  const counter = kind === "counter";
+  const rule = price?.data && {
+    ...price.data,
+    // A counter pays once, when the sum reaches its target.
+    ...(counter ? { capCount: 1, capPeriod: "season" as const } : {}),
+  };
+
+  try {
+    const saved = await getDb().transaction(async (tx) => {
+      let special = existing;
+      if (made) {
+        // A press that arrives twice returns the special the first one made.
+        special = must(
+          await createActivity(tx, {
+            ...details!.data,
+            seasonId: seasonId!,
+            kind: kind ?? "claim",
+            unit: counted?.data.unit ?? null,
+            rule,
+            actor,
+            requestId: head.data.requestId,
+          }),
+        ).id;
+      } else {
+        const activity = { activityId: existing, actor };
+        if (setType && kind) must(await setKind(tx, { ...activity, kind, unit: counted?.data.unit ?? null }));
+        if (details) must(await updateDetails(tx, { ...activity, ...details.data }));
+        if (rule) must(await addRule(tx, { ...activity, ...rule, kind }));
+      }
+      if (live) {
+        const [priced] = await tx.select({ id: activityRule.id }).from(activityRule).where(eq(activityRule.activityId, special!)).limit(1);
+        if (!priced) throw new Refused(SET_POINTS_FIRST);
+        must(await publish(tx, { activityId: special!, actor }));
+      }
+      return special!;
+    });
+    refresh();
+    return { ok: true, id: saved };
+  } catch (e) {
+    if (e instanceof Refused) return { ok: false, reason: e.message };
+    throw e;
+  }
 }
 
+/** Publish again, for a retired one. */
 export async function publishAction(_: unknown, form: FormData): Promise<Done> {
   const input = z.object({ activityId }).safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);

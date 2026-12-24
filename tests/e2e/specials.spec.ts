@@ -9,7 +9,7 @@ import { openFold, sheet } from "./log-page";
 // database, so each takes its own: the second run would find the first one's gone.
 const PLACEHOLDER = { chromium: "February special", webkit: "March special" } as const;
 
-test("an organizer names, prices and publishes a placeholder, PAX see it with no restart, and a price change from tomorrow leaves the total alone", async ({
+test("an organizer names, prices and publishes a placeholder with one form, PAX see it with no restart, and a price change from tomorrow leaves the total alone", async ({
   page,
   browser,
   baseURL,
@@ -33,54 +33,60 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${testInfo.project.name === "chromium" ? 7 : 8}` });
   await addOrganizer(MAIN, "organizer@example.com");
   await signInOrganizer(page, "organizer@example.com");
-  const saved = (form: Locator) => form.getByRole("status").filter({ hasText: "Saved." });
   const alert = (text: string) => page.getByRole("alert").filter({ hasText: text });
   const dialogs: string[] = [];
   page.on("dialog", (d) => {
     dialogs.push(d.message());
     void d.accept();
   });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const saved = page.getByRole("status").filter({ hasText: "Saved." });
+  // "Saved." stays from the save before, so wait for this one's answer.
+  const saveAndWait = async () => {
+    await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), save.click()]);
+    await expect(saved).toBeVisible();
+  };
+  const more = page.locator("summary", { hasText: "More options" });
+  const open = async (region: RegExp, link: string) => {
+    await page.goto("/organizer/specials");
+    await page.getByRole("region", { name: region }).getByRole("link", { name: new RegExp(link) }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  };
 
-  // The placeholder is hidden and unpriced, and cannot be published yet.
-  await page.goto("/organizer/specials");
-  const hidden = page.getByRole("region", { name: /^Hidden/ });
-  await hidden.getByRole("link", { name: new RegExp(placeholder) }).click();
+  // The placeholder is hidden and unpriced.
+  await open(/^Hidden/, placeholder);
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "draft");
-  await expect(page.getByText("Set points below first.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0);
 
   // Name it. The preview follows what is typed, before anything is saved.
   const preview = page.getByRole("region", { name: "PAX will see" });
-  const words = page.locator("form").filter({ has: page.locator("#details-name") });
-  await words.getByLabel("Name", { exact: true }).fill(name);
-  await words.getByLabel("The rule, in one or two sentences").fill("Do the whole workout.");
+  const nameBox = page.getByLabel("Name", { exact: true });
+  const hintBox = page.getByLabel("What PAX read");
+  const points = page.getByLabel("Points", { exact: true });
+  await nameBox.fill(name);
+  await hintBox.fill("Do the whole workout.");
   await expect(preview).toContainText(name);
   await expect(preview).toContainText("Do the whole workout.");
+  await expect(preview).toContainText("No points yet");
   // With no points it has no Log button, as PAX see no line at all for it.
   const previewLine = preview.getByTestId("preview-line");
   await expect(previewLine.locator("button")).toHaveCount(0);
-  await words.getByRole("button", { name: "Save words and dates" }).click();
-  await expect(saved(words)).toBeVisible();
 
-  // Price it. It has no ledger row, so it may start on any day of the season.
-  // The button says Set points until the first price is saved, so the form is found by its box.
-  const price = page.locator("form").filter({ has: page.locator("#rule-points") });
-  await price.getByLabel("Points, from 0 to 100").fill("");
-  await price.getByRole("button", { name: "Set points" }).click();
+  // It cannot go live without points.
+  await page.getByRole("radio", { name: "Live" }).check();
+  await save.click();
+  await expect(alert("Set points before it goes live.")).toBeVisible();
+  await points.fill("101");
+  await save.click();
   await expect(alert("Enter a whole number from 0 to 100.")).toBeVisible();
-  // Refused before the notice: nothing was asked.
-  expect(dialogs).toEqual([]);
-  await price.getByLabel("Points, from 0 to 100").fill("101");
-  await expect(preview).toContainText("No points yet");
-  await expect(previewLine.locator("button")).toHaveCount(0);
-  await price.getByLabel("Points, from 0 to 100").fill("5");
-  await expect(preview).toContainText("5 points");
-  await price.getByRole("button", { name: "Set points" }).click();
-  await expect(saved(price)).toBeVisible();
+  await expect(nameBox).toHaveValue(name);
 
-  // Publish it.
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  // One Save names it, prices it and makes it live. It has no ledger row.
+  await points.fill("5");
+  await expect(preview).toContainText("5 points");
+  await saveAndWait();
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
+  // A live one has no way back to hidden.
+  await expect(page.getByRole("radio", { name: "Hidden" })).toHaveCount(0);
 
   // The PAX reloads the page and sees it. The server was never restarted.
   // Once a season, so it is under Season goals.
@@ -102,15 +108,11 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
     expect(await look(previewLine.locator("button"))).toBe(await look(line.getByRole("button", { name: /^Mark / })));
   };
   await sameAsLog();
-  const noteBox = words.getByLabel("PAX must add a short note");
+  await more.click();
+  const noteBox = page.getByLabel("PAX must add a short note");
   for (const ticked of [true, false]) {
     await noteBox.setChecked(ticked);
-    // "Saved." is still there from the last save, so wait for this one's answer.
-    await Promise.all([
-      page.waitForResponse((r) => r.request().method() === "POST"),
-      words.getByRole("button", { name: "Save words and dates" }).click(),
-    ]);
-    await expect(saved(words)).toBeVisible();
+    await saveAndWait();
     await pax.reload();
     await openFold(pax, "Season goals");
     const button = line.getByRole("button", { name: /^Mark / });
@@ -134,24 +136,22 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   const before = await total();
 
   // Now it has a row. Points that start today are refused, and tomorrow is offered.
-  await page.goto("/organizer/specials");
-  await page.getByRole("region", { name: /^Live/ }).getByRole("link", { name: new RegExp(name) }).click();
+  await open(/^Live/, name);
+  await expect(page.getByText("This cannot change now that it has been logged.")).toBeVisible();
+  await more.click();
   await expect(page.getByText(`the earliest start is tomorrow, ${longDay(tomorrow)}.`)).toBeVisible();
-  const reprice = page.locator("form").filter({ has: page.locator("#rule-points") });
-  await expect(reprice.getByLabel("Points count from")).toHaveValue(tomorrow);
-  await reprice.getByLabel("Points, from 0 to 100").fill("8");
-  await reprice.getByLabel("Points count from").fill(today);
-  await reprice.getByRole("button", { name: "Save new points" }).click();
+  const from = page.getByLabel("Points count from");
+  await expect(from).toHaveValue(tomorrow);
+  await points.fill("8");
+  await expect(page.getByText("5 points today, 8 from tomorrow. Points already earned stay.")).toBeVisible();
+  await from.fill(today);
+  await save.click();
   await expect(alert("PAX have already logged this one, so new points can start tomorrow at the earliest.")).toBeVisible();
 
-  // From tomorrow, it is saved, after a notice that says what it does.
-  await reprice.getByLabel("Points count from").fill(tomorrow);
-  const notice = `This changes points from ${longDay(tomorrow)} on. Points already earned stay the same.`;
-  await expect(reprice.getByText(notice)).toBeVisible();
-  await reprice.getByRole("button", { name: "Save new points" }).click();
-  await expect(saved(reprice)).toBeVisible();
-  expect(dialogs.at(-1)).toBe(notice);
+  await from.fill(tomorrow);
+  await saveAndWait();
   await expect(page.getByText(`8 points, once this season, from ${longDay(tomorrow)}`)).toBeVisible();
+  expect(dialogs).toEqual([]);
 
   // The total did not move, and the PAX still sees today's price.
   expect(await total()).toBe(before);
@@ -160,13 +160,25 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   await expect(line.getByText(/^Done .+, \+5$/)).toBeVisible();
 
   // Retire it. It leaves the log page, and the points stay.
-  await page.goto("/organizer/specials");
-  await page.getByRole("region", { name: /^Live/ }).getByRole("link", { name: new RegExp(name) }).click();
+  await open(/^Live/, name);
+  await more.click();
   await page.getByRole("button", { name: "Retire" }).click();
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "retired");
+  expect(dialogs).toEqual(["Hide this from the log page? Points already earned stay the same."]);
   await pax.reload();
   await openFold(pax, "Season goals");
   await expect(line).toHaveCount(0);
   expect(await total()).toBe(before);
+
+  // It is in the folded list, and can be published again.
+  await page.goto("/organizer/specials");
+  const retired = page.locator("summary", { hasText: "Retired" });
+  await expect(page.getByRole("link", { name: new RegExp(name) })).toBeHidden();
+  await retired.click();
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await more.click();
+  await page.getByRole("button", { name: "Publish again" }).click();
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
+  await more.click();
   await phone.close();
 });

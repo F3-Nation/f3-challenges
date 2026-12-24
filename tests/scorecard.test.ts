@@ -39,6 +39,12 @@ describe("scorecard data", () => {
     expect(rule).toMatchObject({ points, capCount: count, capPeriod: period, perAo });
   });
 
+  it("uses the short names on a fresh load", () => {
+    const line = (slug: string) => SCORECARD_2027.find((l) => l.slug === slug);
+    expect(line("one-on-one")).toMatchObject({ name: "1-on-1", hint: "With another PAX. Not with a 2.0." });
+    expect(line("outpost")).toMatchObject({ name: "Outpost", hint: "Pick it as your AO on Log." });
+  });
+
   it("has exactly the lines in the table, once each", () => {
     expect(SCORECARD_2027.map((l) => l.slug).sort()).toEqual(
       [...Object.keys(EXPECTED), "feb-special", "mar-special"].sort(),

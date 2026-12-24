@@ -20,7 +20,7 @@ vi.mock("@/app/lib/auth", () => ({ requireOrganizer: () => Promise.resolve({ act
 
 const { logProgress, undoEntry } = await import("@/app/log/actions");
 const organizer = await import("@/app/organizer/(signed-in)/actions");
-const { addRuleAction } = await import("@/app/organizer/(signed-in)/specials/actions");
+const { saveSpecialAction } = await import("@/app/organizer/(signed-in)/specials/actions");
 const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { LOGGING_CLOSED, notVoided, totals, UNDO_CLOSED, voidEntry } = await import("@/app/lib/ledger");
 const { addProgress, settleProgress } = await import("@/app/lib/progress");
@@ -580,9 +580,9 @@ describe("a counter's target in force", () => {
     const id = await counter({ target: 100 });
     must(await add(await newPax(), id, 5));
     const send = (target: string) =>
-      addRuleAction(null, form({ activityId: id, points: "10", capCount: "1", capPeriod: "season", effectiveFrom: TOMORROW, target, kind: "counter" }));
+      saveSpecialAction(null, form({ requestId: randomUUID(), activityId: id, points: "10", capCount: "1", capPeriod: "season", effectiveFrom: TOMORROW, target, kind: "counter" }));
     expect(await send("60")).toEqual(refused(STAYS_AT_100));
-    expect(await send("120")).toEqual({ ok: true });
+    expect(await send("120")).toEqual({ ok: true, id });
   });
 
   it("raised: an award already paid stays until the sum drops below the target it was paid at, and a new one needs the new target", async () => {
@@ -614,11 +614,11 @@ describe("the editor's points form", () => {
     }, NOW)).id;
     must(await setKind(db, { activityId: id, kind: "counter", unit: "miles", actor: ORGANIZER }));
     // A page opened while it was one tap sends one-tap points.
-    const stale = form({ activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, kind: "claim" });
-    expect(await addRuleAction(null, stale)).toEqual({ ok: false, reason: TYPE_CHANGED });
+    const stale = form({ requestId: randomUUID(), activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, kind: "claim" });
+    expect(await saveSpecialAction(null, stale)).toEqual({ ok: false, reason: TYPE_CHANGED });
     expect(await db.$count(activityRule, eq(activityRule.activityId, id))).toBe(0);
-    const fresh = form({ activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, target: "100", kind: "counter" });
-    expect(await addRuleAction(null, fresh)).toEqual({ ok: true });
+    const fresh = form({ requestId: randomUUID(), activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: TODAY, target: "100", kind: "counter" });
+    expect(await saveSpecialAction(null, fresh)).toEqual({ ok: true, id });
   });
 });
 

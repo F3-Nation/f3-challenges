@@ -22,23 +22,24 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
 
   // Make it: add up to 100 miles, 10 points.
   await page.goto("/organizer/specials");
+  await page.getByRole("link", { name: "New special" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByLabel("The rule, in one or two sentences").fill("Ruck or run, outside an AO.");
+  await page.getByLabel("What PAX read").fill("Ruck or run, outside an AO.");
   await page.getByRole("radio", { name: "Add up to a target" }).check();
-  await expect(page.getByLabel("Times it counts, from 1 to 20")).toHaveCount(0);
+  await expect(page.getByLabel("Times", { exact: true })).toHaveCount(0);
   await page.getByLabel("Counted in (a word like miles or merkins)").fill("miles");
-  await page.getByLabel("Points when the target is reached, from 0 to 100").fill("10");
+  await page.getByLabel("Points when the target is reached").fill("10");
   const preview = page.getByRole("region", { name: "PAX will see" });
   await expect(preview).toContainText("10 points");
   await page.getByLabel("Target in miles, a whole number").fill("0");
-  await page.getByRole("button", { name: "Create hidden special" }).click();
+  await page.getByRole("radio", { name: "Live" }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Enter a target, a whole number from 1 to 100000." })).toBeVisible();
   await page.getByLabel("Target in miles, a whole number").fill("100");
   await expect(preview).toContainText("0 of 100 miles, 10 points. Ends ");
-  await page.getByRole("button", { name: "Create hidden special" }).click();
-  await page.getByRole("link", { name: "Open it to publish" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("region", { name: "Live" }).getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.locator("[data-kind]")).toHaveAttribute("data-kind", "counter");
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
 
   // The PAX logs amounts on their own phone.
@@ -127,7 +128,7 @@ test("an organizer publishes a counter, and a PAX crosses its target, undoes bel
   await phone.close();
 });
 
-test("a placeholder becomes a counter only through Save type, /log keeps a refused amount, and an organizer can log an amount", async ({
+test("a placeholder becomes a counter in one save, /log keeps a refused amount, and an organizer can log an amount", async ({
   page,
   browser,
   baseURL,
@@ -146,32 +147,32 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
     void d.accept();
   });
 
-  // Picking a type and not saving it holds the points back, whichever type it is.
+  // Its type, points and target are saved together, and it goes live.
   await page.goto(`/organizer/specials/${id}`);
-  const setPoints = page.getByRole("button", { name: "Set points" });
-  const unsaved = page.getByText("Press Save type first. The points follow the saved type.");
-  await expect(setPoints).toBeVisible();
   await page.getByRole("radio", { name: "Add up to a target" }).check();
   await page.getByLabel("Counted in (a word like miles or merkins)").fill("merkins");
-  await expect(unsaved).toBeVisible();
-  await expect(setPoints).toHaveCount(0);
-  // Back to the saved type: the one-tap points form is there again.
+  // Back to one tap and again: what was typed is kept.
   await page.getByRole("radio", { name: "One tap" }).check();
-  await expect(setPoints).toBeVisible();
-  await expect(page.getByLabel("Points, from 0 to 100")).toBeVisible();
+  await expect(page.getByLabel("Target in merkins, a whole number")).toHaveCount(0);
   await page.getByRole("radio", { name: "Add up to a target" }).check();
   await expect(page.getByLabel("Counted in (a word like miles or merkins)")).toHaveValue("merkins");
-  await expect(setPoints).toHaveCount(0);
-
-  // Saved, the points form is the counter's.
-  await page.getByRole("button", { name: "Save type" }).click();
-  await expect(unsaved).toHaveCount(0);
-  await page.getByLabel("Points when the target is reached, from 0 to 100").fill("10");
+  await page.getByLabel("Points when the target is reached").fill("10");
   await page.getByLabel("Target in merkins, a whole number").fill("1000");
-  await setPoints.click();
+  await page.getByRole("radio", { name: "Live" }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator("[data-kind]")).toHaveAttribute("data-kind", "counter");
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
+  await page.locator("summary", { hasText: "More options" }).click();
   await expect(page.getByText(/^10 points, once you reach 1,000 merkins, from /)).toBeVisible();
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  // Retired on the same page that made it live: a Save after that leaves it retired.
+  await page.getByRole("button", { name: "Retire" }).click();
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "retired");
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST"),
+    page.getByRole("button", { name: "Save", exact: true }).click(),
+  ]);
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "retired");
+  await page.getByRole("button", { name: "Publish again" }).click();
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
@@ -220,7 +221,7 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
   await page.goto(`/organizer/specials/${id}`);
   await page.getByLabel("Target in merkins, a whole number").fill("999");
   const asked = dialogs.length;
-  await page.getByRole("button", { name: "Save new points" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: /That would lower the target on [A-Z][a-z]+ \d+\. Pick a target of at least 1,000 merkins\./ }),
   ).toBeVisible();

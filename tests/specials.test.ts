@@ -19,7 +19,7 @@ const { requireOrganizer } = await import("@/app/lib/auth");
 const actions = await import("@/app/organizer/(signed-in)/specials/actions");
 const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
-const { ALREADY_LOGGED, POINTS_MESSAGE, TARGET_MESSAGE, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
+const { ALREADY_LOGGED, POINTS_MESSAGE, SET_POINTS_FIRST, TARGET_MESSAGE, TYPE_LOCKED, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
 const { lineOn } = await import("@/app/lib/log-lines");
 const { loadSpecial, shownPrice } = await import("@/app/lib/specials-view");
@@ -161,9 +161,9 @@ describe("creating a special", () => {
     expect(new Set(both.map((o) => (o.ok ? o.id : null))).size).toBe(1);
     for (const name of ["Fake pressed create", "Fake pressed at once"]) expect(await db.$count(activity, eq(activity.name, name))).toBe(1);
     // Through the action, as OrgForm sends a repeated press.
-    const fields = { seasonId: SEASON, name: "Fake pressed action", hint: "", points: "3", capCount: "1", capPeriod: "season", startsOn: "", endsOn: "", requestId: randomUUID() };
-    const one = await actions.createSpecialAction(null, form(fields));
-    const two = await actions.createSpecialAction(null, form(fields));
+    const fields = { seasonId: SEASON, name: "Fake pressed action", hint: "", points: "3", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-01", startsOn: "", endsOn: "", requestId: randomUUID() };
+    const one = await actions.saveSpecialAction(null, form(fields));
+    const two = await actions.saveSpecialAction(null, form(fields));
     expect(one).toMatchObject({ ok: true });
     expect(two).toEqual(one);
   });
@@ -451,12 +451,12 @@ describe("every PAX total", () => {
 
     // The same through the actions an organizer presses.
     for (const [what, run] of [
-      ["the price action", () => actions.addRuleAction(null, form({ activityId: used, points: "4", capCount: "1", capPeriod: "season", effectiveFrom: "2032-02-20", ...rid() }))],
-      ["the details action", () => actions.updateDetailsAction(null, form({ activityId: used, name: "Fake totals again", hint: "z", startsOn: "", endsOn: "", ...rid() }))],
+      ["a save of a price", () => actions.saveSpecialAction(null, form({ activityId: used, points: "4", capCount: "1", capPeriod: "season", effectiveFrom: "2032-02-20", ...rid() }))],
+      ["a save of the words", () => actions.saveSpecialAction(null, form({ activityId: used, details: "1", name: "Fake totals again", hint: "z", startsOn: "", endsOn: "", ...rid() }))],
       ["the retire action", () => actions.retireAction(null, form({ activityId: used, ...rid() }))],
       ["the publish action", () => actions.publishAction(null, form({ activityId: used, ...rid() }))],
     ] as const) {
-      expect({ what, ...(await run()) }).toEqual({ what, ok: true });
+      expect({ what, ...(await run()) }).toMatchObject({ what, ok: true });
       expect({ what, ...(await snapshot()) }).toEqual({ what, ...before });
     }
     // And the price in force is what the editor said.
@@ -466,18 +466,94 @@ describe("every PAX total", () => {
   });
 });
 
+describe("one save", () => {
+  const save = (fields: Record<string, string>, now = NOW) => {
+    vi.setSystemTime(now);
+    return actions.saveSpecialAction(null, form({ ...rid(), ...fields }));
+  };
+  const words = { details: "1", hint: "Do the workout.", startsOn: "", endsOn: "" };
+  const price = (points: string, effectiveFrom = "2032-01-01") => ({ points, capCount: "1", capPeriod: "season", effectiveFrom });
+
+  it("creates, edits and publishes in one go", async () => {
+    const made = must(await save({ seasonId: SEASON, name: "Fake one go", ...words, kind: "claim", ...price("5"), live: "1" }));
+    expect(await rowOf(made.id)).toMatchObject({ name: "Fake one go", status: "published", kind: "claim", updatedBy: ACTOR });
+    expect(await rulesOf(made.id)).toMatchObject([{ version: 1, points: 5 }]);
+
+    // A hidden counter with no points, then its type, words, price and Live together.
+    const blank = must(await save({ seasonId: SEASON, name: "Fake blank save", ...words, kind: "claim" }));
+    expect(await rulesOf(blank.id)).toEqual([]);
+    must(await save({ activityId: blank.id, ...words, name: "Fake counted", kind: "counter", setType: "1", unit: "miles", target: "20", ...price("7"), live: "1" }));
+    expect(await rowOf(blank.id)).toMatchObject({ name: "Fake counted", kind: "counter", unit: "miles", status: "published" });
+    expect(await rulesOf(blank.id)).toMatchObject([{ version: 1, points: 7, target: 20, capCount: 1, capPeriod: "season" }]);
+  });
+
+  it("asks for points before anything goes live, and saves nothing", async () => {
+    const before = await counts();
+    expect(await save({ seasonId: SEASON, name: "Fake no points", ...words, live: "1" })).toEqual({ ok: false, reason: SET_POINTS_FIRST });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("rolls the rest back when the price is refused", async () => {
+    const id = await liveSpecial("Fake keeps its name");
+    must(await tap(await newPax(), id));
+    const [row, rules] = [await rowOf(id), await rulesOf(id)];
+    expect(await save({ activityId: id, ...words, name: "Fake renamed too", ...price("9", TODAY) })).toEqual({ ok: false, reason: ALREADY_LOGGED });
+    expect(await rowOf(id)).toEqual(row);
+    expect(await rulesOf(id)).toEqual(rules);
+
+    // A new one too: a price outside the season leaves no special behind.
+    const before = await counts();
+    expect(await save({ seasonId: SEASON, name: "Fake never made", ...words, ...price("5", "2033-01-01") })).toMatchObject({ ok: false });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("writes no rule version for a new hint", async () => {
+    const id = await liveSpecial("Fake hint only");
+    const rules = await rulesOf(id);
+    must(await save({ activityId: id, ...words, name: "Fake hint only", hint: "Bring a ruck." }));
+    expect((await rowOf(id)).hint).toBe("Bring a ruck.");
+    expect(await rulesOf(id)).toEqual(rules);
+  });
+
+  it("keeps the type after a log", async () => {
+    const id = await liveSpecial("Fake logged type");
+    must(await tap(await newPax(), id));
+    const row = await rowOf(id);
+    expect(await save({ activityId: id, kind: "counter", setType: "1", unit: "miles" })).toEqual({ ok: false, reason: TYPE_LOCKED });
+    expect(await rowOf(id)).toEqual(row);
+  });
+
+  it("starts a new price tomorrow and leaves every total alone", async () => {
+    const id = await liveSpecial("Fake tomorrow price", { points: 5 });
+    must(await tap(await newPax(), id));
+    const before = await totals(db, SEASON);
+    must(await save({ activityId: id, ...price("8", TOMORROW) }));
+    expect((await rulesOf(id)).map((r) => [r.points, r.effectiveFrom])).toEqual([[5, "2032-01-01"], [8, TOMORROW]]);
+    expect(await totals(db, SEASON)).toEqual(before);
+  });
+
+  it("retires and publishes again", async () => {
+    const id = await liveSpecial("Fake back again");
+    must(await actions.retireAction(null, form({ activityId: id })));
+    expect((await rowOf(id)).status).toBe("retired");
+    // A save of a retired one leaves it retired.
+    must(await save({ activityId: id, ...words, name: "Fake back again" }));
+    expect((await rowOf(id)).status).toBe("retired");
+    must(await actions.publishAction(null, form({ activityId: id })));
+    expect((await rowOf(id)).status).toBe("published");
+  });
+});
+
 describe("every specials action", () => {
   const valid = async () => {
     const id = await liveSpecial(`Fake action ${randomUUID().slice(0, 6)}`);
     return {
-      createSpecialAction: { seasonId: SEASON, name: `Fake made ${tag}`, hint: "Do it.", points: "5", capCount: "1", capPeriod: "season", startsOn: "", endsOn: "" },
-      updateDetailsAction: { activityId: id, name: `Fake renamed ${tag}`, hint: "Do it.", startsOn: "", endsOn: "" },
-      addRuleAction: { activityId: id, points: "5", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-10" },
+      saveSpecialAction: { activityId: id, details: "1", name: `Fake renamed ${tag}`, hint: "Do it.", startsOn: "", endsOn: "", points: "5", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-10" },
       publishAction: { activityId: id },
       retireAction: { activityId: id },
-      setKindAction: { activityId: id, kind: "counter", unit: "miles" },
     } satisfies Record<keyof typeof actions, Record<string, string>>;
   };
+  const fresh = { seasonId: SEASON, details: "1", name: "Fake fresh", hint: "Do it.", startsOn: "", endsOn: "", points: "5", capCount: "1", capPeriod: "season", effectiveFrom: "2032-01-01" };
 
   it("has a case here for every action, so a new one cannot skip this file", async () => {
     expect(Object.keys(await valid()).sort()).toEqual(Object.keys(actions).sort());
@@ -500,42 +576,44 @@ describe("every specials action", () => {
   });
 
   it.each([
-    ["a date that does not exist", "addRuleAction", { effectiveFrom: "2032-02-30" }, "Pick a date."],
-    ["a date that is not a date", "addRuleAction", { effectiveFrom: "tomorrow" }, "Pick a date."],
-    ["an empty date for a price", "addRuleAction", { effectiveFrom: "" }, "Pick a date."],
-    ["a first day that does not exist", "updateDetailsAction", { startsOn: "2032-13-01" }, "Pick a date."],
-    ["a last day that is not a date", "updateDetailsAction", { endsOn: "soon" }, "Pick a date."],
-    ["a first day that does not exist for a new special", "createSpecialAction", { startsOn: "2032-02-30" }, "Pick a date."],
-    ["a bad id for a price", "addRuleAction", { activityId: "x'; --" }, "That challenge is not here."],
-    ["an empty id for details", "updateDetailsAction", { activityId: "" }, "That challenge is not here."],
+    ["a date that does not exist", "saveSpecialAction", { effectiveFrom: "2032-02-30" }, "Pick a date."],
+    ["a date that is not a date", "saveSpecialAction", { effectiveFrom: "tomorrow" }, "Pick a date."],
+    ["an empty date for a price", "saveSpecialAction", { effectiveFrom: "" }, "Pick a date."],
+    ["a first day that does not exist", "saveSpecialAction", { startsOn: "2032-13-01" }, "Pick a date."],
+    ["a last day that is not a date", "saveSpecialAction", { endsOn: "soon" }, "Pick a date."],
+    ["a first day that does not exist for a new special", "saveSpecialAction", { ...fresh, activityId: undefined, startsOn: "2032-02-30" }, "Pick a date."],
+    ["a bad id for a price", "saveSpecialAction", { activityId: "x'; --" }, "That challenge is not here."],
+    ["an empty id for details", "saveSpecialAction", { activityId: "" }, "That challenge is not here."],
     ["a bad id to publish", "publishAction", { activityId: "x'; --" }, "That challenge is not here."],
     ["a bad id to retire", "retireAction", { activityId: "a b" }, "That challenge is not here."],
-    ["a bad season id", "createSpecialAction", { seasonId: "x'; --" }, "That season is not here."],
-    ["-1 points", "addRuleAction", { points: "-1" }, POINTS_MESSAGE],
-    ["101 points", "addRuleAction", { points: "101" }, POINTS_MESSAGE],
-    ["1.5 points", "addRuleAction", { points: "1.5" }, POINTS_MESSAGE],
-    ["an empty points box", "addRuleAction", { points: "" }, POINTS_MESSAGE],
-    ["spaces in the points box", "addRuleAction", { points: "   " }, POINTS_MESSAGE],
-    ["-1 points for a new special", "createSpecialAction", { points: "-1" }, POINTS_MESSAGE],
-    ["101 points for a new special", "createSpecialAction", { points: "101" }, POINTS_MESSAGE],
-    ["1.5 points for a new special", "createSpecialAction", { points: "1.5" }, POINTS_MESSAGE],
-    ["an empty points box for a new special", "createSpecialAction", { points: "" }, POINTS_MESSAGE],
-    ["0 times", "addRuleAction", { capCount: "0" }, "Enter how many times it counts, from 1 to 20."],
-    ["21 times", "addRuleAction", { capCount: "21" }, "Enter how many times it counts, from 1 to 20."],
-    ["an empty times box", "addRuleAction", { capCount: "" }, "Enter how many times it counts, from 1 to 20."],
-    ["a period that does not exist", "addRuleAction", { capPeriod: "year" }, "Pick how often it counts."],
-    ["no name", "createSpecialAction", { name: "   " }, "Enter a name."],
-    ["a counter with an empty target box", "createSpecialAction", { kind: "counter", unit: "miles", target: "" }, TARGET_MESSAGE],
-    ["a counter with a target of 0", "createSpecialAction", { kind: "counter", unit: "miles", target: "0" }, TARGET_MESSAGE],
-    ["a counter with no unit", "createSpecialAction", { kind: "counter", unit: " ", target: "100" }, UNIT_MESSAGE],
-    ["a type that does not exist", "createSpecialAction", { kind: "award" }, "Pick how PAX log it."],
-    ["a type that does not exist for a change", "setKindAction", { kind: "award" }, "Pick how PAX log it."],
-    ["a unit with digits", "setKindAction", { unit: "10k" }, UNIT_MESSAGE],
-    ["a target of 1.5", "addRuleAction", { target: "1.5" }, TARGET_MESSAGE],
-    ["a name that is too long", "updateDetailsAction", { name: "x".repeat(81) }, "Keep the name to 80 characters or fewer."],
-    ["a rule that is too long", "updateDetailsAction", { hint: "x".repeat(301) }, "Keep the rule to 300 characters or fewer."],
+    ["a bad season id", "saveSpecialAction", { ...fresh, activityId: undefined, seasonId: "x'; --" }, "That season is not here."],
+    ["-1 points", "saveSpecialAction", { points: "-1" }, POINTS_MESSAGE],
+    ["101 points", "saveSpecialAction", { points: "101" }, POINTS_MESSAGE],
+    ["1.5 points", "saveSpecialAction", { points: "1.5" }, POINTS_MESSAGE],
+    ["an empty points box", "saveSpecialAction", { points: "" }, POINTS_MESSAGE],
+    ["spaces in the points box", "saveSpecialAction", { points: "   " }, POINTS_MESSAGE],
+    ["-1 points for a new special", "saveSpecialAction", { ...fresh, activityId: undefined, points: "-1" }, POINTS_MESSAGE],
+    ["101 points for a new special", "saveSpecialAction", { ...fresh, activityId: undefined, points: "101" }, POINTS_MESSAGE],
+    ["1.5 points for a new special", "saveSpecialAction", { ...fresh, activityId: undefined, points: "1.5" }, POINTS_MESSAGE],
+    ["an empty points box for a new special", "saveSpecialAction", { ...fresh, activityId: undefined, points: "" }, POINTS_MESSAGE],
+    ["0 times", "saveSpecialAction", { capCount: "0" }, "Enter how many times it counts, from 1 to 20."],
+    ["21 times", "saveSpecialAction", { capCount: "21" }, "Enter how many times it counts, from 1 to 20."],
+    ["an empty times box", "saveSpecialAction", { capCount: "" }, "Enter how many times it counts, from 1 to 20."],
+    ["a period that does not exist", "saveSpecialAction", { capPeriod: "year" }, "Pick how often it counts."],
+    ["no name", "saveSpecialAction", { ...fresh, activityId: undefined, name: "   " }, "Enter a name."],
+    ["a counter with an empty target box", "saveSpecialAction", { ...fresh, activityId: undefined, kind: "counter", unit: "miles", target: "" }, TARGET_MESSAGE],
+    ["a counter with a target of 0", "saveSpecialAction", { ...fresh, activityId: undefined, kind: "counter", unit: "miles", target: "0" }, TARGET_MESSAGE],
+    ["a counter with no unit", "saveSpecialAction", { ...fresh, activityId: undefined, kind: "counter", unit: " ", target: "100" }, UNIT_MESSAGE],
+    ["a type that does not exist", "saveSpecialAction", { ...fresh, activityId: undefined, kind: "award" }, "Pick how PAX log it."],
+    ["a type that does not exist for a change", "saveSpecialAction", { setType: "1", kind: "award" }, "Pick how PAX log it."],
+    ["a unit with digits", "saveSpecialAction", { setType: "1", kind: "counter", unit: "10k" }, UNIT_MESSAGE],
+    ["a target of 1.5", "saveSpecialAction", { target: "1.5" }, TARGET_MESSAGE],
+    ["a name that is too long", "saveSpecialAction", { name: "x".repeat(81) }, "Keep the name to 80 characters or fewer."],
+    ["a rule that is too long", "saveSpecialAction", { hint: "x".repeat(301) }, "Keep the rule to 300 characters or fewer."],
   ] as const)("returns a message and writes nothing for %s", async (_what, name, change, reason) => {
-    const fields = { ...(await valid())[name], ...change, ...rid() };
+    const merged: Record<string, string | undefined> = { ...(await valid())[name], ...change, ...rid() };
+    // A new special's case drops the id of the one it starts from.
+    const fields = Object.fromEntries(Object.entries(merged).filter((f): f is [string, string] => f[1] !== undefined));
     const before = await counts();
     const calls = vi.mocked(requireOrganizer).mock.calls.length;
     const result = await actions[name](null, form(fields));
@@ -546,7 +624,7 @@ describe("every specials action", () => {
   });
 
   it("passes the organizer's id to the lib, and an empty day box means the season's own dates", async () => {
-    const made = await actions.createSpecialAction(null, form({ ...(await valid()).createSpecialAction, name: `Fake open ${tag}`, ...rid() }));
+    const made = await actions.saveSpecialAction(null, form({ ...fresh, name: `Fake open ${tag}`, ...rid() }));
     expect(made).toMatchObject({ ok: true });
     if (!made.ok) return;
     expect(await rowOf(made.id)).toMatchObject({ startsOn: null, endsOn: null, updatedBy: ACTOR, status: "draft" });

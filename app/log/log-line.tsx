@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { capText, counterNote, countText, lineHint, lowerFirst, monthDay, progressText, type DayLine } from "@/app/lib/log-lines";
 
 // The parts of one row under the main button, without what they do when
@@ -28,7 +28,7 @@ export function RowWords({ saving = false, children }: { saving?: boolean; child
 }
 
 /** A row's name and what there is to say about it. */
-export function RowText({ name, details, children }: { name: string; details: string[]; children?: ReactNode }) {
+function RowText({ name, details, children }: { name: string; details: string[]; children?: ReactNode }) {
   return (
     // A long name with no spaces breaks, so a phone never scrolls sideways. With
     // large text the controls go to the next line before a plain word breaks.
@@ -41,6 +41,27 @@ export function RowText({ name, details, children }: { name: string; details: st
       ))}
       {children}
     </div>
+  );
+}
+
+/**
+ * One row under the main button: the name and its details, then the controls.
+ * `below` sits under the details.
+ */
+export function Row({
+  name,
+  details,
+  below,
+  children,
+  ...li
+}: { name: string; details: string[]; below?: ReactNode } & Omit<ComponentProps<"li">, "className">) {
+  return (
+    <li {...li} className={ROW}>
+      <RowText name={name} details={details}>
+        {below}
+      </RowText>
+      {children}
+    </li>
   );
 }
 

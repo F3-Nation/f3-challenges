@@ -52,7 +52,7 @@ export default async function Home() {
         <Link href="/organizer/pax/new" className={`${BUTTON} bg-accent text-on-accent`}>
           Add PAX
         </Link>
-        <Link href="/organizer/specials#new-special" className={`${BUTTON} border-2 border-line-strong`}>
+        <Link href="/organizer/specials/new" className={`${BUTTON} border-2 border-line-strong`}>
           New special
         </Link>
       </div>

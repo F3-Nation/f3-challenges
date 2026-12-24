@@ -97,13 +97,13 @@ export const SCORECARD_2027: ScorecardLine[] = [
     aoKind: "any_post",
   }),
   line("second-f", "2ndF event", once(2, "day"), core),
-  line("one-on-one", "1-on-1 with another PAX", once(2, "day"), {
+  line("one-on-one", "1-on-1", once(2, "day"), {
     ...core,
-    hint: "Not with a 2.0.",
+    hint: "With another PAX. Not with a 2.0.",
   }),
-  line("outpost", "Post at AO_Outpost", once(3, "day", { perAo: true }), {
+  line("outpost", "Outpost", once(3, "day", { perAo: true }), {
     ...core,
-    hint: "Use this button for Outpost, not the post button.",
+    hint: "Pick it as your AO on Log.",
     aoKind: "outpost",
     isPost: true,
   }),

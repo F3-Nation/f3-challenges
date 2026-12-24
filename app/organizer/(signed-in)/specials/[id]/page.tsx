@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { addDays, localToday } from "@/app/lib/dates";
 import { loadSpecial } from "@/app/lib/specials-view";
 import { getDb } from "@/db/client";
-import { SpecialEditor } from "../special-forms";
+import { SpecialForm } from "../special-forms";
 
 export const metadata: Metadata = {
   title: "Special | Iron Clad 2027",
@@ -18,30 +18,21 @@ export default async function OneSpecial({ params }: { params: Promise<{ id: str
   const found = await loadSpecial(getDb(), id);
   if (!found) notFound();
   const { special, season: s, logged } = found;
-
-  // A used price changes from tomorrow. An unused one starts with its window.
-  const tomorrow = addDays(localToday(s.timezone), 1);
-  const newest = special.rules.at(-1);
-  const first = [special.startsOn ?? s.startsOn, newest?.effectiveFrom ?? ""].sort().at(-1)!;
-  const defaultFrom = [logged ? tomorrow : first, s.endsOn].sort()[0];
+  const today = localToday(s.timezone);
 
   return (
-    <main>
-      <p>
-        <Link href="/organizer/specials" className="inline-flex min-h-11 items-center font-semibold underline">
-          Specials
-        </Link>
+    <main data-wide>
+      <BackLink href="/organizer/specials">Specials</BackLink>
+      <h1 className="text-3xl wrap-anywhere">{special.name}</h1>
+      <p className="mb-3 text-ink-muted">
+        {special.section === "core" ? "A daily line" : "A special"} of {s.name}.
       </p>
-      <h1 className="text-2xl font-black wrap-anywhere">{special.name}</h1>
-      <p className="mb-4 text-ink-muted">
-        {special.section === "core" ? "A core line" : "A special"} of {s.name}.
-      </p>
-      <SpecialEditor
+      <SpecialForm
         special={special}
         season={{ id: s.id, name: s.name, startsOn: s.startsOn, endsOn: s.endsOn }}
         logged={logged}
-        defaultFrom={defaultFrom}
-        tomorrow={tomorrow}
+        today={today}
+        tomorrow={addDays(today, 1)}
       />
     </main>
   );

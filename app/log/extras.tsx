@@ -19,7 +19,7 @@ import {
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "./log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW, ROW_BUTTON, RowWords } from "./log-line";
 import { UndoButton } from "./undo-button";
 
 type RowActions = {
@@ -264,8 +264,7 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
           : lineDetail(line);
 
   return (
-    <li data-line={line.id} tabIndex={-1} className={ROW}>
-      <RowText name={line.name} details={[detail]} />
+    <Row data-line={line.id} tabIndex={-1} name={line.name} details={[detail]}>
       {own && <RowUndo line={line} credit={own} {...actions} />}
       {used ? (
         <Done words={`+${line.points}`} />
@@ -274,7 +273,7 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
           +{line.points}
         </LogControl>
       )}
-    </li>
+    </Row>
   );
 }
 
@@ -311,10 +310,13 @@ function GoalRow({
   ];
 
   return (
-    <li data-line={line.id} tabIndex={-1} className={ROW}>
-      <RowText name={line.name} details={details}>
-        {counter && <Meter soFar={line.soFar} target={shown.target} />}
-      </RowText>
+    <Row
+      data-line={line.id}
+      tabIndex={-1}
+      name={line.name}
+      details={details}
+      below={counter && <Meter soFar={line.soFar} target={shown.target} />}
+    >
       {own && <RowUndo line={line} credit={own} {...actions} />}
       {counter && on ? (
         // A counter always takes more. Its one award is not a limit on adding.
@@ -337,6 +339,6 @@ function GoalRow({
           </LogControl>
         )
       )}
-    </li>
+    </Row>
   );
 }
