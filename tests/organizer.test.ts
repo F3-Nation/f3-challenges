@@ -31,7 +31,7 @@ const actions = await import("@/app/organizer/(signed-in)/actions");
 const { adjust } = await import("@/app/lib/adjust");
 const { importRoster } = await import("@/app/lib/roster");
 const { findPax, issueCode, redeemCode, reissueLink, signInPhone, currentPax } = await import("@/app/lib/pax-session");
-const { totals } = await import("@/app/lib/ledger");
+const { totals, voidEntry } = await import("@/app/lib/ledger");
 
 const POINTS = "Enter a whole number from 1 to 50. To take points away, pick Take points away.";
 const AO_TAKEN = "An AO with that name is already here. Letter case does not make it a new name.";
@@ -528,6 +528,17 @@ describe("adjust", () => {
     expect(await take(-6, last)).toMatchObject({ ok: true, repeated: false });
     expect(await take(-6, last)).toMatchObject({ ok: true, repeated: true });
     expect(await total()).toBe(0);
+  });
+
+  it("adds points to a PAX an undo left below 0", async () => {
+    const input = await base();
+    const fix = (points: number) => adjust(db, { ...input, points, requestId: randomUUID() }, NOW);
+    const added = await fix(3);
+    if (!added.ok) throw new Error(added.reason);
+    await fix(-3);
+    await voidEntry(db, { entryId: added.entry.id, source: "organizer", actor: "org:test", note: "wrong man", requestId: randomUUID() });
+    expect(await fix(2)).toMatchObject({ ok: true, repeated: false });
+    expect((await totals(db, SEASON, [input.paxId])).at(0)?.points).toBe(-1);
   });
 
   it("two corrections at once cannot take a total below 0 together", async () => {

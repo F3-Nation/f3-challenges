@@ -21,11 +21,11 @@ export async function openFold(page: Page, name: "More ways to earn" | "Season g
   await expect(fold).toHaveAttribute("aria-expanded", "true");
 }
 
-const month = (day: string) =>
-  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const part = (day: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 /** A day on the strip, by its spoken name: "Mon 4 January, posted", or "Today 4 January, posted". */
 export const stripDay = (page: Page, day: string) =>
-  page.getByRole("button", { name: new RegExp(`^\\w+ ${Number(day.slice(8))} ${month(day)}, `) });
+  page.getByRole("button", { name: new RegExp(`^(Today|${part(day, { weekday: "short" })}) ${Number(day.slice(8))} ${part(day, { month: "long" })}, `) });
 
 export const when = (day: string, today: string) => (day === today ? "today" : shortDay(day));
 

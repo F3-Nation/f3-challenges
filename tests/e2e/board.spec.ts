@@ -273,6 +273,11 @@ test("a pinned PAX at 0 or below has no place, and a viewer with no points sees 
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toHaveText(`Fake Board Docked ${tail}23 back-3 points`);
     await expect(rows.nth(1)).toHaveText(`Fake Board Empty ${tail}20 back0 points`);
+    // Below 0 with rows in the history is not "No points yet".
+    await page.goto(`/pax/${docked}`);
+    await expect(page.getByText("Not on the Board")).toBeVisible();
+    await page.goto(`/pax/${none}`);
+    await expect(page.getByText("No points yet")).toBeVisible();
 
     await page.context().clearCookies();
     await signInAs(page, none);

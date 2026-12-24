@@ -52,7 +52,13 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
         label="Their total"
         title={them.name}
         value={them.points}
-        line={them.rank ? [placeOf(them.rank), them.tier].filter(Boolean).join(", ") : "No points yet"}
+        line={
+          them.rank
+            ? [placeOf(them.rank), them.tier].filter(Boolean).join(", ")
+            : logged
+              ? "Not on the Board"
+              : "No points yet"
+        }
         fill={wingFill(them.points, them.tiers)}
       />
       {gap && <p className="mb-4 font-semibold">{gap}</p>}
