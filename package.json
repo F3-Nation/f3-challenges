@@ -25,6 +25,7 @@
     "copy:get": "tsx scripts/site-copy.ts get",
     "copy:publish": "tsx scripts/site-copy.ts publish",
     "copy:rollback": "tsx scripts/site-copy.ts rollback",
+    "flags": "bash scripts/lambda/flags.sh",
     "package:lambda": "bash scripts/lambda/package.sh"
   },
   "dependencies": {
