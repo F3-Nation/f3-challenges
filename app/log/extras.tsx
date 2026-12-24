@@ -229,6 +229,13 @@ function RowUndo({
   );
 }
 
+/** As wide as Undo, so a name wraps the same before a log as after it, and the rows below stay put. */
+const UndoSpace = () => (
+  <span aria-hidden className="invisible min-w-11 shrink-0 px-2 text-sm font-semibold">
+    Undo
+  </span>
+);
+
 /** The check that takes a button's place, as wide as its words made it, so Undo is never where the finger was. */
 const Done = ({ words }: { words: string }) => (
   <span
@@ -265,7 +272,7 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
 
   return (
     <Row data-line={line.id} tabIndex={-1} name={line.name} details={[detail]}>
-      {own && <RowUndo line={line} credit={own} {...actions} />}
+      {own ? <RowUndo line={line} credit={own} {...actions} /> : !used && <UndoSpace />}
       {used ? (
         <Done words={`+${line.points}`} />
       ) : (
@@ -317,7 +324,7 @@ function GoalRow({
       details={details}
       below={counter && <Meter soFar={line.soFar} target={shown.target} />}
     >
-      {own && <RowUndo line={line} credit={own} {...actions} />}
+      {own ? <RowUndo line={line} credit={own} {...actions} /> : !done && state.kind === "open" && <UndoSpace />}
       {counter && on ? (
         // A counter always takes more. Its one award is not a limit on adding.
         <button
