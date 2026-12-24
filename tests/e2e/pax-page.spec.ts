@@ -70,7 +70,7 @@ test("another PAX's page shows their activity and sends nothing private, as a pa
   await expect(page.getByText(notesOnlyFor("Fake Bravo"))).toBeVisible();
   await expect(page.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   await expect(page.getByText(/^Note:|^Logged by an organizer/)).toHaveCount(0);
-  const back = await page.getByRole("link", { name: "Back to Me" }).boundingBox();
+  const back = await page.getByRole("link", { name: "Back to Board" }).boundingBox();
   expect(back!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

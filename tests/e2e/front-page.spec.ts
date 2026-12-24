@@ -23,6 +23,14 @@ test("signed out, the front page and scorecard send no PAX name, as a page or as
   }
 });
 
+test("signed out, the old leaderboard address ends at connect and shows no name", async ({ page }) => {
+  const names = (await run<{ name: string }>(MAIN, "select name from pax")).map((r) => r.name);
+  await page.goto("/ranks");
+  await expect(page).toHaveURL(/\/connect$/);
+  const body = await page.content();
+  expect(names.filter((n) => body.includes(n))).toEqual([]);
+});
+
 test("a phone with a session that no longer works gets the front page", async ({ page }) => {
   await page.context().addCookies([{ name: "ic_pax", value: "fake-old-session", domain: "localhost", path: "/" }]);
   await page.goto("/");
@@ -35,7 +43,7 @@ test("signed in, the front page and the old addresses lead to today's pages", as
   await signIn(page, process.env.E2E_TOKEN_MAIN);
   for (const [from, to] of [
     ["/", "/log"],
-    ["/ranks", "/log"],
+    ["/ranks", "/board"],
     ["/profile/fake", "/log"],
     ["/challenges", "/scorecard"],
     ["/submit", "/log"],

@@ -606,6 +606,9 @@ for (const width of [320, 390, 1280]) {
     for (const [path, link, current] of [
       ["/log", "Log", "page"],
       ["/me", "Me", "page"],
+      ["/board", "Board", "page"],
+      // Another PAX's page counts as Board.
+      ["/pax/fake-pax-2", "Board", "true"],
       // A screen under Me marks its tab.
       ["/scorecard", "Me", "true"],
     ]) {

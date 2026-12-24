@@ -6,7 +6,7 @@ import { activePax, currentPax } from "@/app/lib/pax-session";
 import { loadPaxPage, viewerPoints, type PaxEntry } from "@/app/lib/pax-view";
 import { gapLine, placeOf } from "@/app/lib/place";
 import { notesOnlyFor } from "@/app/lib/privacy";
-import { BackToMe } from "@/app/back-to-me";
+import { BackLink } from "@/app/back-link";
 import { Frame } from "@/app/frame";
 import { AoList } from "@/app/me/ao-list";
 import { Plate } from "@/app/plate";
@@ -45,7 +45,7 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
 
   return (
     <Frame tab="board" here={`/pax/${them.id}`} crest={wingFill(mine, them.tiers)} wide>
-      <BackToMe />
+      <BackLink href="/board">Back to Board</BackLink>
       <Plate
         label="Their total"
         title={them.name}
