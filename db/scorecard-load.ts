@@ -121,6 +121,7 @@ export async function loadScorecard(
           aoKind: l.aoKind,
           isPost: l.isPost,
           noteRequired: l.noteRequired,
+          unit: l.unit,
           startsOn: ownDates ? l.startsOn : null,
           endsOn: ownDates ? l.endsOn : null,
           sort: (index + 1) * 10,
