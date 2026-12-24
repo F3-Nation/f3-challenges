@@ -147,13 +147,6 @@ afterAll(async () => {
   rmSync(tools.host, { recursive: true, force: true });
 });
 
-describe("the backup template", () => {
-  it("is a template here: it must never sit under this repo's own workflows", () => {
-    expect(existsSync("ops/backup/backup.yml")).toBe(true);
-    expect(existsSync(".github/workflows/backup.yml")).toBe(false);
-  });
-});
-
 describe("backup.sh", () => {
   it("as the read-only role: exits 0, totals and the row count of every table match", async () => {
     const live = await liveDb();

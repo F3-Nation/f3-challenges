@@ -6,8 +6,8 @@ What the scripts are for:
 
 | File | Used by |
 |---|---|
-| `ops/backup/backup.sh`, `check-dump.sh`, `totals.sql`, `counts.sql` | The nightly job in the private `ironclad-backups` repo (copies of these), and the season close |
-| `ops/backup/backup.yml` | A template for that private repo. It must never sit under this repo's `.github/workflows` |
+| `ops/backup/backup.sh`, `check-dump.sh`, `totals.sql`, `counts.sql` | `nightly.sh`, and the season close |
+| `ops/backup/nightly.sh` | The CodeBuild project `ironclad-prod-backup`, every night (`infra/envs/prod/backup.tf`) |
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
 | `/api/health` | `.github/workflows/health.yml` (every 6 hours: the site and its database answer; a manual run also checks the backup), and anyone checking the site |
@@ -18,11 +18,13 @@ What the scripts are for:
 The database owner does this. Nothing live changes until a person types the confirmation in step 5. The connection string stays the same, so nothing in SSM changes.
 
 1. Post the form link in Slack and ask PAX to use it. The swap refuses to run if anyone logs in between.
-2. Download the newest good backup from `ironclad-backups`: open the run in the Actions tab and download its artifact, `season-<run id>`. If the newest one was taken after the damage, take the one before. It downloads as a zip. Unzip it so `season.dump` and that night's `result.txt` sit directly in `~/ironclad-recovery`:
+2. Download the newest good backup from S3. Folders are named by UTC time. If the newest one was taken after the damage, take the one before. `season.dump` and that night's `result.txt` must sit directly in `~/ironclad-recovery`:
 
 ```
 mkdir -p ~/ironclad-recovery
-unzip ~/Downloads/season-<run id>.zip -d ~/ironclad-recovery
+export AWS_PROFILE=f3muletown
+aws s3 ls s3://ironclad-backups-prod-141147250900/nightly/
+aws s3 cp --recursive s3://ironclad-backups-prod-141147250900/nightly/<folder>/ ~/ironclad-recovery
 ls ~/ironclad-recovery    # must show result.txt and season.dump
 ```
 
@@ -134,18 +136,19 @@ The database owner does this once, before the nightly backup first runs. From th
 )
 ```
 
-It asks for the new role's password and does not save it. The role running it needs CREATEROLE, or it stops with `permission denied to create role`. Neon's owner role has it. On a database you made yourself, a superuser grants it first with `ALTER ROLE <owner> CREATEROLE;`. Then put `backup_reader`'s direct URL in the private repo's secrets as `BACKUP_DATABASE_URL`.
+It asks for the new role's password and does not save it. The role running it needs CREATEROLE, or it stops with `permission denied to create role`. Neon's owner role has it. On a database you made yourself, a superuser grants it first with `ALTER ROLE <owner> CREATEROLE;`. Then put `backup_reader`'s direct URL in SSM as `/ironclad/prod/BACKUP_DATABASE_URL` (see "Secrets").
 
 To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, with `RESTORE_URL` set to a new, empty database. It must end with "Backup restores and matches". `backup.sh` counts only ledger rows more than 5 minutes old, so right after `npm run seed:fake` its `live:` line shows 0 entries. Wait 5 minutes and run it again to see them.
 
 ## The nightly backup and the health check
 
-- The private repo `ironclad-backups` runs `backup.sh` at 2:30 am Central (3:30 am from 3.14). It dumps through the read-only role, restores into an empty database, compares every PAX's total and every table's row count, and only then tells the app through `/api/ops/heartbeat`.
+- The CodeBuild project `ironclad-prod-backup` runs `nightly.sh` at 2:30 am Central (3:30 am from 3.14). It dumps through the read-only role, restores into an empty database, compares every PAX's total and every table's row count, saves the files to the private bucket `ironclad-backups-prod-141147250900`, and only then tells the app through `/api/ops/heartbeat`. Copies under `nightly/` are kept for 180 days.
+- Neon also keeps its own daily backup for 35 days, and can restore the `production` branch to any moment in the last 7 days (Neon console, Backup & restore). That is the quickest fix for a recent mistake. The S3 copies cover losing the Neon account.
 - Every organizer page shows "Last tested backup: 5 hours ago, 214 entries". It goes red after 26 hours. Red means look at the backup job before anything else.
 - `/api/health` returns `{ ok, database, backupAgeHours }` and nothing about PAX. `ok` is false when the database does not answer or the last backup is more than 26 hours old.
-- GitHub emails a failed scheduled run to whoever last edited the schedule, so the named owner of backups makes that commit.
+- A failed backup emails everyone subscribed to the alerts (see "Alerts").
 - GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
-- If a backup fails, run the workflow by hand from the Actions tab and read the log. "Backup restores and matches" is the line that proves it.
+- To run it by hand: `aws codebuild start-build --project-name ironclad-prod-backup`, then `aws logs tail /aws/codebuild/ironclad-prod-backup --follow`. "Backup restores and matches" is the line that proves it.
 
 ## Importing form rows
 
@@ -207,9 +210,9 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 ## Season close
 
 1. The dates come from the season row: `ends_on` is the last day that counts, `ends_on + grace_days` the last day to log it, and the next day the final board. For 2027: 3.31, 4.6 and 4.7.
-2. 4.7, after the board is final: run the backup by hand. Save its `season.dump` and `result.txt` to the second private place, and to a third place that is not GitHub. The artifact from that run expires on 7.6.27, 90 days later, so GitHub is not a lasting copy.
+2. 4.7, after the board is final: run the backup by hand. Copy its `season.dump` and `result.txt` to `final/` in the same bucket, which never expires, and to a second private place outside AWS. Copies under `nightly/` expire after 180 days.
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
-4. Then turn off the nightly backup and the `health.yml` schedule.
+4. Then turn off the nightly backup (disable the `ironclad-prod-backup` schedule in `backup.tf`) and the `health.yml` schedule.
 5. 4.30: the F3 Nation key expires. Keep this order, because `ssm_names` is also the list the app requires at a cold start:
    1. Set the attendance mode to off. In `infra/envs/prod/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
    2. In the same reviewed change, remove `ATTENDANCE_SOURCE`, and take `CRON_SECRET`, `F3_NATION_API_KEY` and `GOOGLE_SA_JSON` out of `ssm_names`.
@@ -295,9 +298,9 @@ Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes the
 | Name | Loaded by the web Lambda |
 |---|---|
 | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `F3_NATION_API_KEY`, `GOOGLE_SA_JSON` | Yes. These are `ssm_names` in `infra/envs/prod/main.tf`, and all are required at a cold start |
-| `DATABASE_URL_UNPOOLED` | No |
+| `DATABASE_URL_UNPOOLED`, `BACKUP_DATABASE_URL` | No |
 
-`OPS_SECRET` is also a secret of the `ironclad-backups` repo, with the same value. To change a parameter without the value reaching shell history, then make the app read it:
+The nightly backup reads `BACKUP_DATABASE_URL` and `OPS_SECRET` at each run. To change a parameter without the value reaching shell history, then make the app read it:
 
 ```bash
 read -rs v    # paste the value; nothing echoes
