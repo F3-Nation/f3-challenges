@@ -19,7 +19,7 @@ const { requireOrganizer } = await import("@/app/lib/auth");
 const actions = await import("@/app/organizer/(signed-in)/specials/actions");
 const { credit, ruleOn, totals, voidEntry } = await import("@/app/lib/ledger");
 const { addRule, createActivity, hasLedgerRows, publish, retire, updateDetails } = await import("@/app/lib/specials");
-const { ALREADY_LOGGED, POINTS_MESSAGE, SET_POINTS_FIRST, TARGET_MESSAGE, TYPE_LOCKED, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
+const { ALREADY_LOGGED, POINTS_MESSAGE, SAVED_BEFORE, SET_POINTS_FIRST, TARGET_MESSAGE, TYPE_LOCKED, UNIT_MESSAGE } = await import("@/app/lib/special-checks");
 const { loadLogView } = await import("@/app/lib/log-view");
 const { lineOn } = await import("@/app/lib/log-lines");
 const { loadSpecial, shownPrice } = await import("@/app/lib/specials-view");
@@ -154,7 +154,7 @@ describe("creating a special", () => {
       createActivity(db, { seasonId: SEASON, name, hint: "", noteRequired: false, startsOn: null, endsOn: null, actor: ACTOR, requestId, rule: { points: 2, ...once } }, NOW);
     const press = randomUUID();
     const first = must(await make("Fake pressed create", press));
-    expect(await make("Fake pressed create", press)).toEqual({ ok: true, id: first.id });
+    expect(await make("Fake pressed create", press)).toEqual({ ok: true, id: first.id, repeated: true });
     const again = randomUUID();
     const both = await Promise.all([make("Fake pressed at once", again), make("Fake pressed at once", again)]);
     expect(both.map((o) => o.ok)).toEqual([true, true]);
@@ -513,6 +513,44 @@ describe("one save", () => {
     must(await save({ activityId: id, ...words, name: "Fake hint only", hint: "Bring a ruck." }));
     expect((await rowOf(id)).hint).toBe("Bring a ruck.");
     expect(await rulesOf(id)).toEqual(rules);
+  });
+
+  it.each([
+    ["new points and Live", {}, { points: "8", live: "1" }],
+    ["new words", {}, { hint: "New words." }],
+    ["a new start", {}, { effectiveFrom: "2032-01-05" }],
+    ["Hidden, after Live was saved", { live: "1" }, {}],
+  ])("does not call a repeated press saved when it was changed first: %s", async (what, first, second) => {
+    const fields = { seasonId: SEASON, name: `Fake lost answer, ${what}`, ...words, ...price("5"), ...rid() };
+    const made = must(await save({ ...fields, ...first }));
+    // The same press again gets the first one's answer.
+    expect(await save({ ...fields, ...first })).toEqual(made);
+    const [row, rules, before] = [await rowOf(made.id), await rulesOf(made.id), await counts()];
+    expect(await save({ ...fields, ...second })).toEqual({ ok: false, reason: SAVED_BEFORE });
+    expect(await rowOf(made.id)).toEqual(row);
+    expect(await rulesOf(made.id)).toEqual(rules);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("pays from an earlier first day, and only while no PAX has logged it", async () => {
+    const id = await liveSpecial("Fake opens sooner", { startsOn: "2032-01-18" });
+    must(await save({ activityId: id, ...words, name: "Fake opens sooner", startsOn: "2032-01-12", fromOpening: "1" }));
+    expect((await rulesOf(id)).map((r) => [r.points, r.effectiveFrom])).toEqual([[5, "2032-01-18"], [5, "2032-01-12"]]);
+    // A later or unchanged first day writes nothing.
+    must(await save({ activityId: id, ...words, name: "Fake opens sooner", startsOn: "2032-01-14", fromOpening: "1" }));
+    expect(await rulesOf(id)).toHaveLength(2);
+
+    must(await tap(await newPax(), id));
+    const [row, before] = [await rowOf(id), await totals(db, SEASON)];
+    expect(await save({ activityId: id, ...words, name: "Fake opens sooner", startsOn: "2032-01-05", fromOpening: "1" })).toEqual({ ok: false, reason: ALREADY_LOGGED });
+    expect(await rowOf(id)).toEqual(row);
+    expect(await totals(db, SEASON)).toEqual(before);
+  });
+
+  it("carries a price changed in the same save back to the earlier first day", async () => {
+    const id = await liveSpecial("Fake sooner and more", { startsOn: "2032-01-18" });
+    must(await save({ activityId: id, ...words, name: "Fake sooner and more", startsOn: "2032-01-12", ...price("9", "2032-01-18"), fromOpening: "1" }));
+    expect((await rulesOf(id)).map((r) => [r.points, r.effectiveFrom])).toEqual([[5, "2032-01-18"], [9, "2032-01-18"], [9, "2032-01-12"]]);
   });
 
   it("keeps the type after a log", async () => {

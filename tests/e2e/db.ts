@@ -232,3 +232,24 @@ export async function tierJustAhead(name: string): Promise<{ restore: () => Prom
     },
   };
 }
+
+/** Every price version of a special, as "points from day", oldest version first. */
+export async function priceVersions(name: string, id: string): Promise<string[]> {
+  const rows = await query<{ v: string }>(
+    name,
+    "select points || ' from ' || effective_from as v from activity_rule where activity_id = $1 order by version",
+    [id],
+  );
+  return rows.map((r) => r.v);
+}
+
+/** A price another organizer saved while a page was open: the newest version again, with new points and a new start. */
+export async function repriceElsewhere(name: string, id: string, points: number, from: string) {
+  await query(
+    name,
+    `insert into activity_rule (id, activity_id, version, points, cap_count, cap_period, per_ao, effective_from, created_by)
+     select activity_id || '-elsewhere', activity_id, version + 1, $2, cap_count, cap_period, per_ao, $3, 'e2e'
+     from activity_rule where activity_id = $1 order by version desc limit 1`,
+    [id, points, from],
+  );
+}

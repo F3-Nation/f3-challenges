@@ -20,6 +20,7 @@ export const NO_TARGET_ON_TAP = "Only a challenge that adds up to a target has a
 export const TYPE_LOCKED = "The type cannot change once points are set. Make a new special instead.";
 export const ALREADY_LOGGED = "PAX have already logged this one, so new points can start tomorrow at the earliest.";
 export const SET_POINTS_FIRST = "Set points before it goes live.";
+export const SAVED_BEFORE = "Your first press already saved this special. Go back to Specials and open it to change it.";
 export const TYPE_CHANGED = "The type changed since this page opened. Reload the page and look again.";
 
 export type RuleInput = {

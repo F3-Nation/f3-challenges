@@ -11,13 +11,25 @@ import {
   NAME_MAX,
   POINTS_MAX,
   POINTS_MESSAGE,
+  SAVED_BEFORE,
   SET_POINTS_FIRST,
   TARGET_MAX,
   TARGET_MESSAGE,
   UNIT_MAX,
   UNIT_MESSAGE,
 } from "@/app/lib/special-checks";
-import { addRule, createActivity, publish, retire, setKind, updateDetails, type SpecialResult } from "@/app/lib/specials";
+import {
+  addRule,
+  createActivity,
+  payFromOpening,
+  publish,
+  retire,
+  savedAs,
+  setKind,
+  updateDetails,
+  type NewActivity,
+  type SpecialResult,
+} from "@/app/lib/specials";
 import { getDb } from "@/db/client";
 import { activityRule } from "@/db/schema";
 
@@ -70,7 +82,8 @@ const target = z
   .transform(Number)
   .refine((n) => n >= 1 && n <= TARGET_MAX, TARGET_MESSAGE);
 // The one form sends only the parts that changed. `details` and `setType` mark
-// theirs, and a price is there when `points` is.
+// theirs, and a price is there when `points` is. `fromOpening` says it now opens
+// before its first price, and should pay from that day.
 const Head = z.object({
   activityId: activityId.optional(),
   seasonId: id("That season is not here.").optional(),
@@ -78,6 +91,7 @@ const Head = z.object({
   kind: kinds.optional(),
   details: ticked,
   setType: ticked,
+  fromOpening: ticked,
   live: ticked,
 });
 const Details = z.object({ name, hint, startsOn: optionalDay, endsOn: optionalDay, noteRequired: ticked });
@@ -134,23 +148,29 @@ export async function saveSpecialAction(_: unknown, form: FormData): Promise<Don
     const saved = await getDb().transaction(async (tx) => {
       let special = existing;
       if (made) {
-        // A press that arrives twice returns the special the first one made.
-        special = must(
-          await createActivity(tx, {
-            ...details!.data,
-            seasonId: seasonId!,
-            kind: kind ?? "claim",
-            unit: counted?.data.unit ?? null,
-            rule,
-            actor,
-            requestId: head.data.requestId,
-          }),
-        ).id;
+        const input: NewActivity = {
+          ...details!.data,
+          seasonId: seasonId!,
+          kind: kind ?? "claim",
+          unit: counted?.data.unit ?? null,
+          rule,
+          actor,
+          requestId: head.data.requestId,
+        };
+        const { id: madeId, repeated } = must(await createActivity(tx, input));
+        if (repeated) {
+          // The same press twice gets the first one's answer. One changed after
+          // its answer was lost must not say it saved, or publish the old words.
+          if (await savedAs(tx, madeId, input, live)) return madeId;
+          throw new Refused(SAVED_BEFORE);
+        }
+        special = madeId;
       } else {
         const activity = { activityId: existing, actor };
         if (setType && kind) must(await setKind(tx, { ...activity, kind, unit: counted?.data.unit ?? null }));
         if (details) must(await updateDetails(tx, { ...activity, ...details.data }));
         if (rule) must(await addRule(tx, { ...activity, ...rule, kind }));
+        if (head.data.fromOpening) must(await payFromOpening(tx, activity));
       }
       if (live) {
         const [priced] = await tx.select({ id: activityRule.id }).from(activityRule).where(eq(activityRule.activityId, special!)).limit(1);

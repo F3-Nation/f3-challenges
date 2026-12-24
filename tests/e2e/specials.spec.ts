@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
-import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
+import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, priceVersions, repriceElsewhere, retireSpecial, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
 import { openFold, sheet } from "./log-page";
 
@@ -181,4 +181,106 @@ test("an organizer names, prices and publishes a placeholder with one form, PAX 
   await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
   await more.click();
   await phone.close();
+});
+
+test("a save sends only what was typed: a cleared date, an earlier first day, and prices set for later or by someone else", async ({
+  page,
+  browser,
+  baseURL,
+}, testInfo) => {
+  const name = `Fake ${testInfo.project.name} careful special`;
+  await clearOfTurn();
+  await setZone(MAIN, BEHIND);
+  const today = localToday(BEHIND);
+  const [sooner, opens, tomorrow, later] = [-6, -3, 1, 10].map((n) => addDays(today, n));
+
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${testInfo.project.name === "chromium" ? 13 : 14}` });
+  await addOrganizer(MAIN, "organizer@example.com");
+  await signInOrganizer(page, "organizer@example.com");
+  const alert = (text: string) => page.getByRole("alert").filter({ hasText: text });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const saveAndWait = async () => {
+    await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), save.click()]);
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  };
+  const more = page.locator("summary", { hasText: "More options" });
+  const nameBox = page.getByLabel("Name", { exact: true });
+  const hint = page.getByLabel("What PAX read");
+  const points = page.getByLabel("Points", { exact: true });
+  const from = page.getByLabel("Points count from");
+  const preview = page.getByRole("region", { name: "PAX will see" });
+
+  // With no points, a limit would be lost, so the save asks for them.
+  await page.goto("/organizer/specials/new");
+  await nameBox.fill(name);
+  await page.getByLabel("Opens").fill(opens);
+  await more.click();
+  await page.getByLabel("Times").fill("3");
+  await save.click();
+  await expect(alert("Enter a whole number from 0 to 100.")).toBeVisible();
+  await points.fill("5");
+
+  // An emptied date keeps the page and what was typed, and is refused.
+  await from.fill("");
+  await expect(nameBox).toHaveValue(name);
+  await save.click();
+  await expect(alert("Pick a date.")).toBeVisible();
+
+  // Points that start after it opens are pointed out, and the preview says when.
+  await from.fill(today);
+  await expect(page.getByText(`Points start ${longDay(today)}, so PAX cannot log a day before that.`)).toBeVisible();
+  await expect(preview).toContainText(`Open from ${longDay(today)}.`);
+  await from.fill(opens);
+  await expect(page.getByText(/^Points start /)).toHaveCount(0);
+  await save.click();
+  await page.waitForURL("**/organizer/specials");
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(nameBox).toHaveValue(name);
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+  expect(await priceVersions(MAIN, id)).toEqual([`5 from ${opens}`]);
+
+  // Moved to open sooner, it pays from that day.
+  await page.getByLabel("Opens").fill(sooner);
+  await page.getByRole("radio", { name: "Live" }).check();
+  await saveAndWait();
+  await expect(page.locator("[data-status]")).toHaveAttribute("data-status", "published");
+  const first = [`5 from ${opens}`, `5 from ${sooner}`];
+  expect(await priceVersions(MAIN, id)).toEqual(first);
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
+  const pax = await phone.newPage();
+  await signIn(pax, process.env.E2E_TOKEN_MAIN);
+  await openFold(pax, "Season goals");
+  const line = pax.getByRole("listitem").filter({ hasText: name });
+  await line.getByRole("button", { name: /^Mark / }).click();
+  await expect(line).toContainText("1 of 3 logged");
+  await phone.close();
+
+  // A price set for later stays set for later when only the words change.
+  await page.reload();
+  await more.click();
+  await from.fill(later);
+  await points.fill("8");
+  await saveAndWait();
+  await expect(points).toHaveValue("5");
+  await expect(page.getByText(`5 points today, 8 from ${longDay(later)}. Points already earned stay.`)).toBeVisible();
+  await hint.fill("Bring a ruck.");
+  await saveAndWait();
+  const scheduled = [...first, `8 from ${later}`];
+  expect(await priceVersions(MAIN, id)).toEqual(scheduled);
+
+  // Another organizer's price is shown after a save, and is never undone by one.
+  await repriceElsewhere(MAIN, id, 9, tomorrow);
+  for (const words of ["Bring a friend.", "Bring a coupon."]) {
+    await hint.fill(words);
+    await saveAndWait();
+  }
+  await expect(points).toHaveValue("9");
+  expect(await priceVersions(MAIN, id)).toEqual([...scheduled, `9 from ${tomorrow}`]);
+
+  // On a computer the preview stays in sight at the end of the form.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await save.scrollIntoViewIfNeeded();
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await retireSpecial(MAIN, id);
 });

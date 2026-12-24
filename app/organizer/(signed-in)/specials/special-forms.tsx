@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { startTransition, useState, useTransition } from "react";
 import type { CapPeriod } from "@/app/lib/claim-key";
 import { countText, longDay, lowerFirst, rulesOn } from "@/app/lib/log-lines";
 import {
@@ -219,6 +219,22 @@ function StatusButton({ id, retired }: { id: string; retired: boolean }) {
   );
 }
 
+type Typed = {
+  name?: string;
+  hint?: string;
+  noteRequired?: boolean;
+  startsOn?: string;
+  endsOn?: string;
+  points?: string;
+  capCount?: string;
+  capPeriod?: CapPeriod;
+  target?: string;
+  kind?: Kind;
+  unit?: string;
+  from?: string;
+  live?: boolean;
+};
+
 /**
  * The one form for a new special and for any line there is, with the PAX view
  * beside it. Save sends only the parts that changed, so a new hint never writes
@@ -240,39 +256,50 @@ export function SpecialForm({
   tomorrow: string;
 }) {
   const router = useRouter();
+  // What the organizer typed since the last save. A box nobody typed in shows
+  // what is saved, so an old value on the page can never be sent as a change.
+  const [typed, setTyped] = useState<Typed>({});
+  const set =
+    <K extends keyof Typed>(key: K) =>
+    (value: Typed[K]) =>
+      setTyped((t) => ({ ...t, [key]: value }));
+
+  const name = typed.name ?? special?.name ?? "";
+  const hint = typed.hint ?? special?.hint ?? "";
+  const noteRequired = typed.noteRequired ?? special?.noteRequired ?? false;
+  const startsOn = typed.startsOn ?? special?.startsOn ?? "";
+  const endsOn = typed.endsOn ?? special?.endsOn ?? "";
+  const unit = typed.unit ?? special?.unit ?? "";
+  const live = typed.live ?? false;
+
   const rules = (special?.rules ?? []).map((r) => ({ ...r, activityId: "" }));
   const ruleFrom = (day: string) => rulesOn(rules, day).get("");
   const newest = special?.rules.at(-1) ?? null;
   const later = (a: string, b: string) => (a > b ? a : b);
   const earlier = (a: string, b: string) => (a < b ? a : b);
   // A used price changes from tomorrow. An unused one starts with its window.
-  const autoFrom = (opens: string) =>
-    earlier(logged ? tomorrow : later(opens || season.startsOn, newest?.effectiveFrom ?? ""), season.endsOn);
-  // The boxes begin from what that day already pays.
-  const [shown] = useState(() => ruleFrom(autoFrom(special?.startsOn ?? "")) ?? special?.inForce ?? newest);
-
-  const [name, setName] = useState(special?.name ?? "");
-  const [hint, setHint] = useState(special?.hint ?? "");
-  const [noteRequired, setNoteRequired] = useState(special?.noteRequired ?? false);
-  const [startsOn, setStartsOn] = useState(special?.startsOn ?? "");
-  const [endsOn, setEndsOn] = useState(special?.endsOn ?? "");
-  const [points, setPoints] = useState(shown ? String(shown.points) : "");
-  const [capCount, setCapCount] = useState(String(shown?.capCount ?? 1));
-  const [capPeriod, setCapPeriod] = useState<CapPeriod>(shown?.capPeriod ?? "season");
-  const [target, setTarget] = useState(String(shown?.target ?? ""));
-  const savedKind: Kind = special?.kind === "counter" ? "counter" : "claim";
-  const [pickedKind, setKind] = useState<Kind>(savedKind);
-  const [unit, setUnit] = useState(special?.unit ?? "");
-  const [pickedFrom, setFrom] = useState<string | null>(null);
-  const [live, setLive] = useState(false);
+  // Priced before, so the saved dates still say where the price begins.
+  const autoFrom = earlier(
+    logged
+      ? tomorrow
+      : later((newest ? special?.startsOn : startsOn) || season.startsOn, newest?.effectiveFrom ?? ""),
+    season.endsOn,
+  );
+  const from = typed.from ?? autoFrom;
+  const paid = ruleFrom(from);
+  // The price boxes begin from what that day already pays.
+  const shown = paid ?? special?.inForce ?? newest;
+  const points = typed.points ?? (shown ? String(shown.points) : "");
+  const capCount = typed.capCount ?? String(shown?.capCount ?? 1);
+  const capPeriod = typed.capPeriod ?? shown?.capPeriod ?? "season";
+  const target = typed.target ?? String(shown?.target ?? "");
 
   const award = special?.kind === "award";
+  const savedKind: Kind = special?.kind === "counter" ? "counter" : "claim";
   // Once it has points, its type is fixed.
   const fixed = !!newest;
-  const kind = fixed ? savedKind : pickedKind;
+  const kind = fixed ? savedKind : (typed.kind ?? savedKind);
   const counter = kind === "counter";
-  // Priced before, so the saved dates still say where the price begins.
-  const from = pickedFrom ?? autoFrom(newest ? (special?.startsOn ?? "") : startsOn);
 
   const detailsChanged =
     !special ||
@@ -282,7 +309,6 @@ export function SpecialForm({
     endsOn !== (special.endsOn ?? "") ||
     noteRequired !== special.noteRequired;
   const typeChanged = !award && !fixed && (kind !== savedKind || (counter && unit.trim() !== (special?.unit ?? "")));
-  const paid = ruleFrom(from);
   const samePrice =
     !!paid &&
     pointsOf(points) === paid.points &&
@@ -291,17 +317,34 @@ export function SpecialForm({
       : capCountOf(capCount) === paid.capCount && capPeriod === paid.capPeriod);
   const priceChanged = newest ? !samePrice : points.trim() !== "";
 
+  // The first day that pays, once this is saved, and the day it opens.
+  const firstPaid = [...rules.map((r) => r.effectiveFrom), ...(priceChanged && from ? [from] : [])].sort().at(0);
+  const opens = startsOn || season.startsOn;
+  const opensUnpaid = firstPaid !== undefined && opens < firstPaid;
+  // Moved to open before its first price, it pays from the day it opens. A start
+  // the organizer picked, or a price PAX have used, is left as it is.
+  const fromOpening =
+    opensUnpaid && !!newest && !logged && typed.from === undefined && startsOn !== (special?.startsOn ?? "");
+  const gap = opensUnpaid && !fromOpening ? firstPaid : null;
+
   const now = ruleFrom(today);
   const next = pointsOf(points);
-  const startText = from === tomorrow ? "tomorrow" : longDay(from);
+  const fromText = !from ? "the day you pick" : from === tomorrow ? "tomorrow" : longDay(from);
+  const change = (then: number, when: string) =>
+    `${pointsText(now?.points ?? 0)} today, ${then} from ${when}. Points already earned stay.`;
+  // The next price already saved, which the boxes may not show.
+  const nextDay = rules.map((r) => r.effectiveFrom).filter((d) => d > today).sort().at(0);
+  const saved = nextDay ? ruleFrom(nextDay) : undefined;
   const pointsNote =
     priceChanged && newest
       ? logged && now && next !== null && next !== now.points
-        ? `${pointsText(now.points)} today, ${next} from ${startText}. Points already earned stay.`
-        : `This changes points from ${longDay(from)} on. Points already earned stay the same.`
-      : logged
-        ? "PAX have logged this. A new number starts tomorrow."
-        : "A whole number from 0 to 100.";
+        ? change(next, fromText)
+        : `This changes points from ${fromText} on. Points already earned stay the same.`
+      : now && saved && saved.points !== now.points
+        ? change(saved.points, nextDay === tomorrow ? "tomorrow" : longDay(saved.effectiveFrom))
+        : logged
+          ? "PAX have logged this. A new number starts tomorrow."
+          : "A whole number from 0 to 100.";
 
   const status = special?.status ?? "draft";
   // Only a hidden one has the choice. A pick made before it was retired must not bring it back.
@@ -311,7 +354,11 @@ export function SpecialForm({
   const check = () => {
     if (points.trim()) return null;
     if (goingLive) return SET_POINTS_FIRST;
-    return counter && target.trim() && !newest ? POINTS_MESSAGE : null;
+    if (newest) return null;
+    // A limit, a target or a start date is saved with the points, so without
+    // points it would be lost.
+    const limited = counter ? target.trim() !== "" : capCount.trim() !== "1" || capPeriod !== "season";
+    return limited || from !== autoFrom ? POINTS_MESSAGE : null;
   };
 
   async function save(_: unknown, form: FormData) {
@@ -338,13 +385,14 @@ export function SpecialForm({
       send("points", "capCount", "capPeriod", "effectiveFrom");
       if (counter) send("target");
     }
+    if (fromOpening) out.set("fromOpening", "1");
     if (goingLive) out.set("live", "1");
     return saveSpecialAction(null, out);
   }
 
   return (
     <div className="flex flex-col gap-4 min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,560px)_minmax(0,1fr)] min-[1200px]:items-start min-[1200px]:gap-x-12">
-      <div className="min-[1200px]:order-2">
+      <div className="min-[1200px]:sticky min-[1200px]:top-6 min-[1200px]:order-2">
         <Preview
           name={name}
           hint={hint}
@@ -356,7 +404,7 @@ export function SpecialForm({
           kind={award ? "award" : kind}
           unit={unit}
           target={target}
-          from={startsOn}
+          from={gap ?? startsOn}
           to={endsOn}
           seasonEnd={season.endsOn}
           live={status === "published" || goingLive}
@@ -369,14 +417,15 @@ export function SpecialForm({
         className="space-y-3"
         check={check}
         onSaved={() => {
-          if (!special) router.push("/organizer/specials");
-          setFrom(null);
+          if (!special) return router.push("/organizer/specials");
+          // With the page's new data, so the boxes never flash the old values.
+          startTransition(() => setTyped({}));
         }}
       >
         <label htmlFor="name" className={labelClass}>
           Name
         </label>
-        <input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} className={field} />
+        <input id="name" name="name" value={name} onChange={(e) => set("name")(e.target.value)} className={field} />
 
         {!award &&
           (fixed ? (
@@ -386,11 +435,11 @@ export function SpecialForm({
             </p>
           ) : (
             <>
-              <KindField id="special" value={kind} set={setKind} />
-              {counter && <UnitField id="special" value={unit} set={setUnit} />}
+              <KindField id="special" value={kind} set={set("kind")} />
+              {counter && <UnitField id="special" value={unit} set={set("unit")} />}
             </>
           ))}
-        {counter && <TargetField id="special" value={target} set={setTarget} unit={unit} />}
+        {counter && <TargetField id="special" value={target} set={set("target")} unit={unit} />}
 
         <label htmlFor="points" className={labelClass}>
           {counter ? "Points when the target is reached" : "Points"}
@@ -401,12 +450,17 @@ export function SpecialForm({
           inputMode="numeric"
           aria-describedby="points-note"
           value={points}
-          onChange={(e) => setPoints(e.target.value)}
+          onChange={(e) => set("points")(e.target.value)}
           className={field}
         />
         <p id="points-note" className="text-sm text-ink-muted">
           {pointsNote}
         </p>
+        {gap && (
+          <p className="text-sm text-ink-muted">
+            Points start {longDay(gap)}, so PAX cannot log a day before that. See Points count from, under More options.
+          </p>
+        )}
 
         <label htmlFor="hint" className={labelClass}>
           What PAX read
@@ -416,11 +470,11 @@ export function SpecialForm({
           name="hint"
           rows={3}
           value={hint}
-          onChange={(e) => setHint(e.target.value)}
+          onChange={(e) => set("hint")(e.target.value)}
           className="w-full rounded-xl border-2 border-line-strong bg-raised p-3 text-base"
         />
 
-        <DayFields startsOn={startsOn} setStartsOn={setStartsOn} endsOn={endsOn} setEndsOn={setEndsOn} season={season} />
+        <DayFields startsOn={startsOn} setStartsOn={set("startsOn")} endsOn={endsOn} setEndsOn={set("endsOn")} season={season} />
 
         {special && status !== "draft" ? (
           <p data-status={status} className="font-semibold">
@@ -434,7 +488,7 @@ export function SpecialForm({
               { value: true, label: "Live" },
             ].map((o) => (
               <label key={o.label} className="flex min-h-11 items-center gap-2 font-semibold">
-                <input type="radio" name="live" checked={live === o.value} onChange={() => setLive(o.value)} className="size-6" />
+                <input type="radio" name="live" checked={live === o.value} onChange={() => set("live")(o.value)} className="size-6" />
                 {o.label}
               </label>
             ))}
@@ -456,9 +510,9 @@ export function SpecialForm({
               <CapFields
                 id="special"
                 capCount={capCount}
-                setCapCount={setCapCount}
+                setCapCount={set("capCount")}
                 capPeriod={capPeriod}
-                setCapPeriod={setCapPeriod}
+                setCapPeriod={set("capPeriod")}
               />
             )}
             <label htmlFor="rule-from" className={labelClass}>
@@ -469,7 +523,7 @@ export function SpecialForm({
               name="effectiveFrom"
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => set("from")(e.target.value)}
               className={field}
             />
             <p className="text-sm text-ink-muted">
@@ -483,7 +537,7 @@ export function SpecialForm({
                 type="checkbox"
                 name="noteRequired"
                 checked={noteRequired}
-                onChange={(e) => setNoteRequired(e.target.checked)}
+                onChange={(e) => set("noteRequired")(e.target.checked)}
                 className="size-6"
               />
               PAX must add a short note
