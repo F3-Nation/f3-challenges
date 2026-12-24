@@ -36,6 +36,11 @@ export function isRealDate(day: string): boolean {
   );
 }
 
+/** Days from `from` to `to`, both plain dates. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
 /** Monday of the week that holds `day`. */
 export function weekStart(day: string): string {
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 is Sunday

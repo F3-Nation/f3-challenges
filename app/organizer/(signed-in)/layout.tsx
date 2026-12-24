@@ -1,41 +1,19 @@
-import Link from "next/link";
+import { Crest } from "@/app/crest";
 import { requireOrganizer } from "@/app/lib/auth";
-import { ThemeSwitch } from "@/app/theme-switch";
-import { AttendanceBanner } from "./attendance-banner";
 import { BackupBanner } from "./backup-banner";
-import { SignOut } from "./sign-out";
-
-const LINKS = [
-  { href: "/organizer", label: "Roster" },
-  { href: "/organizer/specials", label: "Specials" },
-  { href: "/organizer/aos", label: "AOs" },
-  { href: "/organizer/activity", label: "Activity" },
-  { href: "/organizer/attendance", label: "Attendance" },
-];
+import { OrgNav } from "./org-nav";
 
 // A layout is not a guard: each page and action calls requireOrganizer itself.
-// This call is for the name in the header.
+// This call keeps the banner from being drawn for anyone else.
 export default async function OrganizerLayout({ children }: { children: React.ReactNode }) {
-  const { name } = await requireOrganizer();
+  await requireOrganizer();
   return (
-    <div className="mx-auto max-w-3xl p-4 pb-12 md:px-8 lg:max-w-6xl">
-      <BackupBanner />
-      <AttendanceBanner />
-      <header className="mb-4 border-b border-line pb-2">
-        <p className="text-sm text-ink-muted">Organizer: {name}</p>
-        <nav aria-label="Organizer" className="mt-1 flex flex-wrap items-center gap-1">
-          {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className="flex min-h-11 items-center rounded-lg px-3 font-semibold text-ink">
-              {l.label}
-            </Link>
-          ))}
-          <div className="ml-auto flex flex-wrap items-end gap-3">
-            <ThemeSwitch />
-            <SignOut />
-          </div>
-        </nav>
-      </header>
-      {children}
+    <div className="flex min-h-[calc(100dvh-env(safe-area-inset-top))] flex-col lg:flex-row-reverse lg:justify-end">
+      <div className="mx-auto w-full min-w-0 max-w-[596px] flex-1 px-4.5 pb-28 pt-4 max-[359px]:px-3.5 lg:mx-0 lg:pt-6">
+        <BackupBanner />
+        {children}
+      </div>
+      <OrgNav brand={<Crest fill={null} part="whole" className="mx-auto h-26 w-auto" />} />
     </div>
   );
 }

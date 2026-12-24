@@ -34,6 +34,8 @@ export function OrgForm<R extends Outcome>({
   className = "space-y-3",
   confirm,
   clearOnSave = false,
+  outline = false,
+  ariaLabel,
   onSaved,
   check,
 }: {
@@ -50,6 +52,10 @@ export function OrgForm<R extends Outcome>({
    */
   check?: (form: FormData) => string | null;
   clearOnSave?: boolean;
+  /** A button that is not the screen's one solid action. */
+  outline?: boolean;
+  /** The button's full name, when `label` alone does not say what it acts on. */
+  ariaLabel?: string;
   /** Runs after a save, with what came back. */
   onSaved?: (result: Extract<R, { ok: true }>) => void;
 }) {
@@ -124,7 +130,10 @@ export function OrgForm<R extends Outcome>({
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 max-w-full rounded-xl bg-accent px-5 font-semibold text-on-accent wrap-anywhere disabled:opacity-60"
+        aria-label={pending ? undefined : ariaLabel}
+        className={`min-h-11 max-w-full rounded-xl px-5 font-semibold wrap-anywhere disabled:opacity-60 ${
+          outline ? "border-2 border-line-strong" : "bg-accent text-on-accent"
+        }`}
       >
         {pending ? "Saving" : label}
       </button>

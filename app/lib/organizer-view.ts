@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
-import { activity, activityRule, ao, ledgerEntry, pax, season, user } from "@/db/schema";
+import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
+import { CENTRAL } from "./dates";
 import { newestFirst, notVoided } from "./ledger";
 import { amountWithUnit, entryName } from "./log-lines";
 import { currentSeason } from "./season";
@@ -21,10 +22,14 @@ export type RosterRow = {
   points: number;
   /** The newest day with a live credit, or null. */
   lastDay: string | null;
+  /** The day they were added, in the season's time zone. */
+  addedOn: string;
+  /** A phone has signed in as them at least once. A new link does not undo it. */
+  signedIn: boolean;
 };
 
 /** Every PAX with their points this season, whatever their status. */
-export async function loadRoster(db: Db, seasonId: string | undefined): Promise<RosterRow[]> {
+export async function loadRoster(db: Db, s: { id: string; timezone: string } | undefined): Promise<RosterRow[]> {
   const rows = await db
     .select({
       id: pax.id,
@@ -32,9 +37,12 @@ export async function loadRoster(db: Db, seasonId: string | undefined): Promise<
       status: pax.status,
       points: sql<number>`coalesce(sum(${ledgerEntry.points}), 0)::int`,
       lastDay: sql<string | null>`max(${ledgerEntry.activityDate}) filter (where ${ledgerEntry.kind} = 'credit' and ${notVoided})`,
+      addedOn: sql<string>`(${pax.createdAt} at time zone ${s?.timezone ?? CENTRAL})::date::text`,
+      // A session is revoked, never deleted, so its row stays as the record of a sign-in.
+      signedIn: sql<boolean>`exists (select 1 from ${paxToken} t where t.pax_id = ${pax.id} and t.kind = 'session')`,
     })
     .from(pax)
-    .leftJoin(ledgerEntry, and(eq(ledgerEntry.paxId, pax.id), eq(ledgerEntry.seasonId, seasonId ?? "")))
+    .leftJoin(ledgerEntry, and(eq(ledgerEntry.paxId, pax.id), eq(ledgerEntry.seasonId, s?.id ?? "")))
     .groupBy(pax.id)
     .orderBy(sql`lower(${pax.name})`);
   return rows;

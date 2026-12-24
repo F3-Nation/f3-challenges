@@ -1,6 +1,6 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { compare, removalHold, RUNS_AT, syncRange, syncStatus } from "@/app/lib/attendance";
+import { compare, removalHold, RUNS_AT, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
 import { requireOrganizer } from "@/app/lib/auth";
 import { attendanceSource } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
@@ -42,6 +42,7 @@ export default async function Attendance() {
   }
 
   const status = await syncStatus(db, s);
+  const line = syncBanner(status);
   const hold = await removalHold(db);
   const today = localToday(s.timezone);
   const window = syncRange(today);
@@ -52,6 +53,14 @@ export default async function Attendance() {
     <main className="space-y-8">
       <section>
         <h1 className="text-2xl font-black">Attendance</h1>
+        <p
+          role={line.red ? "alert" : "status"}
+          className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${
+            line.red ? "border border-danger-line bg-danger-surface text-danger-ink" : "bg-sunken text-ink"
+          }`}
+        >
+          {line.text}
+        </p>
         <p className="mt-1 text-ink-muted">
           Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
           only records who was at each workout, for linked PAX. No points change.

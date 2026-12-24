@@ -38,8 +38,8 @@ export default async function Activity() {
         {rows.length === 0 && <li>Nothing logged yet.</li>}
       </ul>
       <p className="mt-4">
-        <Link href="/organizer" className="inline-flex min-h-11 items-center font-semibold underline">
-          Back to the roster
+        <Link href="/organizer/more" className="inline-flex min-h-11 items-center font-semibold underline">
+          Back to More
         </Link>
       </p>
     </main>

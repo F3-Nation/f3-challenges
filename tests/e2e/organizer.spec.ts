@@ -8,11 +8,77 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await signInOrganizer(page, "organizer@example.com");
   const alert = (text: string) => page.getByRole("alert").filter({ hasText: text });
 
+  // Organizers open on Home, with the four tabs.
+  const menu = page.getByRole("navigation", { name: "Organizer" });
+  const tab = (name: string) => menu.getByRole("link", { name, exact: true });
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(tab("Home")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText(/^\d+ of \d+ PAX have logged this season\.$/)).toBeVisible();
+  for (const name of ["Home", "PAX", "Specials", "More"]) expect((await tab(name).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // Home's buttons and each notice land where they say.
+  await page.getByRole("link", { name: "New special" }).click();
+  await expect(page.getByRole("heading", { name: "New special" })).toBeVisible();
+  await tab("Home").click();
+  const notice = page.getByRole("link", { name: /have not signed in yet|has not signed in yet/ });
+  await notice.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Not signed in yet" })).toBeVisible();
+  await expect(page).toHaveURL(/\/organizer\/pax\?show=signed-out$/);
+  await expect(tab("PAX")).toHaveAttribute("aria-current", "page");
+
+  // Search narrows as you type, in any letter case. An unknown filter shows everyone.
+  await page.goto("/organizer/pax?show=nonsense");
+  await expect(page.getByRole("heading", { level: 1, name: "PAX" })).toBeVisible();
+  const rows = page.getByRole("main").locator("ul li:visible");
+  const everyone = await rows.count();
+  expect(everyone).toBeGreaterThan(1);
+  await page.getByLabel("Find a PAX").fill("fAKE bRAVO");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Fake Bravo");
+  await page.getByLabel("Find a PAX").fill("Nobody at all");
+  await expect(page.getByText("No PAX by that name.")).toBeVisible();
+  await page.getByLabel("Find a PAX").fill("");
+  await expect(rows).toHaveCount(everyone);
+
+  // Each filter is a link with its count, and has its own heading.
+  const show = page.getByRole("navigation", { name: "Show" });
+  for (const [link, heading, path] of [
+    ["Quiet", "Nothing logged for 10 days", "?show=quiet"],
+    ["Waiting", "Waiting for approval", "?show=waiting"],
+    ["Hidden", "Hidden", "?show=hidden"],
+    ["Not signed in", "Not signed in yet", "?show=signed-out"],
+  ]) {
+    const chip = show.getByRole("link", { name: new RegExp(`^${link} \\(\\d+\\)$`) });
+    const count = Number(/\((\d+)\)/.exec((await chip.textContent())!)![1]);
+    await chip.click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    expect(page.url()).toContain(path);
+    await expect(rows).toHaveCount(count);
+  }
+
+  // A new link made from the list stays on screen while the search hides its row.
+  const made = page.getByRole("button", { name: "New link for Fake Lima" });
+  page.once("dialog", (d) => void d.accept());
+  await made.click();
+  const shownOnce = page.getByText("This link shows once. Copy it now.");
+  await expect(shownOnce).toBeVisible();
+  await page.getByLabel("Find a PAX").fill("Fake Bravo");
+  await expect(shownOnce).toBeHidden();
+  await page.getByLabel("Find a PAX").fill("");
+  await expect(shownOnce).toBeVisible();
+
+  // A PAX's page goes back to the list.
+  await page.goto("/organizer/pax/fake-pax-2");
+  await page.getByRole("main").getByRole("link", { name: "PAX" }).click();
+  await page.waitForURL("**/organizer/pax");
+  await page.getByRole("link", { name: "Add PAX" }).click();
+  await page.waitForURL("**/organizer/pax/new");
+
   // A refused paste keeps every name, and says which line is too long.
   const names = page.getByLabel("Names, one per line");
   const pasted = `Fake Kept Name\n${"y".repeat(61)}`;
   await names.fill(pasted);
-  await page.getByRole("button", { name: "Add to roster" }).click();
+  await page.getByRole("button", { name: "Add and make links" }).click();
   await expect(alert("The name on line 2 is too long.")).toBeVisible();
   await expect(names).toHaveValue(pasted);
 
@@ -89,6 +155,18 @@ test("organizer forms keep what was typed when a save is refused, a correction c
     await expect(box).toBeChecked({ checked: saved });
   }
 
+  // More holds the other pages, and stays current under each.
+  await tab("More").click();
+  await expect(page.getByText("Signed in as Fake Organizer")).toBeVisible();
+  await expect(tab("More")).toHaveAttribute("aria-current", "page");
+  for (const name of ["AOs", "Attendance", "Activity"]) {
+    await page.getByRole("main").getByRole("link", { name: new RegExp(`^${name}`) }).click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(tab("More")).toHaveAttribute("aria-current", "true");
+    await tab("More").click();
+    await page.waitForURL("**/organizer/more");
+  }
+
   // Times show in Central, not UTC.
   await page.goto("/organizer/activity");
   await expect(page.getByText(/By Fake Organizer, .+ C[DS]T\./).first()).toBeVisible();
@@ -109,7 +187,32 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await expect(banner).toHaveText("No attendance sync has run yet. It runs once a day, about 8 pm Central, 9 pm in daylight time.");
   await page.getByRole("button", { name: "Run key test" }).click();
   await expect(alert("No F3 Nation key is set yet.")).toBeVisible();
+  // Switched on for days with no run, so Home says the sync stopped.
+  const [{ since }] = await run<{ since: Date }>(MAIN, "select autopilot_since as since from season order by starts_on desc limit 1");
+  await run(MAIN, "update season set autopilot_since = now() - interval '3 days' where autopilot = 'shadow'");
+  await tab("Home").click();
+  const stopped = page.getByRole("link", { name: /Attendance sync stopped/ });
+  await expect(stopped).toContainText("It has not worked since it was turned on");
+  await stopped.click();
+  await page.waitForURL("**/organizer/attendance");
+  await run(MAIN, "update season set autopilot_since = $1 where autopilot = 'shadow'", [since]);
+  await page.reload();
   await mode.selectOption("off");
   await page.getByRole("button", { name: "Save mode" }).click();
   await expect(banner).toHaveText("Attendance sync is off.");
+});
+
+test("a signed-out visitor is sent to sign in from every new address", async ({ page }) => {
+  for (const path of [
+    "/organizer",
+    "/organizer/pax",
+    "/organizer/pax?show=quiet",
+    "/organizer/pax?show=signed-out",
+    "/organizer/pax/new",
+    "/organizer/more",
+  ]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/organizer\/sign-in$/);
+    await expect(page.getByText("Fake Bravo")).toHaveCount(0);
+  }
 });

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BackLink } from "@/app/back-link";
 import { ADJUST_MAX } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { gauntletWaiting, monthName, voidPreviews } from "@/app/lib/awards";
@@ -48,11 +48,7 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
 
   return (
     <main>
-      <p>
-        <Link href="/organizer" className="inline-flex min-h-11 items-center font-semibold underline">
-          Roster
-        </Link>
-      </p>
+      <BackLink href="/organizer/pax">PAX</BackLink>
       <h1 className="text-2xl font-black">{who.name}</h1>
       <p className="text-ink-muted">
         {s ? `${points} points in ${s.name}. ` : ""}Status: {who.status}.

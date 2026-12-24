@@ -14,7 +14,7 @@ change_config:
   lanes:
     a11y:
       threshold: serious
-      routes: [/, /scorecard, /install, /connect, /organizer/sign-in, /log, /me, /board, /pax/fake-pax-2, /organizer]
+      routes: [/, /scorecard, /install, /connect, /organizer/sign-in, /log, /me, /board, /pax/fake-pax-2, /organizer, /organizer/pax, /organizer/more]
       # Signs in as a fake PAX with a personal link, then as a fake organizer.
       # scripts/cf-boot.ts makes both, and answers /cf-boot/organizer.
       auth:
@@ -39,6 +39,8 @@ change_config:
         - { path: /board, auth: true, wait_for: 'nav a[href="/board"][aria-current="page"]' }
         - { path: /pax/fake-pax-2, auth: true, wait_for: 'nav a[href="/me"]' }
         - { path: /organizer, auth: true, wait_for: 'a[href="/organizer/specials"]' }
+        - { path: /organizer/pax, auth: true, wait_for: 'a[href="/organizer/pax/new"]' }
+        - { path: /organizer/more, auth: true, wait_for: 'a[href="/organizer/attendance"]' }
       viewports:
         - { name: phone, width: 390, height: 844 }
         - { name: desktop, width: 1280, height: 800 }

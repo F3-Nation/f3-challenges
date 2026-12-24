@@ -86,7 +86,9 @@ export default async function Specials() {
         );
       })}
 
-      <h2 className="mt-8 text-lg font-bold">New special</h2>
+      <h2 id="new-special" className="mt-8 text-lg font-bold">
+        New special
+      </h2>
       <NewSpecial season={{ id: s.id, name: s.name, startsOn: s.startsOn, endsOn: s.endsOn }} />
     </main>
   );
