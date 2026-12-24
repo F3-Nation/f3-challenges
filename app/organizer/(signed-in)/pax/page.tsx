@@ -28,7 +28,7 @@ const SUFFIX: Record<RosterRow["status"], string> = { active: "", pending: ", wa
 
 function detail(r: RosterRow) {
   const what = r.lastDay
-    ? `Last logged ${shortDay(r.lastDay)}`
+    ? `Last active ${shortDay(r.lastDay)}`
     : r.signedIn
       ? "Nothing logged yet"
       : "Has not signed in yet";
@@ -71,7 +71,7 @@ export default async function Pax({ searchParams }: { searchParams: Promise<{ sh
   ];
 
   return (
-    <main>
+    <main data-wide>
       <p className="text-ink-muted">{s ? s.name : "No season is loaded."}</p>
       <h1 className="text-3xl">{show ? SHOWS[show].title : "PAX"}</h1>
       {show === "signed-out" && <p className="mt-1">Making a new link stops the old one from working. Send the new one.</p>}
@@ -96,7 +96,7 @@ export default async function Pax({ searchParams }: { searchParams: Promise<{ sh
       />
       <Link
         href="/organizer/pax/new"
-        className={`mt-6 flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 font-semibold text-on-accent ${FOCUS}`}
+        className={`mt-6 flex min-h-11 items-center justify-center rounded-xl bg-accent min-[1200px]:w-[calc(50%-1.5rem)] px-4 font-semibold text-on-accent ${FOCUS}`}
       >
         Add PAX
       </Link>

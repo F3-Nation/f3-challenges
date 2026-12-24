@@ -60,17 +60,15 @@ resource "aws_iam_role_policy" "ssm" {
   role = aws_iam_role.fn.id
   policy = jsonencode({
     Version = "2012-10-17"
-    # Staging reuses the prod database until a person writes its own DATABASE_URL.
-    # By name only, matching SSM_NAMES and SSM_EXTRA below. Takes effect on the
-    # next staging apply by whoever holds staging state; until then staging runs
-    # the loader's load-everything mode, which still works.
+    # By name only, matching SSM_NAMES below. Nothing from prod: staging has its
+    # own database, and stops at a cold start rather than use another.
     Statement = [{
       Effect = "Allow"
       Action = ["ssm:GetParameters"]
       Resource = [
         "arn:aws:ssm:us-east-1:${local.account_id}:parameter/ironclad/staging/DATABASE_URL",
         "arn:aws:ssm:us-east-1:${local.account_id}:parameter/ironclad/staging/BETTER_AUTH_SECRET",
-        "arn:aws:ssm:us-east-1:${local.account_id}:parameter/ironclad/prod/DATABASE_URL",
+        "arn:aws:ssm:us-east-1:${local.account_id}:parameter/ironclad/staging/FLAGS",
       ]
     }]
   })
@@ -112,13 +110,17 @@ resource "aws_lambda_function" "app" {
       AWS_LWA_PORT                 = "8080"
       AWS_LWA_READINESS_CHECK_PATH = "/favicon.ico"
       SSM_PREFIX                   = "/ironclad/staging/"
-      SSM_NAMES                    = "DATABASE_URL BETTER_AUTH_SECRET"
-      SSM_EXTRA                    = "/ironclad/prod/DATABASE_URL"
+      SSM_NAMES                    = "DATABASE_URL BETTER_AUTH_SECRET FLAGS"
       BETTER_AUTH_URL              = "https://${local.domain}"
       PG_POOL_MAX                  = "2"
       NODE_OPTIONS                 = "--enable-source-maps"
       COPY_URL                     = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
     }
+  }
+
+  # Code ships with scripts/lambda/ship.sh, so an apply never changes it.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
   }
 
   depends_on = [aws_cloudwatch_log_group.fn, aws_iam_role_policy.ssm]

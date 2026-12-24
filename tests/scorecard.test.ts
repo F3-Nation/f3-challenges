@@ -82,8 +82,22 @@ describe("scorecard data", () => {
     ]);
   });
 
-  it("limits the burpee challenge to January", () => {
-    expect(bySlug.get("burpees")).toMatchObject({ startsOn: "2027-01-01", endsOn: "2027-01-31" });
+  it("has one burpee challenge, which adds up to 100 a day over January", () => {
+    expect(SCORECARD_2027.filter((l) => /burpee/i.test(l.name)).map((l) => l.slug)).toEqual(["burpees"]);
+    expect(bySlug.get("burpees")).toMatchObject({
+      kind: "counter",
+      unit: "burpees",
+      startsOn: "2027-01-01",
+      endsOn: "2027-01-31",
+      rule: { target: 31 * 100 },
+    });
+  });
+
+  it("sets a unit and a target on counters only", () => {
+    const slugs = (keep: (l: (typeof SCORECARD_2027)[number]) => boolean) => SCORECARD_2027.filter(keep).map((l) => l.slug);
+    const counters = slugs((l) => l.kind === "counter");
+    expect(slugs((l) => l.unit !== null)).toEqual(counters);
+    expect(slugs((l) => (l.rule?.target ?? null) !== null)).toEqual(counters);
   });
 
   it("leaves the February and March specials as unpriced drafts", () => {
@@ -166,11 +180,14 @@ describe("loading the scorecard into the real schema", () => {
     for (const l of SCORECARD_2027) expect(status[l.slug]).toBe(l.status);
   });
 
-  it("stores each rule as version 1 from the plan's first day, with no target", async () => {
+  it("stores each rule as version 1 from the plan's first day, with a target only on the counter", async () => {
     const rules = await db.select().from(activityRule);
     const mine = rules.filter((r) => r.activityId.startsWith("t40-"));
     expect(mine).toHaveLength(SCORECARD_2027.filter((l) => l.rule).length);
-    for (const r of mine) expect(r).toMatchObject({ version: 1, effectiveFrom: "2040-01-01", target: null });
+    for (const r of mine) expect(r).toMatchObject({ version: 1, effectiveFrom: "2040-01-01" });
+    expect(mine.filter((r) => r.target !== null)).toMatchObject([{ activityId: "t40-burpees", target: 3100, points: 10 }]);
+    const [burpees] = await db.select().from(activity).where(eq(activity.id, "t40-burpees"));
+    expect(burpees).toMatchObject({ kind: "counter", unit: "burpees" });
     const post = mine.find((r) => r.activityId === "t40-post");
     expect(post).toMatchObject({ points: 1, capCount: 1, capPeriod: "day", perAo: true });
   });

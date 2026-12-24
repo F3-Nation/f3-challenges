@@ -87,11 +87,15 @@ export function counterDetails(
   ];
 }
 
-/** A counter's thin bar. The words beside it say the same. */
+/**
+ * A counter's thin bar. The words beside it say the same. At zero only its
+ * space is kept: an empty track looks like a scroll bar, and the first amount
+ * must not move the rows below.
+ */
 export function Meter({ soFar, target }: { soFar: number; target: number | null }) {
   const share = target ? Math.min(1, soFar / target) : 0;
   return (
-    <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken">
+    <div aria-hidden className={`mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken ${share > 0 ? "" : "invisible"}`}>
       <div className="h-full bg-ink" style={{ width: `${share * 100}%` }} />
     </div>
   );
