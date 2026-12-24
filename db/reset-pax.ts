@@ -51,7 +51,7 @@ export async function resetPax(db: Db, agreed: Preview): Promise<void> {
     await tx.execute(sql`lock table pax, pax_token, pax_pin, ledger_entry, event_attendance, attendance_hold in access exclusive mode`);
     const before = await previewReset(tx);
     if (!same(agreed.clear, before.clear) || !same(agreed.keep, before.keep))
-      throw new Error("Something changed since the counts were shown. Nothing was cleared. Run it again.");
+      throw new Error("Something changed since the counts were shown.");
 
     await tx.execute(sql`alter table ledger_entry disable trigger ledger_entry_no_change`);
     for (const t of CLEARED) await tx.execute(sql`delete from ${sql.identifier(t)}`);
@@ -59,6 +59,6 @@ export async function resetPax(db: Db, agreed: Preview): Promise<void> {
 
     const left = await count(tx, CLEARED);
     if (Object.values(left).some(Boolean) || !same(before.keep, await count(tx, KEPT)))
-      throw new Error("The counts after clearing are not right. Everything was put back.");
+      throw new Error("The counts after clearing are not right.");
   });
 }

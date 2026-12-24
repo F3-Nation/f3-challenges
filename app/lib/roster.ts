@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pax } from "@/db/schema";
 import { newId } from "./ids";
@@ -46,4 +47,27 @@ export async function importRoster(db: Db, names: string[], actor: string): Prom
     else result.skipped.push(name);
   }
   return result;
+}
+
+/**
+ * Adds one PAX with a personal link, already linked to their F3 user, so the
+ * attendance sync knows them. It changes nobody who is already here. Nothing
+ * stores the raw link.
+ */
+export async function addFromF3(
+  db: Db,
+  who: { userId: number; name: string },
+  actor: string,
+): Promise<{ ok: true; name: string; token: string } | { ok: false; reason: string }> {
+  const id = newId();
+  const token = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(pax).values({ id, name: who.name, f3UserId: who.userId }).onConflictDoNothing().returning({ id: pax.id });
+    return row ? issueLink(tx, id, actor) : undefined;
+  });
+  if (token) return { ok: true, name: who.name, token };
+  const [linked] = await db.select({ id: pax.id }).from(pax).where(eq(pax.f3UserId, who.userId));
+  return {
+    ok: false,
+    reason: linked ? "That F3 user is already linked to a PAX. For a link, press New link on that PAX." : "Another PAX already has that name. Link them instead, or change the name.",
+  };
 }

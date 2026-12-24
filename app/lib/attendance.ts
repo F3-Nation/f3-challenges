@@ -42,7 +42,7 @@ export type SyncReport = {
 };
 export type SyncResult = ({ ok: true } & SyncReport) | Failed;
 
-const live = (e: F3Event) => e.isActive && e.seriesException !== "closed";
+export const live = (e: F3Event) => e.isActive && e.seriesException !== "closed";
 
 /** Next steps when trying again later is the step, for an organizer and for the daily run. */
 export const LATER = { action: "Try again in a few minutes.", run: "The next daily run tries again." } as const;

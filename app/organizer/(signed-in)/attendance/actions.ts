@@ -9,6 +9,7 @@ import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
+import { addFromF3, NAME_MAX } from "@/app/lib/roster";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { eventAttendance, pax, season } from "@/db/schema";
@@ -25,6 +26,10 @@ const f3UserId = z
   .regex(/^[1-9]\d{0,9}$/, "That F3 user is not here.")
   .transform(Number)
   .refine((n) => n <= 2_147_483_647, "That F3 user is not here.");
+const f3Name = z
+  .string("Enter a name.")
+  .transform((n) => n.trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(1, "Enter a name.").max(NAME_MAX, `Keep the name to ${NAME_MAX} characters or fewer.`));
 const fingerprint = z.string("Reload the page and try again.").regex(/^[0-9a-f]{64}$/, "Reload the page and try again.");
 // Phase 11 adds "on". Until then only these two can be picked.
 const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
@@ -132,6 +137,19 @@ export async function linkPaxAction(_: unknown, form: FormData): Promise<Done> {
   // A second press of the same link finds it done.
   if (who.f3UserId === input.data.f3UserId) return { ok: true };
   return { ok: false, reason: "That PAX is already linked to another F3 user. Unlink them first." };
+}
+
+export type AddDone = Done<{ name: string; token: string }>;
+
+/** Adds someone from F3 Nation who is not on the roster, linked, with a personal link shown once. */
+export async function addF3PaxAction(_: unknown, form: FormData): Promise<AddDone> {
+  const input = z.object({ f3UserId, name: f3Name, requestId }).safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  const { actor } = await requireOrganizer();
+  const result = await addFromF3(getDb(), { userId: input.data.f3UserId, name: input.data.name }, actor);
+  if (result.ok) revalidatePath("/organizer", "layout");
+  return result;
 }
 
 /** Ends a link made by mistake. Their attendance rows are marked removed, so none is credited. */

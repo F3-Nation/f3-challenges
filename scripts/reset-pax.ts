@@ -20,7 +20,13 @@ async function main() {
   await confirmTarget();
   const phrase = `clear ${preview.clear.pax} PAX`;
   await typeBack(`Type "${phrase}" to clear them for good: `, phrase);
-  await resetPax(db, preview);
+  try {
+    await resetPax(db, preview);
+  } catch (e) {
+    // The database's own reason, such as a lock timeout, is in the cause.
+    const why = e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : String(e);
+    throw new Error(`Nothing was cleared. ${why}\nRun it again without --clear to see the counts.`, { cause: e });
+  }
   console.log("Cleared. The roster is empty, and every link and PAX sign-in has ended.");
 }
 
