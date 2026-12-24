@@ -8,7 +8,7 @@ import { organizerSeason } from "@/app/lib/organizer-view";
 import { loadSpecials, shownPrice, type SpecialRow } from "@/app/lib/specials-view";
 import { pointsText } from "@/app/log/log-line";
 import { getDb } from "@/db/client";
-import { focusRing, tapRow } from "../styles";
+import { focusRing, tapRow, twoColumns } from "../styles";
 
 export const metadata: Metadata = {
   title: "Specials | Iron Clad 2027",
@@ -54,6 +54,17 @@ function Rows({ rows, season, empty }: { rows: SpecialRow[]; season: Days; empty
   );
 }
 
+function Group({ id, title, ...list }: { id: string; title: string; rows: SpecialRow[]; season: Days; empty: string }) {
+  return (
+    <section aria-labelledby={`group-${id}`} className="mt-6">
+      <h2 id={`group-${id}`} className="text-xl">
+        {title}
+      </h2>
+      <Rows {...list} />
+    </section>
+  );
+}
+
 export default async function Specials() {
   await requireOrganizer();
   const db = getDb();
@@ -68,15 +79,15 @@ export default async function Specials() {
   const rows = await loadSpecials(db, s.id, localToday(s.timezone));
   const kept = rows.filter((r) => r.status !== "retired");
   const specials = kept.filter((r) => r.section === "special");
-  const groups = [
-    { id: "live", title: "Live", empty: "Nothing is live.", rows: specials.filter((r) => r.status === "published") },
+  const live = { id: "live", title: "Live", empty: "Nothing is live.", rows: specials.filter((r) => r.status === "published") };
+  const rest = [
     { id: "hidden", title: "Hidden", empty: "Nothing is hidden.", rows: specials.filter((r) => r.status === "draft") },
     { id: "daily", title: "Daily lines", empty: "No daily lines.", rows: kept.filter((r) => r.section === "core") },
   ];
   const retired = rows.filter((r) => r.status === "retired");
 
   return (
-    <main>
+    <main data-wide>
       <h1 className="text-3xl">Specials</h1>
       <Link
         href="/organizer/specials/new"
@@ -84,20 +95,20 @@ export default async function Specials() {
       >
         New special
       </Link>
-      {groups.map((g) => (
-        <section key={g.id} aria-labelledby={`group-${g.id}`} className="mt-6">
-          <h2 id={`group-${g.id}`} className="text-xl">
-            {g.title}
-          </h2>
-          <Rows rows={g.rows} season={s} empty={g.empty} />
-        </section>
-      ))}
-      <details className="mt-6">
-        <summary className={`flex min-h-11 cursor-pointer items-center rounded-lg font-semibold underline ${focusRing}`}>
-          Retired ({retired.length})
-        </summary>
-        <Rows rows={retired} season={s} empty="Nothing is retired." />
-      </details>
+      <div className={twoColumns}>
+        <Group {...live} season={s} />
+        <div>
+          {rest.map((g) => (
+            <Group key={g.id} {...g} season={s} />
+          ))}
+          <details className="mt-6">
+            <summary className={`flex min-h-11 cursor-pointer items-center rounded-lg font-semibold underline ${focusRing}`}>
+              Retired ({retired.length})
+            </summary>
+            <Rows rows={retired} season={s} empty="Nothing is retired." />
+          </details>
+        </div>
+      </div>
     </main>
   );
 }

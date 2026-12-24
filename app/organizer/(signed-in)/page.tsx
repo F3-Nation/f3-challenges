@@ -5,6 +5,7 @@ import { requireOrganizer } from "@/app/lib/auth";
 import { loadNotices } from "@/app/lib/home-notices";
 import { loadRoster, organizerSeason } from "@/app/lib/organizer-view";
 import { getDb } from "@/db/client";
+import { twoColumns } from "./styles";
 
 export const metadata: Metadata = {
   title: "Home | Iron Clad 2027",
@@ -24,43 +25,49 @@ export default async function Home() {
   const logged = active.filter((r) => r.lastDay).length;
 
   return (
-    <main>
+    <main data-wide>
       <p className="text-ink-muted">Organizer</p>
       <h1 className="text-3xl">Home</h1>
-      <h2 className="mt-6 text-xl">Needs attention</h2>
-      {notices.length === 0 ? (
-        <div className="mt-3 rounded-lg bg-sunken px-4 py-3">
-          <p className="font-semibold">Nothing needs you.</p>
-          <p className="text-sm">New things show here as they come up.</p>
+      <div className={twoColumns}>
+        <div>
+          <h2 className="mt-6 text-xl">Needs attention</h2>
+          {notices.length === 0 ? (
+            <div className="mt-3 rounded-lg bg-sunken px-4 py-3">
+              <p className="font-semibold">Nothing needs you.</p>
+              <p className="text-sm">New things show here as they come up.</p>
+            </div>
+          ) : (
+            <ul className="mt-1">
+              {notices.map((n) => (
+                <li key={`${n.href} ${n.words}`} className="border-b border-line">
+                  <Link href={n.href} className={`flex min-h-14 items-center gap-3 rounded-lg py-1.5 ${FOCUS}`}>
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                      <span className="block font-semibold">{n.words}</span>
+                      {n.detail && <span className="block text-sm text-ink-muted">{n.detail}</span>}
+                    </span>
+                    <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      ) : (
-        <ul className="mt-1">
-          {notices.map((n) => (
-            <li key={`${n.href} ${n.words}`} className="border-b border-line">
-              <Link href={n.href} className={`flex min-h-14 items-center gap-3 rounded-lg py-1.5 ${FOCUS}`}>
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  <span className="block font-semibold">{n.words}</span>
-                  {n.detail && <span className="block text-sm text-ink-muted">{n.detail}</span>}
-                </span>
-                <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-6 flex flex-wrap gap-3">
-        <Link href="/organizer/pax/new" className={`${BUTTON} bg-accent text-on-accent`}>
-          Add PAX
-        </Link>
-        <Link href="/organizer/specials/new" className={`${BUTTON} border-2 border-line-strong`}>
-          New special
-        </Link>
+        <div>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link href="/organizer/pax/new" className={`${BUTTON} bg-accent text-on-accent`}>
+              Add PAX
+            </Link>
+            <Link href="/organizer/specials/new" className={`${BUTTON} border-2 border-line-strong`}>
+              New special
+            </Link>
+          </div>
+          {s && (
+            <p className="mt-4 text-ink-muted">
+              {logged} of {active.length} PAX have logged this season.
+            </p>
+          )}
+        </div>
       </div>
-      {s && (
-        <p className="mt-4 text-ink-muted">
-          {logged} of {active.length} PAX have logged this season.
-        </p>
-      )}
     </main>
   );
 }

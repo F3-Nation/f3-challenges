@@ -95,12 +95,12 @@ resource "aws_iam_role_policy" "backup" {
       },
       {
         Effect   = "Allow"
-        Action   = ["ssm:GetParameters"]
+        Action   = ["ssm:GetParameter"]
         Resource = [for n in ["BACKUP_DATABASE_URL", "OPS_SECRET"] : "arn:aws:ssm:us-east-1:${local.account_id}:parameter${local.ssm_prefix}${n}"]
       },
       {
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Action   = ["s3:GetObject"]
         Resource = "${aws_s3_bucket.backups.arn}/scripts/*"
       },
       {
@@ -125,23 +125,23 @@ resource "aws_codebuild_project" "backup" {
   queued_timeout         = 30
   concurrent_build_limit = 1
 
+  # The Postgres image has no CA certificates, so CodeBuild cannot fetch a source
+  # or a secret for it. The job installs them first, then fetches both itself.
   source {
-    type      = "S3"
-    location  = "${aws_s3_bucket.backups.bucket}/scripts/"
+    type      = "NO_SOURCE"
     buildspec = <<-YAML
       version: 0.2
       env:
         shell: bash
-        parameter-store:
-          SOURCE_URL: ${local.ssm_prefix}BACKUP_DATABASE_URL
-          OPS_SECRET: ${local.ssm_prefix}OPS_SECRET
       phases:
         install:
           commands:
             - apt-get update -qq && apt-get install -yqq --no-install-recommends awscli ca-certificates curl >/dev/null
+            - aws s3 cp --only-show-errors --recursive "s3://$BUCKET/scripts/" /tmp/scripts/
+            - chmod +x /tmp/scripts/*.sh # S3 does not keep it
         build:
           commands:
-            - bash nightly.sh
+            - bash /tmp/scripts/nightly.sh
     YAML
   }
 
@@ -156,6 +156,10 @@ resource "aws_codebuild_project" "backup" {
     environment_variable {
       name  = "BUCKET"
       value = aws_s3_bucket.backups.bucket
+    }
+    environment_variable {
+      name  = "SSM_PREFIX"
+      value = local.ssm_prefix
     }
     environment_variable {
       name  = "APP_URL"

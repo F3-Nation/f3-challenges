@@ -168,10 +168,10 @@ const logLine = (l: (typeof SCORECARD_2027)[number]): LogLine => ({
   isPost: l.isPost,
   from: l.startsOn ?? SEASON_2027.startsOn,
   to: l.endsOn ?? SEASON_2027.endsOn,
-  unit: null,
+  unit: l.unit,
   soFar: 0,
   awardRemoved: false,
-  rules: l.rule ? [{ activityId: l.slug, effectiveFrom: SEASON_2027.startsOn, version: 1, target: null, ...l.rule }] : [],
+  rules: l.rule ? [{ activityId: l.slug, effectiveFrom: SEASON_2027.startsOn, version: 1, ...l.rule }] : [],
 });
 // Core lines first, as the loader orders them, and only what it sends: published and priced.
 const SCORECARD = SCORECARD_2027.filter((l) => l.status === "published" && l.rule)
@@ -233,9 +233,15 @@ describe("placeLines", () => {
 });
 
 describe("goalState", () => {
-  const goal = (more: Partial<LogLine> = {}) => ({ ...SCORECARD.find((l) => l.slug === "burpees")!, ...more });
+  // A one-tap goal, held to January.
+  const goal = (more: Partial<LogLine> = {}) => ({
+    ...SCORECARD.find((l) => l.slug === "new-testament")!,
+    from: "2027-01-01",
+    to: "2027-01-31",
+    ...more,
+  });
   const mine = (day: string, more: Partial<LiveCredit> = {}): LiveCredit => ({
-    id: `e-${day}`, activityId: "burpees", aoId: null, day, isPost: false, source: "pax", points: 10, ...more,
+    id: `e-${day}`, activityId: "new-testament", aoId: null, day, isPost: false, source: "pax", points: 10, ...more,
   });
 
   it("is done whichever day is picked, with the PAX's own entry to undo", () => {

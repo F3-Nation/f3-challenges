@@ -10,6 +10,7 @@ import { organizerSeason } from "@/app/lib/organizer-view";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
+import { twoColumns } from "../styles";
 import { AcceptRemovals, KeyTestForm, LinkedList, LinkFinder, ModeForm, RunNow } from "./attendance-forms";
 
 export const metadata: Metadata = {
@@ -57,119 +58,123 @@ export default async function Attendance() {
   const off = !running || running.autopilot === "off" ? "The sync is off." : noKey;
 
   return (
-    <main className="space-y-8">
-      <section>
-        <BackLink href="/organizer/more">More</BackLink>
-        <h1 className="text-3xl">Attendance</h1>
-        <p
-          role={line.red ? "alert" : "status"}
-          className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${
-            line.red ? "border border-danger-line bg-danger-surface text-danger-ink" : "bg-sunken text-ink"
-          }`}
-        >
-          {line.text}
-        </p>
-        <p className="mt-2">It reads backblasts from F3 Nation. PAX can still log, and no points are lost.</p>
-        <div className="mt-3">
-          <RunNow off={off} />
-        </div>
-        <p className="mt-3 text-ink-muted">
-          Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
-          only records who was at each workout, for linked PAX. No points change.
-        </p>
-        {noKey && (
-          <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
-            {noKey} The sync, the key test and Find F3 names wait for it.
-          </p>
-        )}
-        {status.failed && (
-          <p className="mt-2 text-sm font-semibold text-danger-ink">
-            Last run failed: {localTime(status.failed.at)}. {status.failed.detail}
-          </p>
-        )}
-        {status.lastRun && (
-          <p className="mt-2 text-sm text-ink-muted">
-            {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at)}. {status.lastRun.detail}
-          </p>
-        )}
-      </section>
-
-      {hold && (
+    <main data-wide className={`space-y-8 min-[1200px]:space-y-0 ${twoColumns}`}>
+      <div className="space-y-8">
         <section>
-          <h2 className="text-lg font-bold">Removals waiting</h2>
-          <p className="mt-1 text-sm text-ink-muted">
-            On {localTime(hold.heldAt)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
-            once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
-            these workouts on F3 Nation:
+          <BackLink href="/organizer/more">More</BackLink>
+          <h1 className="text-3xl">Attendance</h1>
+          <p
+            role={line.red ? "alert" : "status"}
+            className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${
+              line.red ? "border border-danger-line bg-danger-surface text-danger-ink" : "bg-sunken text-ink"
+            }`}
+          >
+            {line.text}
           </p>
-          <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
-            {hold.workouts.map((w) => (
-              <li key={`${w.day} ${w.aoName}`} className="px-3 py-2 wrap-anywhere">
-                {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
-              </li>
-            ))}
-          </ul>
-          <p className="mb-2 mt-2 text-sm text-ink-muted">
-            If they are right, accept them. The next run, daily or by Run it now, then removes exactly these rows, once. If the list has
-            changed by then, it changes nothing again and shows the new list here.
-          </p>
-          <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} />
-        </section>
-      )}
-
-      <section>
-        <h2 className="text-lg font-bold">Mode for {s.name}</h2>
-        {s.autopilot === "on" ? (
-          <p className="mt-1">Crediting posts from backblasts is on.</p>
-        ) : (
-          <div className="mt-2">
-            <ModeForm seasonId={s.id} mode={s.autopilot} />
+          <p className="mt-2">It reads backblasts from F3 Nation. PAX can still log, and no points are lost.</p>
+          <div className="mt-3">
+            <RunNow off={off} />
           </div>
-        )}
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold">Key test</h2>
-        <p className="mb-2 mt-1 text-sm text-ink-muted">
-          Reads the last 30 days from F3 Nation on the server and shows totals only. The key never leaves the server.
-        </p>
-        <KeyTestForm />
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold">Link PAX</h2>
-        <p className="mb-2 mt-1 text-sm text-ink-muted">
-          Lists F3 names at the last 14 days of workouts that no PAX is linked to. Pick the roster name for each one you
-          are sure of, then press Link. Names that are not linked are not saved.
-        </p>
-        <LinkFinder roster={roster} />
-        <LinkedList linked={linked.map((p) => ({ ...p, f3UserId: p.f3UserId! }))} />
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold">Compared with self-logged posts</h2>
-        {shown ? (
-          <>
-            <p className="mt-1 text-sm text-ink-muted">
-              Linked PAX, {shortDay(range.from)} to {shortDay(range.to)}. A match is the same PAX, AO and day.
+          <p className="mt-3 text-ink-muted">
+            Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
+            only records who was at each workout, for linked PAX. No points change.
+          </p>
+          {noKey && (
+            <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
+              {noKey} The sync, the key test and Find F3 names wait for it.
             </p>
-            <dl className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
-              {[
-                ["Self-logged posts with a matching attendance row", shown.matched],
-                ["Self-logged posts without one", shown.unmatched],
-                ["Attendance rows with no self-logged post", shown.rowsOnly],
-              ].map(([label, n]) => (
-                <div key={label} className="flex items-center gap-3 px-3 py-2">
-                  <dt className="min-w-0 flex-1 text-sm">{label}</dt>
-                  <dd className="font-bold">{n}</dd>
-                </div>
+          )}
+          {status.failed && (
+            <p className="mt-2 text-sm font-semibold text-danger-ink">
+              Last run failed: {localTime(status.failed.at)}. {status.failed.detail}
+            </p>
+          )}
+          {status.lastRun && (
+            <p className="mt-2 text-sm text-ink-muted">
+              {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at)}. {status.lastRun.detail}
+            </p>
+          )}
+        </section>
+
+        {hold && (
+          <section>
+            <h2 className="text-lg font-bold">Removals waiting</h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              On {localTime(hold.heldAt)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
+              once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
+              these workouts on F3 Nation:
+            </p>
+            <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
+              {hold.workouts.map((w) => (
+                <li key={`${w.day} ${w.aoName}`} className="px-3 py-2 wrap-anywhere">
+                  {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
+                </li>
               ))}
-            </dl>
-          </>
-        ) : (
-          <p className="mt-1">The season has not started, so there is nothing to compare yet.</p>
+            </ul>
+            <p className="mb-2 mt-2 text-sm text-ink-muted">
+              If they are right, accept them. The next run, daily or by Run it now, then removes exactly these rows, once. If the list has
+              changed by then, it changes nothing again and shows the new list here.
+            </p>
+            <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} />
+          </section>
         )}
-      </section>
+
+        <section>
+          <h2 className="text-lg font-bold">Mode for {s.name}</h2>
+          {s.autopilot === "on" ? (
+            <p className="mt-1">Crediting posts from backblasts is on.</p>
+          ) : (
+            <div className="mt-2">
+              <ModeForm seasonId={s.id} mode={s.autopilot} />
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="text-lg font-bold">Key test</h2>
+          <p className="mb-2 mt-1 text-sm text-ink-muted">
+            Reads the last 30 days from F3 Nation on the server and shows totals only. The key never leaves the server.
+          </p>
+          <KeyTestForm />
+        </section>
+      </div>
+
+      <div className="space-y-8 min-[1200px]:pt-12">
+        <section>
+          <h2 className="text-lg font-bold">Link PAX</h2>
+          <p className="mb-2 mt-1 text-sm text-ink-muted">
+            Lists F3 names at the last 14 days of workouts that no PAX is linked to. Pick the roster name for each one you
+            are sure of, then press Link. Names that are not linked are not saved.
+          </p>
+          <LinkFinder roster={roster} />
+          <LinkedList linked={linked.map((p) => ({ ...p, f3UserId: p.f3UserId! }))} />
+        </section>
+
+        <section>
+          <h2 className="text-lg font-bold">Compared with self-logged posts</h2>
+          {shown ? (
+            <>
+              <p className="mt-1 text-sm text-ink-muted">
+                Linked PAX, {shortDay(range.from)} to {shortDay(range.to)}. A match is the same PAX, AO and day.
+              </p>
+              <dl className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
+                {[
+                  ["Self-logged posts with a matching attendance row", shown.matched],
+                  ["Self-logged posts without one", shown.unmatched],
+                  ["Attendance rows with no self-logged post", shown.rowsOnly],
+                ].map(([label, n]) => (
+                  <div key={label} className="flex items-center gap-3 px-3 py-2">
+                    <dt className="min-w-0 flex-1 text-sm">{label}</dt>
+                    <dd className="font-bold">{n}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          ) : (
+            <p className="mt-1">The season has not started, so there is nothing to compare yet.</p>
+          )}
+        </section>
+      </div>
     </main>
   );
 }

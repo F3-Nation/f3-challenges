@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # The nightly job, run by CodeBuild in a throwaway postgres:18 container
 # (infra/envs/prod/backup.tf). Proves a dump with backup.sh, saves it to S3, and
-# only then tells the app. Needs SOURCE_URL, OPS_SECRET, BUCKET and APP_URL.
+# only then tells the app. Needs SSM_PREFIX, BUCKET and APP_URL.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$(mktemp -d)"
+
+secret() { aws ssm get-parameter --name "$SSM_PREFIX$1" --with-decryption --query Parameter.Value --output text; }
+SOURCE_URL="$(secret BACKUP_DATABASE_URL)"
+OPS_SECRET="$(secret OPS_SECRET)"
+export SOURCE_URL
 
 # A second, empty Postgres beside us, reachable only from this container.
 export PGDATA=/tmp/restore
