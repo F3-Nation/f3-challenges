@@ -1,11 +1,10 @@
 import { sql } from "drizzle-orm";
-import { CENTRAL, localToday } from "../app/lib/dates";
 import type { Db, Tx } from "./client";
 
 // Empties the roster before the first public season opens: every PAX and all
 // that hangs on them. scripts/reset-pax.ts asks the person. The ledger refuses
 // deletes, so this turns that one guard off and on again inside its own
-// transaction, and the conditions below stop it for good once a season is on.
+// transaction, and the conditions below stop it for good once a public season is loaded.
 
 /** What goes, children first. */
 const CLEARED = ["ledger_entry", "event_attendance", "attendance_hold", "pax_pin", "pax_token", "pax"] as const;
@@ -27,16 +26,15 @@ async function count(tx: Db | Tx, tables: readonly string[]): Promise<Counts> {
 }
 
 /** What a reset would clear and keep. Throws, in plain words, when it must not run. */
-export async function previewReset(tx: Db | Tx, now = new Date()): Promise<Preview> {
-  const { rows } = await tx.execute<{ started: number; foreign_rows: number; backup_hours: number | null }>(sql`
+export async function previewReset(tx: Db | Tx): Promise<Preview> {
+  const { rows } = await tx.execute<{ public_seasons: number; backup_hours: number | null }>(sql`
     select
-      (select count(*) from season where is_public and starts_on <= ${localToday(CENTRAL, now)})::int as started,
-      (select count(*) from ledger_entry e join season s on s.id = e.season_id where s.is_public)::int as foreign_rows,
+      (select count(*) from season where is_public)::int as public_seasons,
       (select extract(epoch from now() - max(at)) / 3600 from heartbeat where job = 'backup')::float as backup_hours
   `);
   const [state] = rows;
-  if (state.started) throw new Error("A public season has started. This never runs again after that.");
-  if (state.foreign_rows) throw new Error("A public season already has entries in the ledger. Nothing was changed.");
+  // Whatever its dates: once the real season is loaded, the PAX here are real.
+  if (state.public_seasons) throw new Error("A public season is loaded, so the PAX here may be real. Nothing was changed.");
   if (state.backup_hours === null || state.backup_hours > BACKUP_HOURS)
     throw new Error(`The last tested backup is not from the last ${BACKUP_HOURS} hours. Run the backup by hand first (docs/runbook.md).`);
   return { clear: await count(tx, CLEARED), keep: await count(tx, KEPT) };
@@ -45,11 +43,13 @@ export async function previewReset(tx: Db | Tx, now = new Date()): Promise<Previ
 const same = (a: Counts, b: Counts) => Object.keys(a).every((k) => a[k] === b[k]);
 
 /** Clears exactly what `agreed` showed, all or nothing. */
-export async function resetPax(db: Db, agreed: Preview, now = new Date()): Promise<void> {
+export async function resetPax(db: Db, agreed: Preview): Promise<void> {
   await db.transaction(async (tx) => {
+    // Give up rather than hang the site behind someone else's open transaction.
+    await tx.execute(sql`set local lock_timeout = '15s'`);
     // Nobody can log or sign in between the count and the delete.
-    await tx.execute(sql`lock table pax, pax_token, ledger_entry, event_attendance in access exclusive mode`);
-    const before = await previewReset(tx, now);
+    await tx.execute(sql`lock table pax, pax_token, pax_pin, ledger_entry, event_attendance, attendance_hold in access exclusive mode`);
+    const before = await previewReset(tx);
     if (!same(agreed.clear, before.clear) || !same(agreed.keep, before.keep))
       throw new Error("Something changed since the counts were shown. Nothing was cleared. Run it again.");
 
