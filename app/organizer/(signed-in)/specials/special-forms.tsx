@@ -16,7 +16,7 @@ import type { SpecialRow } from "@/app/lib/specials-view";
 import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW_BUTTON, RowWords } from "@/app/log/log-line";
 import { OrgForm } from "../org-form";
 import { Select } from "../select";
-import { field, focusRing, labelClass } from "../styles";
+import { choice, field, focusRing, labelClass } from "../styles";
 import { publishAction, retireAction, saveSpecialAction } from "./actions";
 
 type SeasonInfo = { id: string; name: string; startsOn: string; endsOn: string };
@@ -487,7 +487,7 @@ export function SpecialForm({
               { value: false, label: "Hidden" },
               { value: true, label: "Live" },
             ].map((o) => (
-              <label key={o.label} className="flex min-h-11 items-center gap-2 font-semibold">
+              <label key={o.label} className={choice}>
                 <input type="radio" name="live" checked={live === o.value} onChange={() => set("live")(o.value)} className="size-6" />
                 {o.label}
               </label>
@@ -532,7 +532,7 @@ export function SpecialForm({
                 : "No one has logged this one, so it can start on any day of the season, even a day that has passed."}{" "}
               A day logged late earns the price in force on that day.
             </p>
-            <label className="flex min-h-11 items-center gap-2 font-semibold">
+            <label className={choice}>
               <input
                 type="checkbox"
                 name="noteRequired"
@@ -612,7 +612,7 @@ function KindField({ id, value, set }: { id: string; value: Kind; set: (v: Kind)
     <fieldset>
       <legend className={labelClass}>How PAX log it</legend>
       {options.map((o) => (
-        <label key={o.value} className="flex min-h-11 items-center gap-2 font-semibold">
+        <label key={o.value} className={choice}>
           <input
             type="radio"
             id={`${id}-kind-${o.value}`}

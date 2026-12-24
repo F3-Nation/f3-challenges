@@ -10,7 +10,7 @@ import { ao, gauntletMonth } from "@/db/schema";
 import { addAoAction, updateAoAction } from "../actions";
 import { OrgForm } from "../org-form";
 import { SheetButton } from "../sheet-button";
-import { field, focusRing, labelClass, tapRow } from "../styles";
+import { choice, field, focusRing, labelClass, tapRow, twoColumns } from "../styles";
 
 export const metadata: Metadata = {
   title: "AOs | Iron Clad 2027",
@@ -97,7 +97,7 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
         </div>
         {row && row.meetsOn === null && <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>}
       </fieldset>
-      <label className="flex min-h-11 items-center gap-2 font-semibold">
+      <label className={choice}>
         <input type="checkbox" name="inGauntlet" defaultChecked={row?.inGauntlet ?? false} className="size-6" />
         Counts for the Gauntlet
       </label>
@@ -115,7 +115,7 @@ export default async function Aos() {
     : [];
   const nameOf = new Map(rows.map((r) => [r.id, r.name]));
   return (
-    <main>
+    <main data-wide>
       <BackLink href="/organizer/more">More</BackLink>
       <h1 className="text-3xl">AOs</h1>
       <p className="mt-1 text-ink-muted">Turn an AO off to hide it from the log page. Points already earned there stay.</p>
@@ -132,7 +132,7 @@ export default async function Aos() {
           Add an AO
         </SheetButton>
       </div>
-      <ul className="mt-3">
+      <ul className={`mt-3 ${twoColumns}`}>
         {rows.map((r) => (
           <li key={r.id} className="border-b border-line">
             <SheetButton
@@ -142,7 +142,7 @@ export default async function Aos() {
                 <OrgForm action={updateAoAction} label="Save">
                   <input type="hidden" name="aoId" value={r.id} />
                   <Fields id={r.id} row={r} />
-                  <label className="flex min-h-11 items-center gap-2 font-semibold">
+                  <label className={choice}>
                     <input type="checkbox" name="active" defaultChecked={r.active} className="size-6" />
                     On the log page
                   </label>

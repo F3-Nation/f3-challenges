@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { localToday } from "@/app/lib/dates";
-import { BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
-import { expect, signIn, test } from "./fixtures";
+import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, setZone } from "./db";
+import { expect, signIn, signInOrganizer, test } from "./fixtures";
 import { mainButton, pickAo, tapMain, undoMain } from "./log-page";
 
 // A laptop screen: the pages use the width instead of one phone column.
@@ -73,4 +73,44 @@ test("in a short window /me and /log are reached by scrolling the page, and no c
       await expect(last).toBeInViewport({ ratio: 1 });
     }
   }
+});
+
+test("on a wide screen the organizer pages use two columns, and only the words of a choice pick it", async ({ page }, testInfo) => {
+  // An address of this test's own: sign-in codes are limited for each one.
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${testInfo.project.name === "chromium" ? 21 : 22}` });
+  await addOrganizer(MAIN, "organizer@example.com");
+  await signInOrganizer(page, "organizer@example.com");
+
+  for (const [path, left, right] of [
+    ["/organizer", page.getByRole("heading", { name: "Needs attention" }), page.getByRole("link", { name: "Add PAX" })],
+    ["/organizer/specials", page.getByRole("region", { name: "Live" }), page.getByRole("region", { name: "Hidden" })],
+    ["/organizer/pax/fake-pax-2", page.getByRole("button", { name: /^Correct points/ }), page.getByRole("region", { name: "History" })],
+    ["/organizer/attendance", page.getByRole("heading", { name: "Key test" }), page.getByRole("heading", { name: "Link PAX" })],
+  ] as const) {
+    await page.goto(path);
+    await expect(left).toBeVisible();
+    const first = (await left.boundingBox())!;
+    expect((await right.boundingBox())!.x, path).toBeGreaterThanOrEqual(first.x + first.width);
+    await noSidewaysScroll(page);
+  }
+
+  await page.goto("/organizer/specials/new");
+  const oneTap = page.getByRole("radio", { name: "One tap" });
+  const addUp = page.getByRole("radio", { name: "Add up to a target" });
+  await addUp.check();
+  await page.getByLabel(/^Counted in/).fill("burpees");
+  await page.getByLabel(/^Target in/).fill("3100");
+  await page.getByLabel("Points when the target is reached").fill("10");
+  const preview = page.getByTestId("preview-line");
+  await expect(preview).toContainText("0 of 3,100 burpees, 10 points");
+  // An empty bar looks like a scroll bar, so at zero it is not drawn.
+  await expect(preview.locator("div[aria-hidden].rounded-full")).toBeHidden();
+
+  // The space beside the words, level with them, changes nothing.
+  const box = (await page.getByRole("group", { name: "How PAX log it" }).boundingBox())!;
+  const row = (await oneTap.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 40, row.y + row.height / 2);
+  await expect(addUp).toBeChecked();
+  await page.getByText("One tap", { exact: true }).click();
+  await expect(oneTap).toBeChecked();
 });
