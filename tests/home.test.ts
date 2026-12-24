@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
-import { activity, activityRule, ao, attendanceHold, heartbeat, pax, paxToken, season } from "@/db/schema";
+import { activity, activityRule, ao, attendanceHold, heartbeat, ledgerEntry, pax, paxToken, season } from "@/db/schema";
 
 // The sync status read can be made to fail.
 const sync = vi.hoisted(() => ({ fail: false }));
@@ -18,12 +18,16 @@ vi.mock("@/app/lib/attendance", async (load) => {
 const { loadNotices, quietDays } = await import("@/app/lib/home-notices");
 const { loadRoster } = await import("@/app/lib/organizer-view");
 const { credit, voidEntry } = await import("@/app/lib/ledger");
+const { addProgress } = await import("@/app/lib/progress");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
 const ID = `home-${tag}`;
 const SPECIAL = `${ID}-march`;
 const POST = `${ID}-post`;
+const MILES = `${ID}-miles`;
+const GAUNTLET = `${ID}-gauntlet`;
+const COUNTS = `${ID}-ao`;
 
 // A finished, pilot season of long ago, so no other test file ever picks it up.
 const DATES = { startsOn: "2011-01-01", endsOn: "2011-03-31" };
@@ -55,31 +59,41 @@ async function line(id: string, over: Partial<typeof activity.$inferInsert>) {
     ...over,
   });
 }
-const price = (activityId: string) =>
+const price = (activityId: string, target?: number) =>
   db.insert(activityRule).values({
     id: `${activityId}-v1`,
     activityId,
     version: 1,
     points: 1,
+    target,
     capPeriod: "day",
     effectiveFrom: DATES.startsOn,
     createdBy: "test",
   });
 
+const setStatus = (id: string, status: "draft" | "published") => db.update(activity).set({ status }).where(eq(activity.id, id));
+
+const notices = async (s = row, now = NOW) => loadNotices(db, s, await loadRoster(db, s), now);
+
 /** The number at the front of the notice that goes to `href`, or 0 when it is not there. */
 async function howMany(href: string, now = NOW) {
-  const notice = (await loadNotices(db, row, now)).find((x) => x.href === href);
+  const notice = (await notices(row, now)).find((x) => x.href === href);
   return notice ? Number.parseInt(notice.words, 10) : 0;
 }
 const find = async (href: string, over: Partial<typeof season.$inferSelect> = {}, now = NOW) =>
-  (await loadNotices(db, { ...row, ...over }, now)).find((x) => x.href === href);
+  (await notices({ ...row, ...over }, now)).find((x) => x.href === href);
 
 beforeAll(async () => {
   await db.insert(season).values({ id: ID, name: "Fake home season", ...DATES, isPublic: false, tiers: [] });
   [row] = await db.select().from(season).where(eq(season.id, ID));
   await line(POST, { slug: "post", name: "Post", status: "draft", section: "core" });
   await price(POST);
-  await db.update(activity).set({ status: "published" }).where(eq(activity.id, POST));
+  await setStatus(POST, "published");
+  await line(MILES, { kind: "counter", unit: "miles", status: "draft" });
+  await price(MILES, 50);
+  await setStatus(MILES, "published");
+  await line(GAUNTLET, { kind: "award", status: "draft" });
+  await price(GAUNTLET);
   counted = (await db.update(ao).set({ inGauntlet: false }).where(eq(ao.inGauntlet, true)).returning({ id: ao.id })).map((a) => a.id);
 });
 
@@ -92,6 +106,12 @@ beforeEach(async () => {
   sync.fail = false;
   await db.delete(attendanceHold);
   await db.delete(heartbeat).where(inArray(heartbeat.job, ["attendance", "attendance-failed"]));
+});
+
+// The Gauntlet is off, with no AO that counts, unless a test turns it on.
+afterEach(async () => {
+  await setStatus(GAUNTLET, "draft");
+  await db.update(ao).set({ inGauntlet: false }).where(eq(ao.id, COUNTS));
 });
 
 describe("the attendance notice", () => {
@@ -114,6 +134,12 @@ describe("the attendance notice", () => {
     expect((await find(HREF, on))?.detail).toBe("It last ran Mon, Feb 7");
   });
 
+  it("stops with the last day to log, when the daily run stops", async () => {
+    const late = { ...on, graceDays: 6 };
+    expect(await find(HREF, late, at("2011-04-06"))).toBeDefined();
+    expect(await find(HREF, late, at("2011-04-07"))).toBeUndefined();
+  });
+
   it("says so when the status cannot be read", async () => {
     sync.fail = true;
     expect((await find(HREF))?.words).toBe("The attendance sync status could not be read");
@@ -129,27 +155,24 @@ describe("the attendance notice", () => {
 
 describe("the Gauntlet notice", () => {
   const HREF = "/organizer/aos";
-  const LINE = `${ID}-gauntlet`;
 
   it("needs the line published, the season not over and no AO that counts", async () => {
     expect(await find(HREF)).toBeUndefined();
-    await line(LINE, { kind: "award", status: "draft" });
-    await price(LINE);
-    await db.update(activity).set({ status: "published" }).where(eq(activity.id, LINE));
+    await setStatus(GAUNTLET, "published");
 
     // Closed: the day it opens again. Open, on the 1st or before the season: what to do.
     expect((await find(HREF))?.detail).toBe("The list opens again on March 1");
     expect((await find(HREF, {}, at("2011-03-01")))?.detail).toBe("Pick them on the AOs page");
     expect((await find(HREF, {}, at("2010-12-20")))?.detail).toBe("Pick them on the AOs page");
     expect((await find(HREF))?.words).toBe("No AOs count for the Gauntlet");
+    // From March 2 the list does not open again before the season ends.
+    expect(await find(HREF, {}, at("2011-03-02"))).toBeUndefined();
     expect(await find(HREF, {}, at("2011-04-01"))).toBeUndefined();
 
-    const id = `${ID}-ao`;
-    await db.insert(ao).values({ id, name: `Fake Home AO ${tag}`, inGauntlet: true });
+    await db.insert(ao).values({ id: COUNTS, name: `Fake Home AO ${tag}`, inGauntlet: true });
     expect(await find(HREF)).toBeUndefined();
-    await db.update(ao).set({ active: false }).where(eq(ao.id, id));
+    await db.update(ao).set({ active: false }).where(eq(ao.id, COUNTS));
     expect(await find(HREF)).toBeDefined();
-    await db.update(ao).set({ inGauntlet: false }).where(eq(ao.id, id));
   });
 });
 
@@ -205,6 +228,23 @@ describe("the PAX notices", () => {
     expect(await lastDay()).toBeNull();
   });
 
+  it("counts an amount toward a target as logging, until it is undone", async () => {
+    const id = await newPax();
+    const before = await howMany(QUIET);
+    const saved = await addProgress(
+      db,
+      { paxId: id, activityId: MILES, amount: 3, day: "2011-02-08", source: "pax", actor: `pax:${id}`, requestId: randomUUID() },
+      NOW,
+    );
+    if (!saved.ok) throw new Error(saved.reason);
+    const mine = async () => (await loadRoster(db, row)).find((r) => r.id === id)!;
+    expect(await mine()).toMatchObject({ lastDay: "2011-02-08", points: 0 });
+    expect(await howMany(QUIET)).toBe(before - 1);
+    const [entry] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, id));
+    await voidEntry(db, { entryId: entry.id, source: "organizer", actor: "org:test", requestId: randomUUID(), note: "Fake" });
+    expect((await mine()).lastDay).toBeNull();
+  });
+
   it("takes the day a PAX was added from the season's clock, not UTC", async () => {
     // 11 pm Central on January 10.
     const id = await newPax({ createdAt: new Date("2011-01-11T05:00:00Z") });
@@ -214,12 +254,13 @@ describe("the PAX notices", () => {
 });
 
 it("lists broken things first", async () => {
+  await setStatus(GAUNTLET, "published");
   await db.insert(attendanceHold).values({ fingerprint: tag, rows: 14, workouts: [] });
   await line(`${ID}-second`, { name: "Fake second special", status: "draft" });
   await newPax({}, false);
   await newPax();
-  const notices = await loadNotices(db, { ...row, autopilot: "shadow", autopilotSince: at("2011-02-01") }, NOW);
-  expect(notices.map((x) => x.href)).toEqual([
+  const all = await notices({ ...row, autopilot: "shadow", autopilotSince: at("2011-02-01") });
+  expect(all.map((x) => x.href)).toEqual([
     "/organizer/attendance",
     "/organizer/attendance",
     "/organizer/aos",
@@ -227,7 +268,7 @@ it("lists broken things first", async () => {
     "/organizer/pax?show=signed-out",
     "/organizer/pax?show=quiet",
   ]);
-  expect(notices[0].words).toBe("Attendance sync stopped");
+  expect(all[0].words).toBe("Attendance sync stopped");
 });
 
 describe("quietDays", () => {

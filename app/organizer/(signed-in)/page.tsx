@@ -18,8 +18,9 @@ export default async function Home() {
   await requireOrganizer();
   const db = getDb();
   const s = await organizerSeason(db);
-  const notices = await loadNotices(db, s);
-  const active = (await loadRoster(db, s)).filter((r) => r.status === "active");
+  const roster = await loadRoster(db, s);
+  const notices = await loadNotices(db, s, roster);
+  const active = roster.filter((r) => r.status === "active");
   const logged = active.filter((r) => r.lastDay).length;
 
   return (

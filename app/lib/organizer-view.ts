@@ -20,7 +20,7 @@ export type RosterRow = {
   name: string;
   status: "pending" | "active" | "hidden";
   points: number;
-  /** The newest day with a live credit, or null. */
+  /** The newest day they logged, in points or in an amount toward a target, or null. Undone entries do not count. */
   lastDay: string | null;
   /** The day they were added, in the season's time zone. */
   addedOn: string;
@@ -36,7 +36,7 @@ export async function loadRoster(db: Db, s: { id: string; timezone: string } | u
       name: pax.name,
       status: pax.status,
       points: sql<number>`coalesce(sum(${ledgerEntry.points}), 0)::int`,
-      lastDay: sql<string | null>`max(${ledgerEntry.activityDate}) filter (where ${ledgerEntry.kind} = 'credit' and ${notVoided})`,
+      lastDay: sql<string | null>`max(${ledgerEntry.activityDate}) filter (where ${ledgerEntry.kind} in ('credit', 'progress') and ${notVoided})`,
       addedOn: sql<string>`(${pax.createdAt} at time zone ${s?.timezone ?? CENTRAL})::date::text`,
       // A session is revoked, never deleted, so its row stays as the record of a sign-in.
       signedIn: sql<boolean>`exists (select 1 from ${paxToken} t where t.pax_id = ${pax.id} and t.kind = 'session')`,

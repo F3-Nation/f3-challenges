@@ -3,9 +3,9 @@ import type { Db } from "@/db/client";
 import { activity, activityRule, ao, season } from "@/db/schema";
 import { removalHold, syncStatus } from "./attendance";
 import { GAUNTLET, gauntletListOpen } from "./awards";
-import { CENTRAL, daysBetween, localToday } from "./dates";
+import { CENTRAL, daysBetween, lastLoggableDay, localToday } from "./dates";
 import { longDay, shortDay } from "./log-lines";
-import { loadRoster } from "./organizer-view";
+import type { RosterRow } from "./organizer-view";
 
 // What needs an organizer's attention, for Home. Six kinds, broken things first.
 
@@ -30,6 +30,8 @@ type Season = typeof season.$inferSelect;
 
 /** Only this read is caught: a sync that cannot be read is itself something to look at. */
 async function attendanceNotice(db: Db, s: Season, now: Date): Promise<Notice | null> {
+  // The daily run ends with the last day to log, so a quiet sync after it is not a fault.
+  if (localToday(s.timezone, now) > lastLoggableDay(s)) return null;
   const href = "/organizer/attendance";
   let status;
   try {
@@ -62,9 +64,12 @@ async function gauntletNotice(db: Db, s: Season, now: Date): Promise<Notice | nu
   // The list changes on the first of a month, in Central time.
   const [year, month] = localToday(CENTRAL, now).split("-").map(Number);
   const nextFirst = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  const open = gauntletListOpen(now, s);
+  // In the last month there is no day left to change it.
+  if (!open && nextFirst > s.endsOn) return null;
   return {
     words: "No AOs count for the Gauntlet",
-    detail: gauntletListOpen(now, s) ? "Pick them on the AOs page" : `The list opens again on ${longDay(nextFirst)}`,
+    detail: open ? "Pick them on the AOs page" : `The list opens again on ${longDay(nextFirst)}`,
     href: "/organizer/aos",
   };
 }
@@ -90,7 +95,7 @@ async function unpriced(db: Db, s: Season): Promise<Notice[]> {
   }));
 }
 
-export async function loadNotices(db: Db, s: Season | undefined, now = new Date()): Promise<Notice[]> {
+export async function loadNotices(db: Db, s: Season | undefined, roster: RosterRow[], now = new Date()): Promise<Notice[]> {
   const notices: (Notice | null)[] = [];
   if (s) notices.push(await attendanceNotice(db, s, now));
 
@@ -104,7 +109,6 @@ export async function loadNotices(db: Db, s: Season | undefined, now = new Date(
 
   if (s) notices.push(await gauntletNotice(db, s, now), ...(await unpriced(db, s)));
 
-  const roster = await loadRoster(db, s);
   const signedOut = roster.filter((r) => r.status === "active" && !r.signedIn).length;
   if (signedOut)
     notices.push({

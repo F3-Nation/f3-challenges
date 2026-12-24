@@ -88,7 +88,12 @@ export default async function Pax({ searchParams }: { searchParams: Promise<{ sh
           </Link>
         ))}
       </nav>
-      <PaxList rows={rows} newLinks={show === "signed-out"} empty={show ? "Nobody is on this list." : "Nobody is on the roster yet."} />
+      <PaxList
+        key={show ?? "everyone"} // Each list starts with an empty search box.
+        rows={rows}
+        newLinks={show === "signed-out"}
+        empty={show ? "Nobody is on this list." : "Nobody is on the roster yet."}
+      />
       <Link
         href="/organizer/pax/new"
         className={`mt-6 flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 font-semibold text-on-accent ${FOCUS}`}

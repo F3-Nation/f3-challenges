@@ -1,5 +1,5 @@
 import { CENTRAL, localToday } from "@/app/lib/dates";
-import { addOrganizer, MAIN, run } from "./db";
+import { addOrganizer, clearLists, MAIN, plantLists, run } from "./db";
 import { expect, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
@@ -40,21 +40,27 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await page.getByLabel("Find a PAX").fill("");
   await expect(rows).toHaveCount(everyone);
 
-  // Each filter is a link with its count, and has its own heading.
+  // Each filter is a link with its count, and has its own heading. The search box starts empty.
+  await plantLists(MAIN);
+  await page.reload();
   const show = page.getByRole("navigation", { name: "Show" });
-  for (const [link, heading, path] of [
-    ["Quiet", "Nothing logged for 10 days", "?show=quiet"],
-    ["Waiting", "Waiting for approval", "?show=waiting"],
-    ["Hidden", "Hidden", "?show=hidden"],
-    ["Not signed in", "Not signed in yet", "?show=signed-out"],
-  ]) {
+  for (const [link, heading, path, first] of [
+    ["Quiet", "Nothing logged for 10 days", "?show=quiet", [/Fake Quiet Zeke\s*12 days/, /Fake Quiet Abel\s*11 days/]],
+    ["Waiting", "Waiting for approval", "?show=waiting", [/Fake Waiting.*, waiting/]],
+    ["Hidden", "Hidden", "?show=hidden", [/Fake Hidden.*, hidden/]],
+    ["Not signed in", "Not signed in yet", "?show=signed-out", [/New link/]],
+  ] as const) {
+    await page.getByLabel("Find a PAX").fill("Fake");
     const chip = show.getByRole("link", { name: new RegExp(`^${link} \\(\\d+\\)$`) });
     const count = Number(/\((\d+)\)/.exec((await chip.textContent())!)![1]);
     await chip.click();
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     expect(page.url()).toContain(path);
+    await expect(page.getByLabel("Find a PAX")).toHaveValue("");
     await expect(rows).toHaveCount(count);
+    for (const [i, text] of first.entries()) await expect(rows.nth(i)).toContainText(text);
   }
+  await clearLists(MAIN);
 
   // A new link made from the list stays on screen while the search hides its row.
   const made = page.getByRole("button", { name: "New link for Fake Lima" });
@@ -81,6 +87,21 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await page.getByRole("button", { name: "Add and make links" }).click();
   await expect(alert("The name on line 2 is too long.")).toBeVisible();
   await expect(names).toHaveValue(pasted);
+
+  // New links stay on screen after a press that adds nobody or is refused.
+  const fresh = `Fake Fresh ${Date.now()}`;
+  const add = page.getByRole("button", { name: "Add and make links" });
+  await names.fill(fresh);
+  await add.click();
+  await expect(page.getByRole("heading", { name: "1 link to send" })).toBeVisible();
+  const copy = page.getByRole("button", { name: `Copy message for ${fresh}` });
+  await add.click();
+  await expect(alert("Paste at least one name.")).toBeVisible();
+  await expect(copy).toBeVisible();
+  await names.fill(fresh);
+  await add.click();
+  await expect(page.getByText("Nobody new to add. 1 already on the roster.")).toBeVisible();
+  await expect(copy).toBeVisible();
 
   // A refused correction keeps the choice and the points. A saved one clears them.
   await page.goto("/organizer/pax/fake-pax-2");

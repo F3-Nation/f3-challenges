@@ -64,6 +64,32 @@ export async function setZone(name: string, zone: string) {
   await query(name, "update season set timezone = $1", [zone]);
 }
 
+/**
+ * Four PAX for the organizer's lists: two quiet ones, whose names sort the other
+ * way round from their days, one waiting and one hidden. Run again, it starts over.
+ */
+export async function plantLists(name: string) {
+  await clearLists(name);
+  await query(
+    name,
+    `insert into pax (id, name, status, created_at) values
+       ('fake-list-1', 'Fake Quiet Abel', 'active', now() - interval '11 days'),
+       ('fake-list-2', 'Fake Quiet Zeke', 'active', now() - interval '12 days'),
+       ('fake-list-3', 'Fake Waiting', 'pending', now()),
+       ('fake-list-4', 'Fake Hidden', 'hidden', now())`,
+  );
+  await query(
+    name,
+    `insert into pax_token (id, pax_id, kind, token_hash, created_by)
+     select id || '-session', id, 'session', id || '-session', 'test' from pax where id in ('fake-list-1', 'fake-list-2')`,
+  );
+}
+
+export async function clearLists(name: string) {
+  await query(name, "delete from pax_token where pax_id like 'fake-list-%'");
+  await query(name, "delete from pax where id like 'fake-list-%'");
+}
+
 /** Rows in the ledger for the fake PAX the tests sign in as. */
 export async function ledgerRows(name: string): Promise<number> {
   const [row] = await query<{ n: string }>(name, "select count(*) as n from ledger_entry where pax_id = 'fake-pax-1'");

@@ -402,7 +402,7 @@ export const syncRange = (today: string) => ({ from: addDays(today, 1 - SYNC_DAY
 export const keyTestRange = (today: string) => ({ from: addDays(today, 1 - KEY_TEST_DAYS), to: today });
 
 // ---------------------------------------------------------------------------
-// The line on every organizer page.
+// The sync status, for the notice on Home and the line on the Attendance page.
 
 /** A daily job is late after this many hours. An EventBridge schedule runs it once a day. */
 const STALE_HOURS = 26;
@@ -464,7 +464,7 @@ const SWITCHED: Record<Mode, string> = { off: "off", shadow: "to shadow", on: "o
 const hoursText = (h: number) => (h === 0 ? "under an hour" : plural(h, "hour", "hours"));
 
 /**
- * One sentence for the organizer banner. Red only when a run that should have
+ * One sentence for the Attendance page. Red only when a run that should have
  * happened did not. Null is no season, which has nothing to sync. A good run
  * from before the last switch is not denied: the page still shows it.
  */

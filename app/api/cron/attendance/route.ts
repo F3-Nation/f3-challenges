@@ -59,7 +59,7 @@ async function runSync(db: ReturnType<typeof getDb>, s: Season): Promise<{ statu
 
   const result = await syncAttendance(db, source.api, syncRange(localToday(s.timezone)));
   if (!result.ok) {
-    // The good-run heartbeat is left alone, so the organizer banner turns red
+    // The good-run heartbeat is left alone, so the organizer's sync notice shows
     // if this keeps failing. The reason, in plain words, shows on the attendance page.
     console.error(`Attendance sync: ${result.reason}`);
     await recordFailure(db, result.reason);
