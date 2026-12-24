@@ -1,34 +1,46 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr";
+import { syncShort, syncStatus } from "@/app/lib/attendance";
 import { requireOrganizer } from "@/app/lib/auth";
+import { organizerSeason } from "@/app/lib/organizer-view";
 import { ThemeSwitch } from "@/app/theme-switch";
+import { getDb } from "@/db/client";
 import { SignOut } from "../sign-out";
+import { tapRow } from "../styles";
 
 export const metadata: Metadata = {
   title: "More | Iron Clad 2027",
   robots: { index: false, follow: false },
 };
 
-const PAGES = [
-  { href: "/organizer/aos", name: "AOs", detail: "Names, days and Outposts" },
-  { href: "/organizer/activity", name: "Activity", detail: "The latest entries, with who made them" },
-  { href: "/organizer/attendance", name: "Attendance", detail: "Backblasts from F3 Nation" },
-];
+/** A failed read says so: More holds Sign out, so it has to draw. */
+async function attendanceDetail() {
+  try {
+    const db = getDb();
+    const s = await organizerSeason(db);
+    return s ? syncShort(await syncStatus(db, s)) : "No season is loaded";
+  } catch (e) {
+    console.error(`Attendance status: ${e instanceof Error ? e.name : "failed"}`);
+    return "The status could not be read";
+  }
+}
 
 export default async function More() {
   const { name } = await requireOrganizer();
+  const pages = [
+    { href: "/organizer/aos", name: "AOs", detail: "Names, days and Outposts" },
+    { href: "/organizer/activity", name: "Activity", detail: "The latest entries, with who made them" },
+    { href: "/organizer/attendance", name: "Attendance", detail: await attendanceDetail() },
+  ];
   return (
     <main>
       <h1 className="text-3xl">More</h1>
       <p className="mt-1 text-ink-muted wrap-anywhere">Signed in as {name}</p>
       <ul className="mt-3">
-        {PAGES.map((p) => (
+        {pages.map((p) => (
           <li key={p.href} className="border-b border-line">
-            <Link
-              href={p.href}
-              className="flex min-h-14 items-center gap-3 rounded-lg py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-            >
+            <Link href={p.href} className={tapRow}>
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{p.name}</span>
                 <span className="block text-sm text-ink-muted">{p.detail}</span>

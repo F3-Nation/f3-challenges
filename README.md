@@ -80,7 +80,7 @@ npm run organizer:add        # type a name, then an address such as you@example.
 npm run dev                  # sign in at http://localhost:3000/organizer/sign-in, read the code in this terminal
 ```
 
-Every organizer page and every organizer action calls `requireOrganizer()` itself. Add PAX (`/organizer/pax/new`) imports names and shows each personal link once. "New link" on a PAX ends the old link and signs out every phone that used it.
+Every organizer page and every organizer action calls `requireOrganizer()` itself. Add PAX (`/organizer/pax/new`) imports names and shows each personal link once. "Make a new link" on a PAX's page, or "New link" in the signed-out list, ends the old link and signs out every phone that used it.
 
 ## The ledger
 

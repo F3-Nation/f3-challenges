@@ -81,7 +81,7 @@ test("held removals are listed by AO and day, and Accept stores the acceptance o
   await expect(page.getByText("Fake AO North, Thu, Feb 10: 12 rows")).toBeVisible();
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Accept these removals" }).click();
-  const accepted = page.getByRole("status").filter({ hasText: "Accepted. The next daily run removes exactly these rows, once." });
+  const accepted = page.getByRole("status").filter({ hasText: "Accepted. The next run removes exactly these rows, once." });
   await expect(accepted).toBeVisible();
   await expect(accepted).toBeFocused();
   await expect(page.getByRole("button", { name: "Accept these removals" })).toHaveCount(0);
@@ -90,4 +90,24 @@ test("held removals are listed by AO and day, and Accept stores the acceptance o
     "select fingerprint, accepted_by as by, accepted_at is not null as accepted from attendance_hold",
   );
   expect(held).toEqual([{ fingerprint, by: "org:e2e-organizer", accepted: true }]);
+});
+
+test("Run it now reads F3 Nation and says what it found, and writes no points", async () => {
+  const ledger = () => run<{ n: number }>(F3, "select count(*)::int as n from ledger_entry");
+  const before = await ledger();
+  const runNow = page.getByRole("button", { name: "Run it now" });
+  await expect(runNow).toBeDisabled();
+  await expect(runNow).toHaveAccessibleDescription("The sync is off.");
+  await run(F3, "update season set autopilot = 'shadow', autopilot_since = now()");
+  try {
+    await page.reload();
+    await runNow.click();
+    await expect(page.getByRole("status").filter({ hasText: /^Done\. \d+ workouts?, \d+ new rows?\.$/ })).toBeVisible();
+    await expect(page.getByText(/^Last run: .+Shadow: \d+ workouts?/)).toBeVisible();
+    expect(await ledger()).toEqual(before);
+  } finally {
+    await run(F3, "update season set autopilot = 'off'");
+    await run(F3, "delete from event_attendance");
+    await run(F3, "delete from heartbeat where job like 'attendance%'");
+  }
 });

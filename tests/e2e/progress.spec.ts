@@ -228,8 +228,9 @@ test("a placeholder becomes a counter only through Save type, /log keeps a refus
 
   // An organizer adds a forgotten amount for the PAX.
   await page.goto("/organizer/pax/fake-pax-1");
-  await page.getByLabel("Challenge").selectOption({ label: `${name}, in merkins` });
-  await page.getByLabel("Amount, for lines that add up to a target").fill("3");
+  await page.getByRole("button", { name: /^Log for them/ }).click();
+  await page.getByLabel("What").selectOption({ label: `${name}, in merkins` });
+  await page.getByLabel("Amount in merkins").fill("3");
   await page.getByRole("button", { name: "Log it" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   expect((await lastRow(MAIN)).day).toBe(await page.locator("#log-day").inputValue());

@@ -141,6 +141,10 @@ export function f3BigQuery({ account, fetch: send = fetch, retryAfterMs = RETRY_
 
 export type AttendanceSource = { api: F3Api } | { api: null; missing: "F3_NATION_API_KEY" | "GOOGLE_SA_JSON" };
 
+/** What is missing, in plain words. */
+export const missingKeyText = (missing: "F3_NATION_API_KEY" | "GOOGLE_SA_JSON") =>
+  missing === "GOOGLE_SA_JSON" ? "No Google key for F3 Nation's BigQuery is set yet." : "No F3 Nation key is set yet.";
+
 /**
  * Where attendance is read from. ATTENDANCE_SOURCE=bigquery picks BigQuery, and
  * anything else F3 Nation's API. Neither ever falls back to the other.

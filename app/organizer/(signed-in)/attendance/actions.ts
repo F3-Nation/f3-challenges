@@ -4,10 +4,12 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
+import { runAttendanceSync } from "@/app/lib/attendance-run";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
 import { CENTRAL, localToday } from "@/app/lib/dates";
-import { attendanceSource } from "@/app/lib/f3-bigquery";
+import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
+import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { eventAttendance, pax, season } from "@/db/schema";
 
@@ -30,7 +32,7 @@ const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
-const noKey = (name: string): Failed => ({ ok: false, reason: `No F3 Nation key is set yet. It goes in the server's settings (SSM) as ${name}.` });
+const noKey = (name: Parameters<typeof missingKeyText>[0]): Failed => ({ ok: false, reason: `${missingKeyText(name)} It goes in the server's settings (SSM) as ${name}.` });
 
 /** Postgres error 23505 is a unique index refusing a repeat. */
 function isRepeat(e: unknown) {
@@ -55,6 +57,25 @@ export async function setModeAction(_: unknown, form: FormData): Promise<Done> {
   if (!rows.length) return { ok: false, reason: "That season is not here." };
   revalidatePath("/organizer", "layout");
   return { ok: true };
+}
+
+export type RunDone = Done<{ workouts: number; added: number; removed: number }>;
+
+/**
+ * The nightly sync, run now. It does not run the awards, and writes no ledger
+ * row. Two runs at once are safe: the sync takes a database lock.
+ */
+export async function runSyncAction(_: unknown, form: FormData): Promise<RunDone> {
+  const input = z.object({ requestId }).safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  await requireOrganizer();
+  const db = getDb();
+  const { body } = await runAttendanceSync(db, await currentSeason(db));
+  // A failed run is recorded too, and the page shows it.
+  revalidatePath("/organizer", "layout");
+  if (!body.ran) return { ok: false, reason: String(body.reason ?? body.error) };
+  return { ok: true, workouts: Number(body.workouts), added: Number(body.added), removed: Number(body.removed) };
 }
 
 export type KeyTestDone = Done<KeyTest & { from: string; to: string }>;
@@ -134,7 +155,7 @@ export async function unlinkPaxAction(_: unknown, form: FormData): Promise<Done>
 }
 
 /**
- * Accepts the held removals an organizer was shown, once. The next daily run
+ * Accepts the held removals an organizer was shown, once. The next run
  * removes exactly that set. If the set has changed by then, it holds the new one.
  */
 export async function acceptRemovalsAction(_: unknown, form: FormData): Promise<Done> {

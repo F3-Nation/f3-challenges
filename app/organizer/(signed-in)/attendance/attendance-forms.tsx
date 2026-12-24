@@ -1,47 +1,52 @@
 "use client";
 
-import { CaretDown } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keyChecks, type Candidate } from "@/app/lib/attendance-checks";
 import { shortDay } from "@/app/lib/log-lines";
-import { OrgForm, labelClass } from "../org-form";
-import { acceptRemovalsAction, findF3NamesAction, keyTestAction, linkPaxAction, setModeAction, unlinkPaxAction } from "./actions";
+import { OrgForm } from "../org-form";
+import { Select } from "../select";
+import {
+  acceptRemovalsAction,
+  findF3NamesAction,
+  keyTestAction,
+  linkPaxAction,
+  runSyncAction,
+  setModeAction,
+  unlinkPaxAction,
+} from "./actions";
 
 type RosterPax = { id: string; name: string };
 
 const workoutsText = (n: number) => `${n} ${n === 1 ? "workout" : "workouts"}`;
 
-/** WebKit ignores min-height on a native select, so it is drawn by hand, as on the log page. */
-function Select({ id, name, label, defaultValue, children }: { id: string; name: string; label: string; defaultValue: string; children: ReactNode }) {
+/** The nightly sync, run now. `off` says why it cannot run, and the button waits. */
+export function RunNow({ off }: { off: string | null }) {
   return (
-    <>
-      <label htmlFor={id} className={`${labelClass} wrap-anywhere`}>
-        {label}
-      </label>
-      <div className="relative">
-        <select
-          id={id}
-          name={name}
-          defaultValue={defaultValue}
-          className="h-11 w-full appearance-none rounded-xl border-2 border-line-strong bg-raised pl-3 pr-9 text-base"
-        >
-          {children}
-        </select>
-        <CaretDown
-          size={18}
-          weight="bold"
-          aria-hidden
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted"
-        />
-      </div>
-    </>
+    <OrgForm
+      action={runSyncAction}
+      label="Run it now"
+      disabled={off !== null}
+      describedBy={off ? "run-off" : undefined}
+      done={(r) => (
+        <p role="status" className="font-semibold text-ok-ink">
+          Done. {workoutsText(r.workouts)}, {r.added} new {r.added === 1 ? "row" : "rows"}
+          {r.removed > 0 && `, ${r.removed} removed`}.
+        </p>
+      )}
+    >
+      {off && (
+        <p id="run-off" className="text-sm font-semibold">
+          {off}
+        </p>
+      )}
+    </OrgForm>
   );
 }
 
 /** Off or shadow. Phase 11 adds on. A closed select cannot wrap, so each choice fits a phone. */
 export function ModeForm({ seasonId, mode }: { seasonId: string; mode: "off" | "shadow" }) {
   return (
-    <OrgForm action={setModeAction} label="Save mode">
+    <OrgForm action={setModeAction} label="Save mode" outline>
       <input type="hidden" name="seasonId" value={seasonId} />
       <Select id="autopilot-mode" name="mode" label="Mode" defaultValue={mode}>
         <option value="off">Off: the sync does nothing</option>
@@ -56,6 +61,7 @@ export function KeyTestForm() {
     <OrgForm
       action={keyTestAction}
       label="Run key test"
+      outline
       done={(r) => {
         const checks = keyChecks(r);
         const go = checks.every((c) => c.go);
@@ -100,6 +106,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
       <OrgForm
         action={findF3NamesAction}
         label="Find F3 names"
+        outline
         onSaved={(r) => setFound({ candidates: r.candidates, roster })}
         done={(r) =>
           r.candidates.length === 0 ? (
@@ -125,7 +132,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
                     (F3 user {c.userId}, {workoutsText(c.workouts)})
                   </span>
                 </p>
-                <OrgForm action={linkPaxAction} label={`Link ${c.f3Name}`} className="mt-2 space-y-3">
+                <OrgForm action={linkPaxAction} label={`Link ${c.f3Name}`} outline className="mt-2 space-y-3">
                   <input type="hidden" name="f3UserId" value={c.userId} />
                   <Select id={`link-${c.userId}`} name="paxId" label={`Roster name for ${c.f3Name}`} defaultValue={same?.id ?? ""}>
                     <option value="">Pick a PAX</option>
@@ -171,6 +178,7 @@ export function LinkedList({ linked }: { linked: { id: string; name: string; f3U
             <OrgForm
               action={unlinkPaxAction}
               label={`Unlink ${p.name}`}
+              outline
               className="flex max-w-full flex-wrap items-center gap-3"
               confirm={`Unlink ${p.name}? Their attendance rows are marked removed.`}
               onSaved={() => setUnlinked((u) => ({ name: p.name, n: (u?.n ?? 0) + 1 }))}
@@ -195,14 +203,15 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
   if (accepted)
     return (
       <p ref={message} tabIndex={-1} role="status" className="font-semibold text-ok-ink">
-        Accepted. The next daily run removes exactly these rows, once.
+        Accepted. The next run removes exactly these rows, once.
       </p>
     );
   return (
     <OrgForm
       action={acceptRemovalsAction}
       label="Accept these removals"
-      confirm="Accept these removals? The next daily run removes exactly these rows, once."
+      outline
+      confirm="Accept these removals? The next run removes exactly these rows, once."
       onSaved={() => setPressed(true)}
     >
       <input type="hidden" name="fingerprint" value={fingerprint} />

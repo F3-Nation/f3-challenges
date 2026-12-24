@@ -18,7 +18,8 @@ import {
 } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
 import { counterDetails, goalDetails, lineDetail, Meter, pointsText, ROW, ROW_BUTTON, RowText, RowWords } from "@/app/log/log-line";
-import { OrgForm, field, labelClass } from "../org-form";
+import { OrgForm } from "../org-form";
+import { field, labelClass } from "../styles";
 import {
   addRuleAction,
   createSpecialAction,

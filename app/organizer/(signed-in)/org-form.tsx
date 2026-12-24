@@ -5,6 +5,13 @@ import { newRequestId } from "@/app/lib/request-id";
 
 const NOT_SAVED = "That did not save. Check your signal and press the button again. A second press will not count twice.";
 
+/**
+ * Request ids of presses with no answer yet, by what was sent. A form in a sheet
+ * is gone once the sheet is closed; the same entry typed again must still carry
+ * the id of the press that may have saved.
+ */
+const unanswered = new Map<string, string>();
+
 type Outcome = { ok: true } | { ok: false; reason: string; revert?: string[] };
 
 /** Puts the named fields back to the value the page was drawn with: the saved one. */
@@ -38,9 +45,12 @@ export function OrgForm<R extends Outcome>({
   ariaLabel,
   onSaved,
   check,
+  disabled = false,
+  buttonClass,
+  describedBy,
 }: {
   action: (prev: unknown, form: FormData) => Promise<R>;
-  label: string;
+  label: ReactNode;
   children?: ReactNode;
   done?: (result: Extract<R, { ok: true }>) => ReactNode;
   className?: string;
@@ -56,6 +66,11 @@ export function OrgForm<R extends Outcome>({
   outline?: boolean;
   /** The button's full name, when `label` alone does not say what it acts on. */
   ariaLabel?: string;
+  disabled?: boolean;
+  /** Replaces the button's look, such as a whole row. */
+  buttonClass?: string;
+  /** The id of text that says more about the button, such as why it is off. */
+  describedBy?: string;
   /** Runs after a save, with what came back. */
   onSaved?: (result: Extract<R, { ok: true }>) => void;
 }) {
@@ -70,6 +85,7 @@ export function OrgForm<R extends Outcome>({
     try {
       const result = await action(null, form);
       if (result.ok) {
+        for (const [sent, id] of unanswered) if (id === request.current) unanswered.delete(sent);
         request.current = null;
         if (clearOnSave) formRef.current?.reset();
         onSaved?.(result as Extract<R, { ok: true }>);
@@ -93,7 +109,9 @@ export function OrgForm<R extends Outcome>({
     if (confirm && !window.confirm(confirm)) return;
     // Set here, not when the save starts: a second press that lands before the
     // first one returns carries the same id, so the server answers it with the first result.
-    request.current ??= newRequestId();
+    const sent = JSON.stringify([typeof label === "string" ? label : "", ...form]);
+    request.current ??= unanswered.get(sent) ?? newRequestId();
+    unanswered.set(sent, request.current);
     form.set("requestId", request.current);
     startTransition(() => run(form));
   }
@@ -125,15 +143,19 @@ export function OrgForm<R extends Outcome>({
   }, [state]);
 
   return (
-    <form ref={formRef} onSubmit={submit} onChange={forget} className={className}>
+    <form ref={formRef} onSubmit={submit} onChange={forget} aria-busy={pending} className={className}>
       {children}
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || disabled}
         aria-label={pending ? undefined : ariaLabel}
-        className={`min-h-11 max-w-full rounded-xl px-5 font-semibold wrap-anywhere disabled:opacity-60 ${
-          outline ? "border-2 border-line-strong" : "bg-accent text-on-accent"
-        }`}
+        aria-describedby={describedBy}
+        className={
+          buttonClass ??
+          `min-h-11 max-w-full rounded-xl px-5 font-semibold wrap-anywhere disabled:opacity-60 ${
+            outline ? "border-2 border-line-strong" : "bg-accent text-on-accent"
+          }`
+        }
       >
         {pending ? "Saving" : label}
       </button>
@@ -157,6 +179,3 @@ export function OrgForm<R extends Outcome>({
     </form>
   );
 }
-
-export const field = "min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
-export const labelClass = "block text-sm font-semibold text-ink";

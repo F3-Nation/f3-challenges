@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { importRosterAction } from "../../actions";
 import { CopyLink } from "../../copy-link";
-import { OrgForm, field, labelClass } from "../../org-form";
+import { OrgForm } from "../../org-form";
+import { field, labelClass } from "../../styles";
 
 /**
  * Paste names, one per line. The links come back once and are not stored, so
