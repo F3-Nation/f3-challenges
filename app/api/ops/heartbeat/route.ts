@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db/client";
 import { heartbeat } from "@/db/schema";
 
-// The nightly backup job (a separate private repo) calls this when its dump has
+// The nightly backup job (ops/backup/nightly.sh) calls this when its dump has
 // restored and matched. POST only: any other method gets 405 from Next.
 const Body = z.object({
   job: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/, "job must be a short lowercase name"),
