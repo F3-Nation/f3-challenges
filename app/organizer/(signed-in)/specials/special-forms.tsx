@@ -149,7 +149,7 @@ function CapFields({
             inputMode="numeric"
             value={capCount}
             onChange={(e) => setCapCount(e.target.value)}
-            className={field}
+            className={`mt-1 ${field}`}
           />
         </div>
         <div className="min-w-0 flex-1">
@@ -664,7 +664,7 @@ function DayFields({
               aria-describedby="days-note"
               value={b.value}
               onChange={(e) => b.set(e.target.value)}
-              className={field}
+              className={`mt-1 ${field}`}
             />
           </div>
         ))}

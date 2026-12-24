@@ -1,6 +1,6 @@
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { addOrganizer, clearLists, MAIN, plantLists, run } from "./db";
-import { expect, signInOrganizer, test } from "./fixtures";
+import { expect, expectRingClearsLabel, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
 test("organizer forms keep what was typed when a save is refused, a correction can take points away, and the attendance sync switches to shadow", async ({ page }) => {
@@ -32,6 +32,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   const rows = page.getByRole("main").locator("ul li:visible");
   const everyone = await rows.count();
   expect(everyone).toBeGreaterThan(1);
+  await expectRingClearsLabel(page.getByLabel("Find a PAX"));
   await page.getByLabel("Find a PAX").fill("fAKE bRAVO");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Fake Bravo");
@@ -179,6 +180,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // Log for them asks only for what the picked line takes.
   const logFor = page.getByRole("button", { name: /^Log for them/ });
   await logFor.click();
+  // Safari does not count a date box as focused by keyboard, and it still shows the ring.
+  const logDay = sheet.locator('input[type="date"]');
+  await logDay.focus();
+  expect(await logDay.evaluate((el) => getComputedStyle(el).outline)).toMatch(/solid/);
   await sheet.getByLabel("What").selectOption({ label: "Post at an AO" });
   await expect(sheet.getByLabel("AO", { exact: true })).toBeVisible();
   await expect(sheet.getByLabel(/^Amount in /)).toHaveCount(0);
@@ -189,7 +194,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // A void with no reason is refused. With one, the row is voided and says so
   // where the focus lands. This takes back the correction made above.
   const row = page.getByRole("listitem").filter({ hasText: "Note: Fake recount" }).filter({ has: page.getByRole("button", { name: /^Void / }) });
-  await row.getByRole("button", { name: /^Void / }).click();
+  const voidButton = row.getByRole("button", { name: /^Void / });
+  const size = (await voidButton.boundingBox())!;
+  expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+  await voidButton.click();
   await sheet.getByRole("button", { name: "Void this row" }).click();
   await expect(alert("Add a reason.")).toBeVisible();
   await expect(sheet).toBeVisible();

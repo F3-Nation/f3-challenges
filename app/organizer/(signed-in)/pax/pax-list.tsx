@@ -25,7 +25,7 @@ export function PaxList({ rows, newLinks, empty }: { rows: Row[]; newLinks: bool
         autoComplete="off"
         value={find}
         onChange={(e) => setFind(e.target.value)}
-        className={field}
+        className={`mt-1 ${field}`}
       />
       <ul className="mt-2">
         {rows.map((r) => (
