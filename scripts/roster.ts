@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { CENTRAL, addDays, localToday } from "../app/lib/dates";
 import { attendanceSource, missingKeyText } from "../app/lib/f3-bigquery";
 import { linkMessage } from "../app/lib/link-message";
-import { addFromF3 } from "../app/lib/roster";
+import { addFromF3, ROSTER_MAX } from "../app/lib/roster";
 import { readRoster, regionPax, rosterCsv } from "../app/lib/roster-f3";
 import { getDb } from "../db/client";
-import { confirmTarget } from "../db/non-prod-guard";
+import { confirmTarget, namedTarget } from "../db/non-prod-guard";
 
 // Builds the season's roster from F3 Nation's attendance (docs/runbook.md,
 // Building the roster). Both files hold PAX names and the second holds sign-in
@@ -40,22 +40,24 @@ async function list(file: string) {
   if (!found.length) throw new Error("F3 Nation listed nobody. Nothing was written.");
   const real = create(file, rosterCsv(found));
   console.log(`${found.length} PAX with ${MIN_POSTS} or more posts in ${DAYS} days: ${real}`);
+  if (found.length > ROSTER_MAX) console.log(`Add takes ${ROSTER_MAX} at most, so split it into files of that size.`);
   console.log("Delete rows and fix names there. The check column marks names to look at. Then run add.");
 }
 
 async function add(file: string, messages: string, address: string) {
   const site = new URL(address);
   if (site.protocol !== "https:" && site.hostname !== "localhost") throw new Error("The site address must start with https://");
+  namedTarget();
   const roster = readRoster(readFileSync(outsideRepo(file), "utf8"));
   await confirmTarget();
   const real = create(messages, "");
 
   let added = 0;
   const skipped: string[] = [];
-  for (const [i, who] of roster.entries()) {
+  for (const { row, ...who } of roster) {
     const done = await addFromF3(getDb(), who, "system:roster-from-f3");
     if (!done.ok) {
-      skipped.push(`  Row ${i + 2}: ${done.reason}`);
+      skipped.push(`  Row ${row}: ${done.reason}`);
       continue;
     }
     // Written at once: the link is shown nowhere else, so a run cut off keeps the ones it made.

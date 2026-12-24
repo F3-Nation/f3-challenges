@@ -163,7 +163,7 @@ Before a season, the roster comes from F3 Nation: everyone with 2 or more posts 
    ```
 
 2. Open it, delete the rows you do not want and fix names. Keep `f3_user_id` as it is. The `check` column marks names to look at.
-3. With the season loaded, add them. It checks the whole file first, then prints the database host and waits for you to type it back:
+3. With the season loaded, add them. It prints the database and checks the whole file, then waits for you to type the host back. If it says DATABASE_URL is empty, run `aws sso login --profile f3muletown` and start this step again:
 
    ```bash
    DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --profile f3muletown --region us-east-1)" \

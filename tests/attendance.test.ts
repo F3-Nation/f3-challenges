@@ -693,9 +693,9 @@ describe("organizer actions", () => {
     const found = await findPax(db, added.token, "link");
     expect(found).toMatchObject({ name: `Fake New ${tag}`, status: "active" });
 
-    expect(await add(740003, `Fake Again ${tag}`)).toEqual({ ok: false, reason: "That F3 user is already linked to a PAX." });
+    expect(await add(740003, `Fake Again ${tag}`)).toEqual({ ok: false, reason: "That F3 user is already linked to a PAX. For a link, press New link on that PAX." });
     // The same name in another letter case is someone already on the roster, who is not linked by name alone.
-    expect(await add(740004, `FAKE ${LINKER.id} ${tag}`)).toEqual({ ok: false, reason: "Another PAX already has that name. Link them instead." });
+    expect(await add(740004, `FAKE ${LINKER.id} ${tag}`)).toEqual({ ok: false, reason: "Another PAX already has that name. Link them instead, or change the name." });
     expect(await links()).toEqual({ [LINKER.id]: null, [OTHER.id]: null });
     expect(await db.$count(pax, inArray(pax.f3UserId, [740003, 740004]))).toBe(1);
 

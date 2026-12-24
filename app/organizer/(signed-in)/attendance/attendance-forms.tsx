@@ -6,6 +6,7 @@ import { shortDay } from "@/app/lib/log-lines";
 import { CopyLink } from "../copy-link";
 import { OrgForm } from "../org-form";
 import { Select } from "../select";
+import { field, labelClass } from "../styles";
 import {
   acceptRemovalsAction,
   addF3PaxAction,
@@ -177,7 +178,10 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
                     )}
                   >
                     <input type="hidden" name="f3UserId" value={c.userId} />
-                    <input type="hidden" name="name" value={c.f3Name} />
+                    <label htmlFor={`add-${c.userId}`} className={labelClass}>
+                      New PAX name for {c.f3Name}
+                    </label>
+                    <input id={`add-${c.userId}`} name="name" defaultValue={c.f3Name} autoComplete="off" className={field} />
                   </OrgForm>
                 )}
               </li>

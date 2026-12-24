@@ -68,6 +68,6 @@ export async function addFromF3(
   const [linked] = await db.select({ id: pax.id }).from(pax).where(eq(pax.f3UserId, who.userId));
   return {
     ok: false,
-    reason: linked ? "That F3 user is already linked to a PAX." : "Another PAX already has that name. Link them instead.",
+    reason: linked ? "That F3 user is already linked to a PAX. For a link, press New link on that PAX." : "Another PAX already has that name. Link them instead, or change the name.",
   };
 }

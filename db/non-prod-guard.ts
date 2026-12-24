@@ -13,6 +13,17 @@ export async function typeBack(question: string, expected: string): Promise<void
   if (typed.trim() !== expected) throw new Error("Not confirmed");
 }
 
+/**
+ * For a script that must reach the database a person means. An expired AWS
+ * sign-in leaves DATABASE_URL empty, and the local fallback would then look
+ * like success. Says which database it is.
+ */
+export function namedTarget(): void {
+  if (!process.env.DATABASE_URL)
+    throw new Error("DATABASE_URL is empty. Sign in to AWS again and load it. Nothing was changed.");
+  console.log(`Database: ${host()}${new URL(databaseUrl()).pathname}`);
+}
+
 /** For real data: on any other machine, a person types the host back. */
 export async function confirmTarget(): Promise<void> {
   if (isLocal()) return;
