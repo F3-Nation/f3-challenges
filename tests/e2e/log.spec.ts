@@ -195,7 +195,7 @@ test("an Outpost shows 3 points, is never the default, and drops the Q line", as
   await page.goto("/log");
   const today = localToday(BEHIND);
   await expect(aoRow(page)).not.toContainText(OUTPOST_AO.name);
-  await expect(row(page, "Post at AO_Outpost")).toHaveCount(0);
+  await expect(row(page, "Outpost")).toHaveCount(0);
   await aoRow(page).click();
   await expect(sheet(page).getByRole("button", { name: new RegExp(`^${OUTPOST_AO.name}\\s*3 points`) })).toBeVisible();
   await expect(sheet(page).getByRole("button", { name: /^Fake AO East\s*1 point$/ })).toBeVisible();

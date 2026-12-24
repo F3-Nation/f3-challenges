@@ -3,7 +3,7 @@ import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
 import { addDays, isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
-import { longDay } from "./log-lines";
+import { longDay, rulesOn } from "./log-lines";
 import {
   ALREADY_LOGGED,
   checkRule,
@@ -23,6 +23,9 @@ import {
 // What an organizer can do to a challenge: make one, price it, change its words
 // and dates, show it and hide it. None of these writes to the ledger, so no
 // PAX's total can move. A price is a new `activity_rule` version, never an edit.
+// Each runs in its own transaction, or in a savepoint of the caller's: it
+// returns a refusal and does not throw, so a caller that saves several parts
+// must throw to undo the rest.
 
 export type SpecialResult<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
 const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
@@ -223,8 +226,15 @@ async function madeBy(db: Db | Tx, requestId: string | undefined) {
   return row ?? null;
 }
 
-/** A new special. It starts hidden, and stays hidden until `publish`. */
-export async function createActivity(db: Db, input: NewActivity, now = new Date()): Promise<SpecialResult<{ id: string }>> {
+/**
+ * A new special. It starts hidden, and stays hidden until `publish`. `repeated`
+ * means an earlier press made it, and nothing in this one was saved.
+ */
+export async function createActivity(
+  db: Db | Tx,
+  input: NewActivity,
+  now = new Date(),
+): Promise<SpecialResult<{ id: string; repeated: boolean }>> {
   const name = input.name.trim();
   const hint = input.hint.trim();
   const kind = input.kind ?? "claim";
@@ -233,7 +243,7 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
     return await db.transaction(async (tx) => {
       // Before the name check: the first press already took this name.
       const earlier = await madeBy(tx, input.requestId);
-      if (earlier) return { ok: true, id: earlier.id };
+      if (earlier) return { ok: true, id: earlier.id, repeated: true };
       const [s] = await tx.select().from(season).where(eq(season.id, input.seasonId));
       if (!s) return no("That season is not here.");
       const bad =
@@ -280,7 +290,7 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
         // Throwing rolls the new activity back with it.
         if (!priced.ok) throw new Refused(priced.reason);
       }
-      return { ok: true, id: a.id };
+      return { ok: true, id: a.id, repeated: false };
     });
   } catch (e) {
     if (e instanceof Refused) return no(e.message);
@@ -290,7 +300,7 @@ export async function createActivity(db: Db, input: NewActivity, now = new Date(
     if (index === null) throw e;
     // The same press arrived twice at once, and the other one saved it.
     const earlier = await madeBy(db, input.requestId);
-    if (earlier) return { ok: true, id: earlier.id };
+    if (earlier) return { ok: true, id: earlier.id, repeated: true };
     // A name that differs only in case also gives the same id, so that index
     // may be the one that refused it.
     if (index === NAME_INDEX || (await nameTaken(db, input.seasonId, name))) return no(NAME_TAKEN);
@@ -306,7 +316,7 @@ export type RuleChange = RuleInput & {
 };
 
 /** Prices an activity, or changes its price or cap from a date. */
-export async function addRule(db: Db, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
+export async function addRule(db: Db | Tx, input: RuleChange, now = new Date()): Promise<SpecialResult<{ ruleId: string; repeated: boolean }>> {
   const bad = checkRule(input);
   if (bad) return no(bad);
   try {
@@ -324,11 +334,63 @@ export async function addRule(db: Db, input: RuleChange, now = new Date()): Prom
 }
 
 /**
+ * Whether a special still holds exactly what this press sent. A press that
+ * arrives twice does; one that was changed after a lost answer does not.
+ */
+export async function savedAs(db: Db | Tx, id: string, input: NewActivity, live: boolean): Promise<boolean> {
+  const [a] = await db.select().from(activity).where(eq(activity.id, id));
+  const rules = await db.select().from(activityRule).where(eq(activityRule.activityId, id));
+  const { rule } = input;
+  const samePrice = rule
+    ? rules.length === 1 &&
+      rules[0].points === rule.points &&
+      rules[0].capCount === rule.capCount &&
+      rules[0].capPeriod === rule.capPeriod &&
+      rules[0].target === (rule.target ?? null) &&
+      (rule.effectiveFrom === undefined || rules[0].effectiveFrom === rule.effectiveFrom)
+    : rules.length === 0;
+  return (
+    samePrice &&
+    a.name === input.name.trim() &&
+    a.hint === input.hint.trim() &&
+    a.kind === (input.kind ?? "claim") &&
+    a.unit === (input.unit ?? null) &&
+    a.startsOn === input.startsOn &&
+    a.endsOn === input.endsOn &&
+    a.noteRequired === input.noteRequired &&
+    a.status === (live ? "published" : "draft")
+  );
+}
+
+/**
+ * Pays from the day the special opens, when that is before its first price: the
+ * price of the first priced day starts then instead. Only for one no PAX has
+ * logged, as any new price that starts in the past is.
+ */
+export async function payFromOpening(
+  db: Db | Tx,
+  input: { activityId: string; actor: string },
+  now = new Date(),
+): Promise<SpecialResult> {
+  return db.transaction(async (tx) => {
+    const found = await lockActivity(tx, input.activityId);
+    if (!found) return no("That challenge is not here.");
+    const { a, s } = found;
+    const rules = await tx.select().from(activityRule).where(eq(activityRule.activityId, a.id));
+    const first = rules.map((r) => r.effectiveFrom).sort().at(0);
+    const opens = a.startsOn ?? s.startsOn;
+    if (first === undefined || opens >= first) return { ok: true };
+    const { points, capCount, capPeriod, target } = rulesOn(rules, first).get(a.id)!;
+    return insertRule(tx, a, s, { points, capCount, capPeriod, target, effectiveFrom: opens }, input.actor, now);
+  });
+}
+
+/**
  * One tap, or adds up to a target in `unit`. The type can change only while
  * the challenge has no points: after that the database refuses, and so does this.
  */
 export async function setKind(
-  db: Db,
+  db: Db | Tx,
   input: { activityId: string; kind: "claim" | "counter"; unit: string | null; actor: string },
 ): Promise<SpecialResult> {
   const unit = input.kind === "counter" ? (input.unit ?? "").trim() : null;
@@ -365,7 +427,7 @@ export type Details = {
 };
 
 /** Words, dates and the note box. Never touches a rule, so no points move. */
-export async function updateDetails(db: Db, input: Details): Promise<SpecialResult> {
+export async function updateDetails(db: Db | Tx, input: Details): Promise<SpecialResult> {
   const name = input.name.trim();
   const hint = input.hint.trim();
   try {
@@ -397,7 +459,7 @@ export async function updateDetails(db: Db, input: Details): Promise<SpecialResu
 }
 
 /** Shows the activity on the log page. It needs a name, a price and dates inside the season. */
-export async function publish(db: Db, input: { activityId: string; actor: string }): Promise<SpecialResult> {
+export async function publish(db: Db | Tx, input: { activityId: string; actor: string }): Promise<SpecialResult> {
   return db.transaction(async (tx) => {
     const found = await lockActivity(tx, input.activityId);
     if (!found) return no("That challenge is not here.");
@@ -420,7 +482,7 @@ export async function publish(db: Db, input: { activityId: string; actor: string
 }
 
 /** Hides the activity from the log page. Every point already earned stays. */
-export async function retire(db: Db, input: { activityId: string; actor: string }): Promise<SpecialResult> {
+export async function retire(db: Db | Tx, input: { activityId: string; actor: string }): Promise<SpecialResult> {
   return db.transaction(async (tx) => {
     const found = await lockActivity(tx, input.activityId);
     if (!found) return no("That challenge is not here.");
