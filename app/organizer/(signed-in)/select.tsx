@@ -11,7 +11,7 @@ export function Select({ label, id, ...rest }: { label: string; id: string } & O
       <label htmlFor={id} className={`${labelClass} wrap-anywhere`}>
         {label}
       </label>
-      <div className="relative">
+      <div className="relative mt-1">
         <select
           id={id}
           {...rest}
