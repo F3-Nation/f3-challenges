@@ -413,9 +413,9 @@ describe("corrections", () => {
     expect(rows.find((r) => r.kind === "void")).toMatchObject({ voidsId: logged.id, note: "wrong man", actor: `org:${me.id}`, points: -1 });
     expect(await total()).toBe(0);
 
-    expect(await actions.adjustAction(null, form({ paxId: id, direction: "take", points: "3", day: TODAY, note: "recount", ...rid() })))
+    expect(await actions.adjustAction(null, form({ paxId: id, direction: "add", points: "3", day: TODAY, note: "recount", ...rid() })))
       .toEqual({ ok: true });
-    expect(await total()).toBe(-3);
+    expect(await total()).toBe(3);
     const [fix] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.kind, "adjust")).orderBy(ledgerEntry.createdAt).limit(1);
     expect(fix.source).toBe("organizer");
   });
@@ -428,9 +428,12 @@ describe("corrections", () => {
     ["add", "50", 50],
   ])("%s with %j in the box saves %i", async (direction, box, saved) => {
     const id = await newPax("Box");
+    // Something to take from: a total cannot go below 0.
+    if (direction === "take") await actions.adjustAction(null, form({ paxId: id, direction: "add", points: "50", day: TODAY, note: "start", ...rid() }));
+    const before = (await totals(db, SEASON, [id])).at(0)?.points ?? 0;
     expect(await actions.adjustAction(null, form({ paxId: id, direction, points: box, day: TODAY, note: "box", ...rid() })))
       .toEqual({ ok: true });
-    expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(saved);
+    expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(before + saved);
   });
 
   it("gives a PAX one post credit a day at an AO, because a second AO differing only in case cannot exist", async () => {
@@ -509,7 +512,30 @@ describe("adjust", () => {
 
   it.each([50, -50, 1, -1])("accepts %s points", async (points) => {
     const input = await base();
+    if (points < 0) await adjust(db, { ...input, points: 50, requestId: randomUUID() }, NOW);
     expect(await adjust(db, { ...input, points }, NOW)).toMatchObject({ ok: true, repeated: false });
+  });
+
+  it("takes a total down to 0 and no further, and answers a retry of the last one as saved", async () => {
+    const input = await base();
+    const take = (points: number, requestId = randomUUID()) => adjust(db, { ...input, points, requestId }, NOW);
+    const total = async () => (await totals(db, SEASON, [input.paxId])).at(0)?.points ?? 0;
+    expect(await take(-1)).toEqual({ ok: false, reason: "There are no points to take away." });
+    await take(6);
+    expect(await take(-7)).toEqual({ ok: false, reason: "That would take the total below 0. Take away 6 or fewer." });
+    expect(await total()).toBe(6);
+    const last = randomUUID();
+    expect(await take(-6, last)).toMatchObject({ ok: true, repeated: false });
+    expect(await take(-6, last)).toMatchObject({ ok: true, repeated: true });
+    expect(await total()).toBe(0);
+  });
+
+  it("two corrections at once cannot take a total below 0 together", async () => {
+    const input = await base();
+    await adjust(db, { ...input, points: 6 }, NOW);
+    const both = await Promise.all([-4, -4].map((points) => adjust(db, { ...input, points, requestId: randomUUID() }, NOW)));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect((await totals(db, SEASON, [input.paxId])).at(0)?.points).toBe(2);
   });
 
   it("refuses a day outside every season, a day to come, and a PAX who is not there", async () => {
