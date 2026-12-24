@@ -973,9 +973,9 @@ test("a PAX with something logged does not see the privacy sentence on Log", asy
 test("marking a goal done moves nothing, and puts Undo clear of the tap", async ({ page }) => {
   await page.goto("/log");
   await openFold(page, "Season goals");
-  const goal = row(page, "Read the New Testament");
-  const mark = goal.getByRole("button", { name: /^Mark Read the New Testament/ });
-  const next = row(page, "Read Freed to Lead");
+  const goal = row(page, "Read Freed to Lead");
+  const mark = goal.getByRole("button", { name: /^Mark Read Freed to Lead/ });
+  const next = row(page, "Q a Q-Source");
   await mark.scrollIntoViewIfNeeded();
   const tapped = (await mark.boundingBox())!;
   const below = (await next.boundingBox())!.y;
@@ -995,7 +995,7 @@ test("marking a goal done moves nothing, and puts Undo clear of the tap", async 
   expect(await saving.boundingBox()).toEqual(tapped);
   release();
 
-  const undo = goal.getByRole("button", { name: /^Undo Read the New Testament/ });
+  const undo = goal.getByRole("button", { name: /^Undo Read Freed to Lead/ });
   await expect(undo).toBeVisible();
   const box = (await undo.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(tapped.x);
