@@ -32,8 +32,10 @@ body::before {
     line-height: 1.1;
   }
 
-  /* A control's own outline classes win over this, such as an inset ring on a tab. */
-  :focus-visible {
+  /* A control's own outline classes win over this, such as an inset ring on a tab.
+     Safari never matches :focus-visible on a date box. */
+  :focus-visible,
+  input[type="date"]:focus {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
   }

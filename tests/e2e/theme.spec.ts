@@ -99,6 +99,11 @@ test("a field with no ring of its own shows the ink ring, and a tab keeps its in
   expect(await ring(code)).toEqual(["solid", "2px", "2px", true]);
 
   await signIn(page, process.env.E2E_TOKEN_MAIN);
+  // The date box is see-through, so its label wears the ring.
+  const week = page.locator("label").filter({ has: page.locator('input[type="date"]') });
+  await week.locator("input").focus();
+  expect(await ring(week)).toEqual(["solid", "2px", "0px", true]);
+
   const tab = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Me", exact: true });
   // As if from the keyboard: Safari's Tab key skips links.
   await tab.evaluate((el) => el.focus({ focusVisible: true } as FocusOptions));

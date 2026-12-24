@@ -179,6 +179,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // Log for them asks only for what the picked line takes.
   const logFor = page.getByRole("button", { name: /^Log for them/ });
   await logFor.click();
+  // Safari does not count a date box as focused by keyboard, and it still shows the ring.
+  const logDay = sheet.locator('input[type="date"]');
+  await logDay.focus();
+  expect(await logDay.evaluate((el) => getComputedStyle(el).outline)).toMatch(/solid/);
   await sheet.getByLabel("What").selectOption({ label: "Post at an AO" });
   await expect(sheet.getByLabel("AO", { exact: true })).toBeVisible();
   await expect(sheet.getByLabel(/^Amount in /)).toHaveCount(0);
