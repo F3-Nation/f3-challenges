@@ -119,14 +119,18 @@ export async function signIn(page: Page, token: string | undefined) {
 export const comeBackToFront = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
-/** Focuses a field and expects its ring to stay clear of the label above it. */
+/** Focuses a field and expects its ring to be drawn, clear of the label above it. */
 export async function expectRingClearsLabel(field: Locator) {
   await field.focus();
-  const gap = await field.evaluate((el: HTMLInputElement) => {
+  const { drawn, gap } = await field.evaluate((el: HTMLInputElement) => {
     const s = getComputedStyle(el);
     const ring = Number.parseFloat(s.outlineWidth) + Number.parseFloat(s.outlineOffset);
-    return el.getBoundingClientRect().top - ring - el.labels![0].getBoundingClientRect().bottom;
+    return {
+      drawn: `${s.outlineStyle} ${s.outlineWidth}`,
+      gap: el.getBoundingClientRect().top - ring - el.labels![0].getBoundingClientRect().bottom,
+    };
   });
+  expect(drawn).toBe("solid 2px");
   expect(gap).toBeGreaterThan(-0.5); // a rounded pixel, not the 4 px ring
 }
 
