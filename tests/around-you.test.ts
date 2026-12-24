@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aroundYou, namesOf } from "@/app/lib/around-you";
+import { aroundYou, gapOf, namesOf } from "@/app/lib/around-you";
 import type { BoardRow } from "@/app/lib/board";
 
 const NEXT = "9 to Silver";
@@ -93,4 +93,8 @@ describe("aroundYou", () => {
     expect(results.length).toBeGreaterThan(6);
     expect(JSON.stringify(results).toLowerCase()).not.toMatch(/last|behind you by|chas/);
   });
+});
+
+it("says how far another total is from yours", () => {
+  expect([gapOf(7, 5), gapOf(5, 7), gapOf(5, 5)]).toEqual(["2 ahead", "2 back", "Tied with you"]);
 });

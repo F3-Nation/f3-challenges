@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { namesOf } from "@/app/lib/around-you";
+import { gapOf, namesOf } from "@/app/lib/around-you";
 import { addDays, localToday } from "@/app/lib/dates";
 import { hashSecret } from "@/app/lib/ids";
 import { longDay } from "@/app/lib/log-lines";
@@ -223,4 +223,36 @@ test("a PAX waiting for approval sees one sentence and no other name, as a page 
   await page.goto("/board");
   await expect(page.getByText(sentence)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Board" })).toBeVisible();
+});
+
+test("a PAX pins another from their page, sees them on the Board, and unpins", async ({ page }) => {
+  const id = await plant(`Fake Board Pinner ${crypto.randomUUID().slice(0, 6)}`, 20);
+  const pinned = page.getByRole("heading", { name: "Pinned" }).locator("..");
+  const empty = "Open any PAX and pin them to track them here. Only you see your pins.";
+  try {
+    await signInAs(page, id);
+    await page.goto("/board");
+    await expect(pinned).toContainText(empty);
+
+    await page.goto("/pax/fake-pax-2");
+    // By keyboard: the button keeps focus through the save. Safari does not focus a tapped button at all.
+    await page.getByRole("button", { name: "Pin to track Fake Bravo" }).press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: /^Pinned$/ })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Unpin Fake Bravo" })).toBeFocused();
+
+    await page.getByRole("link", { name: "Back to Board" }).click();
+    await page.waitForURL("**/board");
+    const theirs = (await standings()).find((r) => r.id === "fake-pax-2")!.points;
+    await expect(pinned.getByRole("listitem")).toHaveCount(1);
+    await expect(pinned.getByRole("listitem")).toContainText(`Fake Bravo${gapOf(theirs, 20)}${theirs}`);
+    await pinned.getByRole("link", { name: /Fake Bravo/ }).click();
+    await page.waitForURL("**/pax/fake-pax-2");
+
+    await page.getByRole("button", { name: "Unpin Fake Bravo" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^Unpinned$/ })).toBeAttached();
+    await page.goto("/board");
+    await expect(pinned).toContainText(empty);
+  } finally {
+    await hide(id);
+  }
 });

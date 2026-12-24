@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeAll, expect, it } from "vitest";
 import { getDb } from "@/db/client";
-import { activity, activityRule, season } from "@/db/schema";
+import { activity, activityRule, pax, paxPin, season } from "@/db/schema";
 
 const db = getDb();
 const why = (pattern: RegExp) => (e: unknown) =>
@@ -47,4 +47,11 @@ it("refuses a target on a claim, and a type change after pricing", async () => {
   await expect(
     db.update(activity).set({ kind: "counter", unit: "miles" }).where(eq(activity.id, id)),
   ).rejects.toSatisfy(why(/type cannot change/));
+});
+it("keeps one pin for each pair, and none on yourself", async () => {
+  const [a, b] = [randomUUID(), randomUUID()];
+  await db.insert(pax).values([{ id: a, name: a }, { id: b, name: b }]);
+  await db.insert(paxPin).values({ paxId: a, pinnedPaxId: b });
+  await expect(db.insert(paxPin).values({ paxId: a, pinnedPaxId: b })).rejects.toSatisfy(why(/pax_pin_pax_id_pinned_pax_id_pk/));
+  await expect(db.insert(paxPin).values({ paxId: a, pinnedPaxId: a })).rejects.toSatisfy(why(/pax_pin_self_ck/));
 });
