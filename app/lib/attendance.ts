@@ -463,6 +463,14 @@ export async function syncStatus(db: Db, season: { autopilot: Mode; autopilotSin
 const SWITCHED: Record<Mode, string> = { off: "off", shadow: "to shadow", on: "on" };
 const hoursText = (h: number) => (h === 0 ? "under an hour" : plural(h, "hour", "hours"));
 
+/** The status in a few words, for the row on More. */
+export function syncShort(s: SyncStatus): string {
+  if (s.mode === "off") return "Off";
+  if (s.stale) return "Stopped. Check it";
+  if (s.failed) return "The last run failed";
+  return s.none ? "Waiting for its first run" : `Last run ${hoursText(s.quietHours)} ago`;
+}
+
 /**
  * One sentence for the Attendance page. Red only when a run that should have
  * happened did not. Null is no season, which has nothing to sync. A good run

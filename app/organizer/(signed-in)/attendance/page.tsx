@@ -1,14 +1,16 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { compare, removalHold, RUNS_AT, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
+import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { attendanceSource } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
+import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
-import { AcceptRemovals, KeyTestForm, LinkedList, LinkFinder, ModeForm } from "./attendance-forms";
+import { AcceptRemovals, KeyTestForm, LinkedList, LinkFinder, ModeForm, RunNow } from "./attendance-forms";
 
 export const metadata: Metadata = {
   title: "Attendance | Iron Clad 2027",
@@ -35,7 +37,8 @@ export default async function Attendance() {
   if (!s) {
     return (
       <main>
-        <h1 className="text-2xl font-black">Attendance</h1>
+        <BackLink href="/organizer/more">More</BackLink>
+        <h1 className="text-3xl">Attendance</h1>
         <p className="mt-1 text-ink-muted">No season is loaded.</p>
       </main>
     );
@@ -48,11 +51,15 @@ export default async function Attendance() {
   const window = syncRange(today);
   const range = { from: window.from > s.startsOn ? window.from : s.startsOn, to: window.to };
   const shown = range.from <= range.to ? await compare(db, s.id, range) : null;
+  // Run it now syncs the season that is on today, as the nightly run does.
+  const running = await currentSeason(db);
+  const off = !running || running.autopilot === "off" ? "The sync is off." : hasKey ? null : "No F3 Nation key is set yet.";
 
   return (
     <main className="space-y-8">
       <section>
-        <h1 className="text-2xl font-black">Attendance</h1>
+        <BackLink href="/organizer/more">More</BackLink>
+        <h1 className="text-3xl">Attendance</h1>
         <p
           role={line.red ? "alert" : "status"}
           className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${
@@ -61,7 +68,11 @@ export default async function Attendance() {
         >
           {line.text}
         </p>
-        <p className="mt-1 text-ink-muted">
+        <p className="mt-2">It reads backblasts from F3 Nation. PAX can still log, and no points are lost.</p>
+        <div className="mt-3">
+          <RunNow off={off} />
+        </div>
+        <p className="mt-3 text-ink-muted">
           Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
           only records who was at each workout, for linked PAX. No points change.
         </p>

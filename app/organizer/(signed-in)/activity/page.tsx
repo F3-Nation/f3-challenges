@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { localTime } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
@@ -16,11 +16,12 @@ export default async function Activity() {
   const rows = await loadLatestRows(getDb(), 200);
   return (
     <main>
-      <h1 className="text-2xl font-black">Activity</h1>
+      <BackLink href="/organizer/more">More</BackLink>
+      <h1 className="text-3xl">Activity</h1>
       <p className="mt-1 text-ink-muted">The latest 200 rows, newest first, with who made each one.</p>
-      <ul className="mt-4 space-y-2">
+      <ul className="mt-3">
         {rows.map((r) => (
-          <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
+          <li key={r.id} className="border-b border-line py-2 wrap-anywhere">
             <p className="font-semibold">
               {r.paxName}: {r.label}
               {r.aoName ? `, ${r.aoName}` : ""}
@@ -37,11 +38,6 @@ export default async function Activity() {
         ))}
         {rows.length === 0 && <li>Nothing logged yet.</li>}
       </ul>
-      <p className="mt-4">
-        <Link href="/organizer/more" className="inline-flex min-h-11 items-center font-semibold underline">
-          Back to More
-        </Link>
-      </p>
     </main>
   );
 }

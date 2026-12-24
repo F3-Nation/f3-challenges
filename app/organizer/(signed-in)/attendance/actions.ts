@@ -4,10 +4,12 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
+import { runAttendanceSync } from "@/app/lib/attendance-run";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { attendanceSource } from "@/app/lib/f3-bigquery";
+import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { eventAttendance, pax, season } from "@/db/schema";
 
@@ -55,6 +57,25 @@ export async function setModeAction(_: unknown, form: FormData): Promise<Done> {
   if (!rows.length) return { ok: false, reason: "That season is not here." };
   revalidatePath("/organizer", "layout");
   return { ok: true };
+}
+
+export type RunDone = Done<{ workouts: number; added: number }>;
+
+/**
+ * The nightly sync, run now. It does not run the awards, and writes no ledger
+ * row. Two runs at once are safe: the sync takes a database lock.
+ */
+export async function runSyncAction(_: unknown, form: FormData): Promise<RunDone> {
+  const input = z.object({ requestId }).safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  await requireOrganizer();
+  const db = getDb();
+  const { body } = await runAttendanceSync(db, await currentSeason(db));
+  // A failed run is recorded too, and the page shows it.
+  revalidatePath("/organizer", "layout");
+  if (!body.ran) return { ok: false, reason: String(body.reason ?? body.error) };
+  return { ok: true, workouts: Number(body.workouts), added: Number(body.added) };
 }
 
 export type KeyTestDone = Done<KeyTest & { from: string; to: string }>;

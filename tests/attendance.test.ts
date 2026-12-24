@@ -633,6 +633,7 @@ describe("organizer actions", () => {
     ["setModeAction", { seasonId: SEASON, mode: "on" }, "Pick Off or Shadow."],
     ["setModeAction", { seasonId: "../x", mode: "off" }, "That season is not here."],
     ["keyTestAction", { requestId: "" }, "Reload the page and try again."],
+    ["runSyncAction", { requestId: "" }, "Reload the page and try again."],
     ["findF3NamesAction", { requestId: "x y" }, "Reload the page and try again."],
     ["acceptRemovalsAction", { fingerprint: "not-a-hash" }, "Reload the page and try again."],
     ["acceptRemovalsAction", { fingerprint: "a".repeat(64), requestId: "" }, "Reload the page and try again."],
@@ -654,7 +655,8 @@ describe("organizer actions", () => {
       keyTestAction: {},
       findF3NamesAction: {},
       acceptRemovalsAction: { fingerprint: "a".repeat(64) },
-    } as const;
+      runSyncAction: {},
+    } as const satisfies Record<keyof typeof actions, Record<string, string>>;
     const [mode] = await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON));
     for (const [name, fields] of Object.entries(valid)) {
       await expect(actions[name as keyof typeof valid](null, form({ ...rid(), ...fields }))).rejects.toMatchObject({
@@ -729,6 +731,48 @@ describe("organizer actions", () => {
       expect(fake.calls.every((c) => c.method === "GET")).toBe(true);
       expect(await db.$count(eventAttendance)).toBe(0);
     } finally {
+      if (kept === undefined) delete process.env.F3_NATION_API_KEY;
+      else process.env.F3_NATION_API_KEY = kept;
+    }
+  });
+
+  it("Run it now says why it cannot run, records a failure, and on a good run writes no ledger row and no award", async () => {
+    const kept = process.env.F3_NATION_API_KEY;
+    const keptSeason = current.season;
+    const ledger = await ledgerCount();
+    const run = () => actions.runSyncAction(null, form(rid()));
+    const setMode = async (autopilot: "off" | "shadow") => {
+      await db.update(season).set({ autopilot }).where(eq(season.id, SEASON));
+      current.season = (await db.select().from(season).where(eq(season.id, SEASON)))[0];
+    };
+    const beats = () => db.select().from(heartbeat).where(inArray(heartbeat.job, ["attendance", "attendance-failed"]));
+    // The awards would reject if the action ran them.
+    awardsFail.on = true;
+    try {
+      await db.delete(heartbeat).where(inArray(heartbeat.job, ["attendance", "attendance-failed"]));
+      process.env.F3_NATION_API_KEY = KEY;
+      vi.stubGlobal("fetch", () => Promise.reject(new Error("no call may be made")));
+      await setMode("off");
+      expect(await run()).toEqual({ ok: false, reason: "The attendance sync is off." });
+      await setMode("shadow");
+      delete process.env.F3_NATION_API_KEY;
+      expect(await run()).toEqual({ ok: false, reason: "F3_NATION_API_KEY is not set." });
+      expect(await beats()).toEqual([]);
+
+      process.env.F3_NATION_API_KEY = KEY;
+      vi.stubGlobal("fetch", fakeF3({ ...fixtureState(), events: [] }).fetch);
+      const failed = await run();
+      expect(failed).toMatchObject({ ok: false, reason: expect.stringMatching(/^F3 Nation listed no workouts/) as string });
+      expect((await beats()).map((b) => b.job)).toEqual(["attendance-failed"]);
+
+      vi.stubGlobal("fetch", fakeF3(fixtureState(localToday("America/Chicago"))).fetch);
+      expect(await run()).toEqual({ ok: true, workouts: 4, added: 5 });
+      expect(await live()).toHaveLength(5);
+      expect((await beats()).map((b) => b.job).sort()).toEqual(["attendance", "attendance-failed"]);
+      expect(await ledgerCount()).toBe(ledger);
+    } finally {
+      awardsFail.on = false;
+      current.season = keptSeason;
       if (kept === undefined) delete process.env.F3_NATION_API_KEY;
       else process.env.F3_NATION_API_KEY = kept;
     }

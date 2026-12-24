@@ -1,25 +1,51 @@
 import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/app/back-link";
 import { ADJUST_MAX } from "@/app/lib/adjust";
 import { requireOrganizer } from "@/app/lib/auth";
 import { gauntletWaiting, monthName, voidPreviews } from "@/app/lib/awards";
+import { getBoard } from "@/app/lib/board";
 import { localToday } from "@/app/lib/dates";
 import { totals } from "@/app/lib/ledger";
 import { shortDay } from "@/app/lib/log-lines";
 import { loadLoggable, loadPaxHistory, organizerSeason } from "@/app/lib/organizer-view";
+import { placeOf } from "@/app/lib/place";
 import { getDb } from "@/db/client";
 import { ao, pax } from "@/db/schema";
-import { adjustAction, logForPaxAction, renameAction, setStatusAction } from "../../actions";
+import { adjustAction, renameAction, setStatusAction } from "../../actions";
 import { NewLink } from "../../new-link";
-import { OrgForm, field, labelClass } from "../../org-form";
+import { OrgForm } from "../../org-form";
+import { SheetButton } from "../../sheet-button";
+import { field, labelClass, tapRow } from "../../styles";
 import { VoidControl } from "../../void-control";
+import { LogForForm } from "./log-for-form";
 
 export const metadata: Metadata = {
   title: "PAX | Iron Clad 2027",
   robots: { index: false, follow: false },
 };
+
+const STATUS = { active: "Active", pending: "Waiting for approval", hidden: "Hidden" } as const;
+
+const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+
+/** A row that opens a sheet. */
+function SheetRow({ name, detail, sheet }: { name: string; detail?: string; sheet: ReactNode }) {
+  return (
+    <li className="border-b border-line">
+      <SheetButton title={name} className={tapRow} sheet={sheet}>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{name}</span>
+          {detail && <span className="block text-sm text-ink-muted">{detail}</span>}
+        </span>
+        <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+      </SheetButton>
+    </li>
+  );
+}
 
 export default async function OnePax({ params }: { params: Promise<{ id: string }> }) {
   await requireOrganizer();
@@ -28,15 +54,16 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
   const [who] = await db.select().from(pax).where(eq(pax.id, id));
   if (!who) notFound();
   const s = await organizerSeason(db);
-  const [history, loggable, aos, total, waiting] = s
+  const [history, loggable, aos, total, waiting, board] = s
     ? await Promise.all([
         loadPaxHistory(db, id, s.id),
         loadLoggable(db, s.id),
-        db.select().from(ao).where(eq(ao.active, true)).orderBy(ao.name),
+        db.select({ id: ao.id, name: ao.name }).from(ao).where(eq(ao.active, true)).orderBy(ao.name),
         totals(db, s.id, [id]),
         gauntletWaiting(db, id, s.id),
+        getBoard(db, s.id),
       ])
-    : [[], [], [], [], null];
+    : [[], [], [], [], null, []];
   // For each 6 Pack or Gauntlet the evaluator paid, and each post one of them
   // used: what a void would take back and what would pay in its place.
   const previews = s ? await voidPreviews(db, id, s.id, history) : new Map<string, string>();
@@ -45,14 +72,104 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
   const today = s ? [localToday(s.timezone), s.endsOn].sort()[0] : "";
   const day = s && today < s.startsOn ? s.startsOn : today;
   const points = total.at(0)?.points ?? 0;
+  // Only active PAX with points have a place. The last day logged is counted as
+  // the PAX list counts it: posts and amounts, not corrections or undone rows.
+  const rank = board.find((r) => r.paxId === id)?.rank;
+  const lastDay = history.find((r) => (r.kind === "credit" || r.kind === "progress") && !r.voidedBy)?.day;
 
   return (
     <main>
       <BackLink href="/organizer/pax">PAX</BackLink>
-      <h1 className="text-2xl font-black">{who.name}</h1>
-      <p className="text-ink-muted">
-        {s ? `${points} points in ${s.name}. ` : ""}Status: {who.status}.
-      </p>
+      <h1 className="text-3xl wrap-anywhere">{who.name}</h1>
+      {s && (
+        <p className="text-ink-muted">
+          {points} {points === 1 || points === -1 ? "point" : "points"}
+          {rank ? `, ${placeOf(rank)}` : ""}. {lastDay ? `Last logged ${shortDay(lastDay)}` : "Nothing logged yet"}
+        </p>
+      )}
+      {who.status !== "active" && <p className="font-semibold">{STATUS[who.status]}</p>}
+
+      <ul className="mt-3">
+        <li className="border-b border-line">
+          <NewLink paxId={who.id} name={who.name} />
+        </li>
+        {s && (
+          <>
+            <SheetRow
+              name="Correct points"
+              detail="Add or take away, with a reason"
+              sheet={
+                <OrgForm action={adjustAction} label="Save correction" clearOnSave>
+                  <input type="hidden" name="paxId" value={who.id} />
+                  {/* A choice, not a minus sign: the iPhone number pad has no minus key. */}
+                  <fieldset className="space-y-1">
+                    <legend className={labelClass}>Add or take away</legend>
+                    <label className="flex min-h-11 items-center gap-2 font-semibold">
+                      <input type="radio" name="direction" value="add" required className="size-6" />
+                      Add points
+                    </label>
+                    <label className="flex min-h-11 items-center gap-2 font-semibold">
+                      <input type="radio" name="direction" value="take" required className="size-6" />
+                      Take points away
+                    </label>
+                  </fieldset>
+                  <label htmlFor="points" className={labelClass}>
+                    Points, from 1 to {ADJUST_MAX}
+                  </label>
+                  <input id="points" name="points" inputMode="numeric" className={field} />
+                  <label htmlFor="adjust-day" className={labelClass}>
+                    Day
+                  </label>
+                  <input id="adjust-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
+                  <label htmlFor="adjust-note" className={labelClass}>
+                    Reason
+                  </label>
+                  <input id="adjust-note" name="note" aria-describedby="adjust-seen" className={field} />
+                  <p id="adjust-seen" className="text-sm text-ink-muted wrap-anywhere">
+                    {who.name} sees the reason. Other PAX do not.
+                  </p>
+                </OrgForm>
+              }
+            />
+            <SheetRow
+              name="Log for them"
+              detail="Any day of the season"
+              sheet={<LogForForm paxId={who.id} lines={loggable} aos={aos} from={s.startsOn} day={day} />}
+            />
+          </>
+        )}
+        <SheetRow
+          name="Rename or hide"
+          sheet={
+            <>
+              <OrgForm action={renameAction} label="Rename">
+                <input type="hidden" name="paxId" value={who.id} />
+                <label htmlFor="name" className={labelClass}>
+                  F3 name
+                </label>
+                <input id="name" name="name" defaultValue={who.name} className={field} />
+              </OrgForm>
+              <OrgForm action={setStatusAction} label="Set status" outline className="mt-6 space-y-3">
+                <input type="hidden" name="paxId" value={who.id} />
+                <label htmlFor="status" className={labelClass}>
+                  Status
+                </label>
+                <select id="status" name="status" defaultValue={who.status} aria-describedby="status-hint" className={field}>
+                  {Object.entries(STATUS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <p id="status-hint" className="text-sm text-ink-muted">
+                  A hidden PAX is off the Board and cannot sign in.
+                </p>
+              </OrgForm>
+            </>
+          }
+        />
+      </ul>
+
       {waiting && (
         <p role="status" className="mt-3 rounded-xl border-2 border-warn-line bg-warn-surface p-3 text-warn-ink">
           {who.name} finished the Gauntlet in {monthName(waiting.month)}, but has a Modified Gauntlet given by hand, so the
@@ -61,142 +178,32 @@ export default async function OnePax({ params }: { params: Promise<{ id: string 
         </p>
       )}
 
-      <section aria-labelledby="link" className="mt-6">
-        <h2 id="link" className="text-lg font-bold">
-          Link
-        </h2>
-        <p className="mb-2 text-sm text-ink-muted">
-          A new link ends the old one and signs out every phone that used it. Use it when a link is lost or forwarded.
-        </p>
-        <NewLink paxId={who.id} name={who.name} />
-      </section>
-
-      <section aria-labelledby="details" className="mt-6">
-        <h2 id="details" className="text-lg font-bold">
-          Name and status
-        </h2>
-        <OrgForm action={renameAction} label="Rename" className="mt-2 space-y-3">
-          <input type="hidden" name="paxId" value={who.id} />
-          <label htmlFor="name" className={labelClass}>
-            F3 name
-          </label>
-          <input id="name" name="name" defaultValue={who.name} className={field} />
-        </OrgForm>
-        <OrgForm action={setStatusAction} label="Set status" className="mt-4 space-y-3">
-          <input type="hidden" name="paxId" value={who.id} />
-          <label htmlFor="status" className={labelClass}>
-            Status (hidden PAX are off the board and cannot sign in)
-          </label>
-          <select id="status" name="status" defaultValue={who.status} className={field}>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-            <option value="hidden">Hidden</option>
-          </select>
-        </OrgForm>
-      </section>
-
-      {s && (
-        <>
-          <section aria-labelledby="adjust" className="mt-6">
-            <h2 id="adjust" className="text-lg font-bold">
-              Add or take away points
-            </h2>
-            <OrgForm action={adjustAction} label="Save correction" className="mt-2 space-y-3" clearOnSave>
-              <input type="hidden" name="paxId" value={who.id} />
-              {/* A choice, not a minus sign: the iPhone number pad has no minus key. */}
-              <fieldset className="space-y-1">
-                <legend className={labelClass}>Add or take away</legend>
-                <label className="flex min-h-11 items-center gap-2 font-semibold">
-                  <input type="radio" name="direction" value="add" required className="size-6" />
-                  Add points
-                </label>
-                <label className="flex min-h-11 items-center gap-2 font-semibold">
-                  <input type="radio" name="direction" value="take" required className="size-6" />
-                  Take points away
-                </label>
-              </fieldset>
-              <label htmlFor="points" className={labelClass}>
-                Points, from 1 to {ADJUST_MAX}
-              </label>
-              <input id="points" name="points" inputMode="numeric" className={field} />
-              <label htmlFor="adjust-day" className={labelClass}>
-                Date
-              </label>
-              <input id="adjust-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
-              <label htmlFor="adjust-note" className={labelClass}>
-                Reason
-              </label>
-              <input id="adjust-note" name="note" className={field} />
-            </OrgForm>
-          </section>
-
-          <section aria-labelledby="log" className="mt-6">
-            <h2 id="log" className="text-lg font-bold">
-              Log for {who.name}
-            </h2>
-            <p className="text-sm text-ink-muted">Any date in the season, also after logging has closed for PAX.</p>
-            <OrgForm action={logForPaxAction} label="Log it" className="mt-2 space-y-3" clearOnSave>
-              <input type="hidden" name="paxId" value={who.id} />
-              <label htmlFor="log-activity" className={labelClass}>
-                Challenge
-              </label>
-              <select id="log-activity" name="activityId" className={field}>
-                {loggable.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.unit ? `${a.name}, in ${a.unit}` : a.name}
-                  </option>
-                ))}
-              </select>
-              <label htmlFor="log-ao" className={labelClass}>
-                AO, for lines that ask for one
-              </label>
-              <select id="log-ao" name="aoId" className={field}>
-                <option value="">No AO</option>
-                {aos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-              <label htmlFor="log-day" className={labelClass}>
-                Date
-              </label>
-              <input id="log-day" name="day" type="date" min={s.startsOn} max={day} defaultValue={day} className={field} />
-              <label htmlFor="log-amount" className={labelClass}>
-                Amount, for lines that add up to a target
-              </label>
-              <input id="log-amount" name="amount" inputMode="decimal" autoComplete="off" className={field} />
-              <label htmlFor="log-note" className={labelClass}>
-                Note, for lines that need one
-              </label>
-              <input id="log-note" name="note" className={field} />
-            </OrgForm>
-          </section>
-        </>
-      )}
-
       <section aria-labelledby="history" className="mt-6">
-        <h2 id="history" className="text-lg font-bold">
+        <h2 id="history" className="text-xl">
           History
         </h2>
         {history.length === 0 && <p className="mt-2">Nothing logged yet.</p>}
-        <ul className="mt-2 space-y-2">
+        <ul className="mt-1">
           {history.map((r) => (
-            <li key={r.id} className="rounded-xl border border-line bg-raised p-3">
+            <li key={r.id} className="border-b border-line py-2 wrap-anywhere">
               <p className={`font-semibold ${r.voidedBy ? "text-ink-muted line-through" : ""}`}>
                 {shortDay(r.day)}: {r.label}
                 {r.aoName ? `, ${r.aoName}` : ""}
-                <span className="ml-2 font-normal">
-                  {r.points >= 0 ? "+" : ""}
-                  {r.points}
-                </span>
+                <span className="ml-2 font-normal">{signed(r.points)}</span>
               </p>
               {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
               <p className="text-sm text-ink-muted">
                 By {r.who}
                 {r.voidedBy ? ". Voided." : ""}
               </p>
-              {r.kind !== "void" && <VoidControl entryId={r.id} canVoid={r.canVoid} preview={previews.get(r.id)} />}
+              {r.kind !== "void" && (
+                <VoidControl
+                  entryId={r.id}
+                  what={`${shortDay(r.day)}: ${r.label}${r.aoName ? `, ${r.aoName}` : ""}, ${signed(r.points)}`}
+                  canVoid={r.canVoid}
+                  preview={previews.get(r.id)}
+                />
+              )}
             </li>
           ))}
         </ul>

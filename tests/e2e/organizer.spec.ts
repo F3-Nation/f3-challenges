@@ -105,43 +105,88 @@ test("organizer forms keep what was typed when a save is refused, a correction c
 
   // A refused correction keeps the choice and the points. A saved one clears them.
   await page.goto("/organizer/pax/fake-pax-2");
-  const summary = page.getByText(/^-?\d+ points in /);
-  const before = Number((await summary.textContent())!.split(" ")[0]);
-  const takeAway = page.getByLabel("Take points away");
-  const points = page.getByLabel("Points, from 1 to 50");
+  const summary = page.getByText(/^-?\d+ points?[,.] /);
+  const total = async () => Number((await summary.textContent())!.split(" ")[0]);
+  const before = await total();
+  const sheet = page.getByRole("dialog");
+  const correct = page.getByRole("button", { name: /^Correct points/ });
+  await correct.click();
+  await expect(sheet.getByText("Fake Bravo sees the reason. Other PAX do not.")).toBeVisible();
+  const takeAway = sheet.getByLabel("Take points away");
+  const points = sheet.getByLabel("Points, from 1 to 50");
   await takeAway.check();
   await points.fill("5");
-  await page.getByRole("button", { name: "Save correction" }).click();
+  await sheet.getByRole("button", { name: "Save correction" }).click();
   await expect(alert("Add a reason.")).toBeVisible();
   await expect(points).toHaveValue("5");
   await expect(takeAway).toBeChecked();
 
-  await page.locator("#adjust-note").fill("Fake recount");
-  await page.getByRole("button", { name: "Save correction" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-  await expect(summary).toHaveText(new RegExp(`^${before - 5} points in `));
+  await sheet.getByLabel("Reason").fill("Fake recount");
+  await sheet.getByRole("button", { name: "Save correction" }).click();
+  await expect(sheet.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(summary).toHaveText(new RegExp(`^${before - 5} points?[,.] `));
   await expect(points).toHaveValue("");
   await expect(takeAway).not.toBeChecked();
 
+  // Escape closes a sheet, and focus goes back to what opened it.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(correct).toBeFocused();
+
+  // Log for them asks only for what the picked line takes.
+  const logFor = page.getByRole("button", { name: /^Log for them/ });
+  await logFor.click();
+  await sheet.getByLabel("What").selectOption({ label: "Post at an AO" });
+  await expect(sheet.getByLabel("AO", { exact: true })).toBeVisible();
+  await expect(sheet.getByLabel(/^Amount in /)).toHaveCount(0);
+  await expect(sheet.getByLabel("Note")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(logFor).toBeFocused();
+
+  // A void with no reason is refused. With one, the row is voided and says so
+  // where the focus lands. This takes back the correction made above.
+  const row = page.getByRole("listitem").filter({ hasText: "Note: Fake recount" }).filter({ has: page.getByRole("button", { name: /^Void / }) });
+  await row.getByRole("button", { name: /^Void / }).click();
+  await sheet.getByRole("button", { name: "Void this row" }).click();
+  await expect(alert("Add a reason.")).toBeVisible();
+  await expect(sheet).toBeVisible();
+  await sheet.getByLabel("Reason").fill("Fake mistake");
+  await sheet.getByRole("button", { name: "Void this row" }).click();
+  const voided = page.getByRole("status").filter({ hasText: "Saved. This row is voided." });
+  await expect(voided).toBeFocused();
+  await expect(sheet).toHaveCount(0);
+  await expect(summary).toHaveText(new RegExp(`^${before} points?[,.] `));
+
+  // Rename or hide holds the name and the three statuses.
+  await page.getByRole("button", { name: "Rename or hide" }).click();
+  await expect(sheet.getByLabel("F3 name")).toHaveValue("Fake Bravo");
+  await expect(sheet.getByLabel("Status").locator("option")).toHaveText(["Active", "Waiting for approval", "Hidden"]);
+  await page.keyboard.press("Escape");
+
   // An AO name that differs only in letter case is refused, and stays typed.
   await page.goto("/organizer/aos");
-  const aoName = page.locator("#name-new");
+  await page.getByRole("button", { name: "Add an AO" }).click();
+  const aoName = sheet.getByLabel("Name");
   await aoName.fill("fake ao NORTH");
-  await page.getByRole("button", { name: "Add AO" }).click();
+  await sheet.getByRole("button", { name: "Add AO" }).click();
   await expect(alert("An AO with that name is already here.")).toBeVisible();
   await expect(aoName).toHaveValue("fake ao NORTH");
+  await page.keyboard.press("Escape");
 
-  // Meeting days: seven chips, each 44 px, one AO row. An AO with none set says so.
+  // Meeting days: seven chips, each 44 px, one AO sheet. An AO with none set says so.
   // Saving with every chip clear stores all seven days and shows them unticked.
   // The other browser runs on the same database, so it ends as it started.
   await expect(page.getByText("Not set yet, offered every day.").first()).toBeVisible();
-  const west = page.getByRole("listitem").filter({ has: page.locator("#name-fake-ao-4") });
-  const chip = (day: string) => west.locator("label").filter({ has: page.locator(`input[aria-label="${day}"]`) });
-  const ticked = (day: string) => west.locator(`input[aria-label="${day}"]`);
+  const [{ name: westName }] = await run<{ name: string }>(MAIN, "select name from ao where id = 'fake-ao-4'");
+  const openWest = () => page.getByRole("main").getByRole("button", { name: new RegExp(`^${westName}`) }).click();
+  await openWest();
+  const chip = (day: string) => sheet.locator("label").filter({ has: page.locator(`input[aria-label="${day}"]`) });
+  const ticked = (day: string) => sheet.locator(`input[aria-label="${day}"]`);
   const saveWest = async () => {
-    await west.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(west.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sheet.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await page.reload();
+    await openWest();
   };
   const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   for (const day of WEEK) {
@@ -149,7 +194,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  await expect(west.getByText("Leave all unticked if it can be logged any day.")).toBeVisible();
+  await expect(sheet.getByText("Leave all unticked if it can be logged any day.")).toBeVisible();
   for (const day of WEEK) await expect(ticked(day)).toBeChecked({ checked: [1, 3, 5].includes(WEEK.indexOf(day)) });
   await chip("Sunday").click();
   await saveWest();
@@ -167,14 +212,16 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // A Gauntlet box changed on any day but the 1st (Central) is refused, and
   // goes back to its saved state. On the 1st the change would save, so skip.
   if (!localToday(CENTRAL).endsWith("-01")) {
-    const box = page.getByLabel("Counts for the Gauntlet").first();
+    const box = sheet.getByLabel("Counts for the Gauntlet");
     const saved = await box.isChecked();
     await box.setChecked(!saved);
-    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
     await expect(alert("The Gauntlet list changes on the first of a month only")).toBeVisible();
     await expect(alert("Nothing was saved.")).toBeVisible();
     await expect(box).toBeChecked({ checked: saved });
   }
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Gauntlet lists and rules")).toBeVisible();
 
   // More holds the other pages, and stays current under each.
   await tab("More").click();
@@ -200,12 +247,17 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await expect(page.getByText("No F3 Nation key is set yet.")).toBeVisible();
   const banner = page.getByRole("status").filter({ hasText: /^Attendance sync is off\.$|^No attendance sync has run yet/ });
   await expect(banner).toHaveText("Attendance sync is off.");
+  const runNow = page.getByRole("button", { name: "Run it now" });
+  await expect(runNow).toBeDisabled();
+  await expect(runNow).toHaveAccessibleDescription("The sync is off.");
   const mode = page.getByLabel("Mode");
   expect((await mode.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await mode.selectOption("shadow");
   await page.getByRole("button", { name: "Save mode" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(banner).toHaveText("No attendance sync has run yet. It runs once a day, about 8 pm Central, 9 pm in daylight time.");
+  await expect(runNow).toBeDisabled();
+  await expect(runNow).toHaveAccessibleDescription("No F3 Nation key is set yet.");
   await page.getByRole("button", { name: "Run key test" }).click();
   await expect(alert("No F3 Nation key is set yet.")).toBeVisible();
   // Switched on for days with no run, so Home says the sync stopped.
@@ -231,6 +283,10 @@ test("a signed-out visitor is sent to sign in from every new address", async ({ 
     "/organizer/pax?show=signed-out",
     "/organizer/pax/new",
     "/organizer/more",
+    "/organizer/pax/fake-pax-2",
+    "/organizer/aos",
+    "/organizer/activity",
+    "/organizer/attendance",
   ]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/organizer\/sign-in$/);

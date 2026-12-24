@@ -129,7 +129,7 @@ test("an organizer names, prices and publishes a placeholder, PAX see it with no
   // The PAX's total, as an organizer reads it.
   const total = async () => {
     await page.goto("/organizer/pax/fake-pax-1");
-    return Number((await page.getByText(/^-?\d+ points in /).textContent())!.split(" ")[0]);
+    return Number((await page.getByText(/^-?\d+ points?[,.] /).textContent())!.split(" ")[0]);
   };
   const before = await total();
 

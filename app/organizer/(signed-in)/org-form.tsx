@@ -38,9 +38,12 @@ export function OrgForm<R extends Outcome>({
   ariaLabel,
   onSaved,
   check,
+  disabled = false,
+  buttonClass,
+  describedBy,
 }: {
   action: (prev: unknown, form: FormData) => Promise<R>;
-  label: string;
+  label: ReactNode;
   children?: ReactNode;
   done?: (result: Extract<R, { ok: true }>) => ReactNode;
   className?: string;
@@ -56,6 +59,11 @@ export function OrgForm<R extends Outcome>({
   outline?: boolean;
   /** The button's full name, when `label` alone does not say what it acts on. */
   ariaLabel?: string;
+  disabled?: boolean;
+  /** Replaces the button's look, such as a whole row. */
+  buttonClass?: string;
+  /** The id of text that says more about the button, such as why it is off. */
+  describedBy?: string;
   /** Runs after a save, with what came back. */
   onSaved?: (result: Extract<R, { ok: true }>) => void;
 }) {
@@ -129,11 +137,15 @@ export function OrgForm<R extends Outcome>({
       {children}
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || disabled}
         aria-label={pending ? undefined : ariaLabel}
-        className={`min-h-11 max-w-full rounded-xl px-5 font-semibold wrap-anywhere disabled:opacity-60 ${
-          outline ? "border-2 border-line-strong" : "bg-accent text-on-accent"
-        }`}
+        aria-describedby={describedBy}
+        className={
+          buttonClass ??
+          `min-h-11 max-w-full rounded-xl px-5 font-semibold wrap-anywhere disabled:opacity-60 ${
+            outline ? "border-2 border-line-strong" : "bg-accent text-on-accent"
+          }`
+        }
       >
         {pending ? "Saving" : label}
       </button>
@@ -157,6 +169,3 @@ export function OrgForm<R extends Outcome>({
     </form>
   );
 }
-
-export const field = "min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
-export const labelClass = "block text-sm font-semibold text-ink";

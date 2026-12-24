@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { NewLink } from "../new-link";
-import { field, labelClass } from "../org-form";
+import { field, labelClass } from "../styles";
 
 type Row = { id: string; name: string; detail: string; points: number };
 
