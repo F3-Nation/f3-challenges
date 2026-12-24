@@ -150,6 +150,35 @@ To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, wi
 - GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
 - To run it by hand: `aws codebuild start-build --project-name ironclad-prod-backup`, then `aws logs tail /aws/codebuild/ironclad-prod-backup --follow`. "Backup restores and matches" is the line that proves it.
 
+## Clearing the test roster
+
+Once, on 12.30, before the 2027 season is loaded. It deletes every PAX on prod with their log entries, attendance, links, pins and sign-ins. AOs, organizers, activities, rules and seasons stay. It refuses once a public season has started or has entries, without a tested backup from the last 2 hours, or without a person at a terminal. One person runs all of this, from a clean checkout of `origin/main`:
+
+1. Tell the test PAX to stop logging. Then make a fresh backup and wait for "Backup restores and matches":
+
+   ```bash
+   aws sso login --profile f3muletown && export AWS_PROFILE=f3muletown AWS_REGION=us-east-1
+   aws codebuild start-build --project-name ironclad-prod-backup --query build.id --output text
+   aws logs tail /aws/codebuild/ironclad-prod-backup --since 5m --follow
+   ```
+
+2. Load the database address, without showing it, and look at the counts. This changes nothing:
+
+   ```bash
+   export DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text)"
+   npx tsx scripts/reset-pax.ts
+   ```
+
+3. Clear them. It asks for the database host, then for a phrase with the number of PAX. It is all or nothing, and stops if anything changed since the counts:
+
+   ```bash
+   npx tsx scripts/reset-pax.ts --clear
+   ```
+
+4. Load the season with `npm run seed:scorecard`, then close that terminal, which forgets the address.
+
+To undo it, restore the backup from step 1 (see "Restore after data loss"). After 1.1, delete `scripts/reset-pax.ts`, `db/reset-pax.ts` and its test.
+
 ## Importing form rows
 
 If logging moves to the Google Form (the app is down, or the fallback is used), the rows are imported later so no points are lost.
