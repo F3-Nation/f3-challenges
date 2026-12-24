@@ -150,6 +150,30 @@ To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, wi
 - GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
 - To run it by hand: `aws codebuild start-build --project-name ironclad-prod-backup`, then `aws logs tail /aws/codebuild/ironclad-prod-backup --follow`. "Backup restores and matches" is the line that proves it.
 
+## Building the roster
+
+Before a season, the roster comes from F3 Nation: everyone with 2 or more posts in the region in the last 90 days. A person reviews the list before anyone is added. Both files hold PAX names, and the second holds sign-in links, so keep them outside this repo, off Slack, and delete them after.
+
+1. Make the list. It reads BigQuery and changes nothing:
+
+   ```bash
+   umask 077 && mkdir -p ~/ironclad-roster
+   ATTENDANCE_SOURCE=bigquery GOOGLE_SA_JSON="$(aws ssm get-parameter --name /ironclad/prod/GOOGLE_SA_JSON --with-decryption --query Parameter.Value --output text --profile f3muletown --region us-east-1)" \
+     npx tsx scripts/roster.ts list ~/ironclad-roster/roster.csv
+   ```
+
+2. Open it, delete the rows you do not want and fix names. Keep `f3_user_id` as it is. The `check` column marks names to look at.
+3. With the season loaded, add them. It checks the whole file first, then prints the database host and waits for you to type it back:
+
+   ```bash
+   DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --profile f3muletown --region us-east-1)" \
+     npx tsx scripts/roster.ts add ~/ironclad-roster/roster.csv ~/ironclad-roster/messages.txt https://ironclad.f3muletown.com
+   ```
+
+4. Send each PAX his own message from `messages.txt` in a Slack DM, then delete the folder.
+
+Anyone already on the roster is skipped and keeps the link he has. If a message is lost, press New link on that PAX. After the season starts, organizers add newcomers with "Find F3 names" on the Attendance page.
+
 ## Importing form rows
 
 If logging moves to the Google Form (the app is down, or the fallback is used), the rows are imported later so no points are lost.
@@ -173,7 +197,7 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next run, daily or by "Run it now", removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
 - Organizer Home shows "Attendance sync stopped", and the line on the Attendance page turns red, when the mode is shadow or on and no run has worked for 26 hours, counted from the last good run or from when the mode was switched, whichever is later. So both also show when no run has ever worked, for example while `CRON_SECRET` is missing. When the mode is off, Home says nothing and the line is grey. Home also says nothing once the last day to log has passed.
-- On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
+- On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time or add someone new with their link, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 
 ## 6 Pack and Gauntlet awards

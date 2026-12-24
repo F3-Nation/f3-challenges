@@ -70,6 +70,26 @@ test("Unlink asks first, clears the link, and says so where the keyboard focus l
   expect(await linkOf("fake-pax-1")).toBeNull();
 });
 
+test("Add puts someone new on the roster, linked, and the link shown stays after finding names again", async () => {
+  await page.getByRole("button", { name: "Find F3 names" }).click();
+  const found = page.getByRole("list", { name: "F3 names not linked" });
+  // Fake Alpha is on the roster, so the page offers only to link.
+  await expect(page.getByRole("button", { name: "Add Fake Alpha as a new PAX" })).toHaveCount(0);
+  await run(F3, "update pax set name = 'Fake Moved Away' where name = 'Fake Echo'");
+  await page.reload();
+  await page.getByRole("button", { name: "Find F3 names" }).click();
+  await found.getByRole("button", { name: "Add Fake Echo as a new PAX" }).click();
+  await expect(page.getByRole("heading", { name: "1 link to send" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy message for Fake Echo" })).toBeVisible();
+  await page.getByRole("button", { name: "Find F3 names" }).click();
+  await expect(found.getByRole("button", { name: "Add Fake Echo as a new PAX" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "1 link to send" })).toBeVisible();
+  const [row] = await run<{ id: string }>(F3, "select id from pax where f3_user_id = 730005");
+  await run(F3, "delete from pax_token where pax_id = $1", [row.id]);
+  await run(F3, "delete from pax where id = $1", [row.id]);
+  await run(F3, "update pax set name = 'Fake Echo' where name = 'Fake Moved Away'");
+});
+
 test("held removals are listed by AO and day, and Accept stores the acceptance once", async () => {
   const fingerprint = "0".repeat(64);
   await run(F3, "insert into attendance_hold (fingerprint, rows, workouts) values ($1, 12, $2)", [

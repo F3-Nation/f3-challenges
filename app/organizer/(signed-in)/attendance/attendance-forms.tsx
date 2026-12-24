@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { keyChecks, type Candidate } from "@/app/lib/attendance-checks";
 import { shortDay } from "@/app/lib/log-lines";
+import { CopyLink } from "../copy-link";
 import { OrgForm } from "../org-form";
 import { Select } from "../select";
 import {
   acceptRemovalsAction,
+  addF3PaxAction,
   findF3NamesAction,
   keyTestAction,
   linkPaxAction,
@@ -93,7 +95,8 @@ export function KeyTestForm() {
 
 /**
  * Lists F3 names from the last 14 days that no PAX is linked to. An organizer
- * picks the roster name for each and presses Link. Nothing links by name alone.
+ * picks the roster name for each and presses Link, or adds them as a new PAX.
+ * Nothing links by name alone.
  * Each Link form sits beside the Find form, never inside it: a form inside a
  * form is dropped by the browser, and Link would reload the page instead.
  */
@@ -101,6 +104,8 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
   // The roster as it was when the names were found, so a card's choice stays
   // in its list after the page refreshes without the PAX just linked.
   const [found, setFound] = useState<{ candidates: Candidate[]; roster: RosterPax[] } | null>(null);
+  // Kept here, not in a card: finding names again must not take away a link that has not been copied.
+  const [links, setLinks] = useState<{ name: string; token: string }[]>([]);
   return (
     <>
       <OrgForm
@@ -120,6 +125,21 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
           )
         }
       />
+      {links.length > 0 && (
+        <section className="mt-4">
+          <h3 className="font-bold">
+            {links.length} {links.length === 1 ? "link" : "links"} to send
+          </h3>
+          <p className="mt-1 text-sm text-ink-muted">
+            Each link shows once. Copy it now and send it to that PAX. If you lose one, press New link on that PAX.
+          </p>
+          <ul className="mt-2 space-y-2">
+            {links.map((l) => (
+              <CopyLink key={l.token} name={l.name} token={l.token} />
+            ))}
+          </ul>
+        </section>
+      )}
       {found && found.candidates.length > 0 && (
         <ul aria-label="F3 names not linked" className="mt-2 space-y-3">
           {found.candidates.map((c) => {
@@ -143,6 +163,23 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
                     ))}
                   </Select>
                 </OrgForm>
+                {!same && (
+                  <OrgForm
+                    action={addF3PaxAction}
+                    label={`Add ${c.f3Name} as a new PAX`}
+                    outline
+                    className="mt-3 space-y-2"
+                    onSaved={({ name, token }) => setLinks((before) => [{ name, token }, ...before])}
+                    done={() => (
+                      <p role="status" className="font-semibold text-ok-ink">
+                        Added. Their link is above the list.
+                      </p>
+                    )}
+                  >
+                    <input type="hidden" name="f3UserId" value={c.userId} />
+                    <input type="hidden" name="name" value={c.f3Name} />
+                  </OrgForm>
+                )}
               </li>
             );
           })}

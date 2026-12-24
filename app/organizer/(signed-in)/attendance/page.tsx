@@ -144,7 +144,8 @@ export default async function Attendance() {
           <h2 className="text-lg font-bold">Link PAX</h2>
           <p className="mb-2 mt-1 text-sm text-ink-muted">
             Lists F3 names at the last 14 days of workouts that no PAX is linked to. Pick the roster name for each one you
-            are sure of, then press Link. Names that are not linked are not saved.
+            are sure of, then press Link. For someone new, press Add, then send them the link it shows. Names you do
+            neither for are not saved.
           </p>
           <LinkFinder roster={roster} />
           <LinkedList linked={linked.map((p) => ({ ...p, f3UserId: p.f3UserId! }))} />
