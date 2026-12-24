@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { and, count, eq } from "drizzle-orm";
 import { aroundYou, type NearGroup } from "@/app/lib/around-you";
 import { getBoard } from "@/app/lib/board";
-import { localToday } from "@/app/lib/dates";
+import { localToday, seasonPhase } from "@/app/lib/dates";
 import { notVoided } from "@/app/lib/ledger";
 import { longDay } from "@/app/lib/log-lines";
 import { loadWing } from "@/app/lib/log-view";
@@ -50,13 +50,17 @@ export default async function Board() {
 
   const s = await seasonForPax(db);
   if (!s) return <Plain crest={null}>No challenge is open right now.</Plain>;
-  if (s.startsOn > localToday(s.timezone))
+  const phase = seasonPhase(s, localToday(s.timezone));
+  if (phase === "before")
     return <Plain crest={wingFill(0, s.tiers)}>The Board opens on {longDay(s.startsOn)}.</Plain>;
 
   const rows = await getBoard(db, s.id);
   const mine = rows.find((r) => r.paxId === who.id);
   const crest = mine ? wingFill(mine.points, s.tiers) : await loadWing(db, who.id);
-  if (rows.length === 0) return <Plain crest={crest}>No points yet. The first post starts it.</Plain>;
+  // A finished season stays up, and nobody can log to it any more.
+  const over = phase === "ended";
+  if (rows.length === 0)
+    return <Plain crest={crest}>{over ? "Nobody has points in this challenge." : "No points yet. The first post starts it."}</Plain>;
 
   const toNextTier = mine ? plateLine(mine.points, s.tiers, await livePosts(db, who.id, s.id)) : "";
   const near = aroundYou(rows, who.id, toNextTier);
@@ -71,8 +75,8 @@ export default async function Board() {
           <h2 className="text-xl">Around you</h2>
           {near.kind === "none" ? (
             <div className="mt-3 rounded-lg bg-sunken px-4 py-3">
-              <p className="font-semibold">Log one post to get your place.</p>
-              <p className="text-sm">It shows here once you have a point.</p>
+              <p className="font-semibold">{over ? "You have no points in this challenge." : "Log one post to get your place."}</p>
+              {!over && <p className="text-sm">It shows here once you have a point.</p>}
             </div>
           ) : (
             <ul>
