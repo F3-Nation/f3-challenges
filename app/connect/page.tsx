@@ -21,8 +21,8 @@ export default async function Connect({
         </p>
       ) : null}
       <p className="mt-2">
-        Open your personal link in your browser, press the button, and it shows an 8-character code.
-        Type the code here. You can also paste your link.
+        Paste your personal link here, or type a code. To get a code, open your personal link in Safari and tap
+        Continue. Then tap Me, Put Iron Clad on your home screen, and Get my code.
       </p>
       <ConnectForm />
     </main>

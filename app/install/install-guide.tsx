@@ -45,6 +45,8 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
 
   // WAI-ARIA tabs: arrows, Home and End move between tabs and select them.
   function onTabKey(e: KeyboardEvent) {
+    // Alt or Command with an arrow is the browser's Back and Forward.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const at = PLATFORMS.indexOf(platform);
     const last = PLATFORMS.length - 1;
     const to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[
@@ -127,7 +129,7 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
       <Steps
         steps={[
           "Open your personal link in Safari and tap Continue.",
-          "Tap the menu button to the left of the address, then tap Share. On an older iPhone, tap the Share button at the bottom.",
+          "Tap the menu button next to the address (lines or three dots), then tap Share. If you see a Share button at the bottom, tap that instead.",
           "Tap View More or scroll down, then tap Add to Home Screen.",
           "Leave Open as Web App on and tap Add in the top right corner.",
         ]}
@@ -178,6 +180,7 @@ function CodeBox({ signedIn }: { signedIn: boolean }) {
   async function fetchCode() {
     setBusy(true);
     setError(null);
+    setCode(null);
     try {
       const result = await getCode();
       if (result.ok) setCode(result.code);
@@ -201,14 +204,17 @@ function CodeBox({ signedIn }: { signedIn: boolean }) {
       >
         {busy ? "Getting a code" : code ? "Get a new code" : "Get my code"}
       </button>
-      {code && (
-        <div role="status" className="mt-3 text-center">
-          <p className="font-mono text-3xl font-black tracking-widest">
-            {code.slice(0, 4)} {code.slice(4)}
-          </p>
-          <p className="mt-1 text-sm">Works once and lasts 15 minutes.</p>
-        </div>
-      )}
+      {/* Always here: a screen reader only reads out changes to a status it already knows. */}
+      <div role="status" className="text-center">
+        {code && (
+          <>
+            <p className="mt-3 font-mono text-3xl font-black tracking-widest">
+              {code.slice(0, 4)} {code.slice(4)}
+            </p>
+            <p className="mt-1 text-sm">Works once and lasts 15 minutes.</p>
+          </>
+        )}
+      </div>
       {error && (
         <p role="alert" className="mt-3 text-sm font-semibold text-danger-ink">
           {error}
