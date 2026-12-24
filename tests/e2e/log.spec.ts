@@ -1055,3 +1055,22 @@ test("a new day in the grace days closes the note sheet, though the day picked s
     await run(MAIN, "update season set ends_on = $1", [season.ends_on]);
   }
 });
+
+test("logging a line whose name is long leaves the rows below where they were", async ({ page }) => {
+  await page.goto("/log");
+  await openFold(page, "More ways to earn");
+  await openFold(page, "Season goals");
+  for (const name of ["8-mile ruck or run outside an AO", "Read the New Testament"]) {
+    const line = row(page, name);
+    const { height } = (await line.boundingBox())!;
+    await line.getByRole("button", { name: /^(Log|Mark) / }).click();
+    const undo = line.getByRole("button", { name: /^Undo / });
+    await expect(undo).toBeVisible();
+    expect((await line.boundingBox())!.height, name).toBe(height);
+    await page.waitForTimeout(1_100);
+    await undo.click();
+    await expect(undo).toHaveCount(0);
+    expect((await line.boundingBox())!.height, name).toBe(height);
+    await page.waitForTimeout(1_100);
+  }
+});
