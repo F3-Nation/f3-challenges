@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { NewLink } from "../new-link";
-import { field, labelClass } from "../styles";
+import { field, labelClass, twoColumns } from "../styles";
 
 type Row = { id: string; name: string; detail: string; points: number };
 
@@ -25,9 +25,9 @@ export function PaxList({ rows, newLinks, empty }: { rows: Row[]; newLinks: bool
         autoComplete="off"
         value={find}
         onChange={(e) => setFind(e.target.value)}
-        className={`mt-1 ${field}`}
+        className={`mt-1 min-[1200px]:w-[calc(50%-1.5rem)] ${field}`}
       />
-      <ul className="mt-2">
+      <ul className={`mt-2 ${twoColumns}`}>
         {rows.map((r) => (
           // Hidden, not removed: a new link shows once, and typing must not throw it away.
           <li key={r.id} hidden={!matches(r)} className="border-b border-line py-1.5">
