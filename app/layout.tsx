@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { SITE } from "@/app/lib/site";
+import { siteOrigin } from "@/app/lib/site";
 import "./globals.css";
 import { BAR, THEME_SCRIPT } from "./theme-script";
 
@@ -16,7 +16,7 @@ const saira = localFont({
 const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. PAX log with a personal link.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE),
+  metadataBase: new URL(siteOrigin()),
   title: "F3 Iron Clad Challenge 2027",
   description: DESCRIPTION,
   manifest: "/manifest.webmanifest",

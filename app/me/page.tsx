@@ -14,8 +14,7 @@ import { aosPosted, statsOf } from "@/app/lib/pax-stats";
 import { currentPax } from "@/app/lib/pax-session";
 import { LIST_SEEN } from "@/app/lib/privacy";
 import { googleReminderUrl, reminderOpen } from "@/app/lib/reminder";
-import { currentSeason } from "@/app/lib/season";
-import { SITE } from "@/app/lib/site";
+import { siteOrigin } from "@/app/lib/site";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
 import { StatsRow } from "@/app/stats-row";
@@ -42,11 +41,10 @@ export default async function Me() {
   if (!who) redirect("/connect");
   const db = getDb();
   const goalCookie = (await cookies()).get(GOAL_COOKIE)?.value;
-  const [history, path, { me: copy }, season] = await Promise.all([
+  const [history, path, { me: copy }] = await Promise.all([
     loadHistory(db, who.id),
     loadPathView(db, who.id, goalCookie),
     loadCopy(),
-    currentSeason(db),
   ]);
 
   const byDay = new Map<string, HistoryRow[]>();
@@ -72,11 +70,16 @@ export default async function Me() {
           <ThemeSwitch />
         </li>
         {/* In the grace days there is no day left to remind about. */}
-        {season && reminderOpen(season) && (
+        {history && reminderOpen(history) && (
           <li className="border-b border-line pt-3 pb-1.5 font-semibold">
             <p className="wrap-anywhere">{copy.reminder}</p>
             <div className="flex flex-wrap gap-x-6">
-              <a href={googleReminderUrl(season, SITE)} target="_blank" rel="noreferrer" className={CALENDAR}>
+              <a
+                href={googleReminderUrl({ ...history, name: history.seasonName }, siteOrigin())}
+                target="_blank"
+                rel="noreferrer"
+                className={CALENDAR}
+              >
                 Google Calendar
               </a>
               <a href="/reminder.ics" className={CALENDAR}>

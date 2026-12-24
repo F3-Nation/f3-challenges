@@ -263,7 +263,7 @@ describe("GET /reminder.ics", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("links to the public site, not the address the server listens on", async () => {
-    vi.stubEnv("BETTER_AUTH_URL", "https://example.test");
+    vi.stubEnv("BETTER_AUTH_URL", "https://example.test/");
     const res = await GET(new Request("https://0.0.0.0:8080/reminder.ics"));
     const text = await res.text();
     expect(text).toContain("URL:https://example.test/log\r\n");

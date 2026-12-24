@@ -57,7 +57,7 @@ test("the reminder offers Google Calendar, and a calendar file with no personal 
   await expect(google).toHaveAttribute("href", /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&/);
   const asked = new URL((await google.getAttribute("href"))!).searchParams;
   expect(asked.get("recur")).toMatch(/^RRULE:FREQ=DAILY;COUNT=\d+$/);
-  expect(asked.get("details")).toMatch(/\/log to log today\.$/);
+  expect(asked.get("details")).toBe(`Open ${baseURL}/log to log today.`);
   expect(asked.toString()).not.toContain("%2Fp%2F");
 
   const link = page.getByRole("link", { name: "Apple or other calendar" });

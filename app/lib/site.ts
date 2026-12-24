@@ -1,2 +1,3 @@
-/** The public address of the site, for links that leave it. */
-export const SITE = process.env.BETTER_AUTH_URL || "https://ironclad.f3muletown.com";
+/** The site's public address with no trailing slash, or `fallback`'s when none is set. */
+export const siteOrigin = (fallback = "https://ironclad.f3muletown.com") =>
+  new URL(process.env.BETTER_AUTH_URL || fallback).origin;

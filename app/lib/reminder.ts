@@ -8,7 +8,7 @@ export function reminderOpen(s: { endsOn: string; timezone: string }, now = new 
   return localToday(s.timezone, now) <= s.endsOn;
 }
 
-type ReminderSeason = { id: string; name: string; startsOn: string; endsOn: string; timezone: string };
+type ReminderSeason = { name: string; startsOn: string; endsOn: string; timezone: string };
 
 /** The first evening to remind: today, or the season's first day while that is still ahead. */
 function firstDay(s: ReminderSeason, now: Date): string {
@@ -34,7 +34,7 @@ export function googleReminderUrl(s: ReminderSeason, origin: string, now = new D
 
 /** The calendar file, with CRLF line ends as RFC 5545 asks. */
 export function reminderCalendar(
-  s: ReminderSeason,
+  s: ReminderSeason & { id: string },
   origin: string,
   now = new Date(),
 ): string {

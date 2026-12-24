@@ -181,6 +181,8 @@ test("the goal and the reminder go once the season's last day has passed", async
   const reminder = page.getByText("Add a daily reminder to your calendar");
   await expect(goal).toBeVisible();
   await expect(reminder).toBeVisible();
+  const calendars = page.getByRole("link", { name: /^(Google Calendar|Apple or other calendar)$/ });
+  await expect(calendars).toHaveCount(2);
   const [was] = await run<{ ends_on: string }>(AWARDS, "select ends_on::text from season");
   try {
     await run(AWARDS, "update season set ends_on = $1", [addDays(localToday(BEHIND), -1)]);
@@ -188,6 +190,7 @@ test("the goal and the reminder go once the season's last day has passed", async
     await expect(history(page)).toBeVisible();
     await expect(goal).toHaveCount(0);
     await expect(reminder).toHaveCount(0);
+    await expect(calendars).toHaveCount(0);
   } finally {
     await run(AWARDS, "update season set ends_on = $1", [was.ends_on]);
   }
