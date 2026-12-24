@@ -206,6 +206,8 @@ function serve() {
       );
       return;
     }
+    // The front page as a visitor sees it, for a check that has already signed in.
+    if (req.url === "/?signed-out") delete req.headers.cookie;
     const to = { host: "127.0.0.1", port: APP_PORT, method: req.method, path: req.url, headers: req.headers };
     const upstream = request(to, (answer) => {
       // A production build marks its cookies Secure, and a browser drops those over plain http.

@@ -14,7 +14,9 @@ change_config:
   lanes:
     a11y:
       threshold: serious
-      routes: [/, /scorecard, /install, /connect, /organizer/sign-in, /log, /me, /board, /pax/fake-pax-2, /organizer, /organizer/pax, /organizer/more]
+      # The check signs in once, before every route, and / sends a signed-in PAX
+      # to /log. scripts/cf-boot.ts answers /?signed-out as / without the cookies.
+      routes: ["/?signed-out", /scorecard, /install, /connect, /organizer/sign-in, /log, /me, /board, /pax/fake-pax-2, /organizer, /organizer/pax, /organizer/more]
       # Signs in as a fake PAX with a personal link, then as a fake organizer.
       # scripts/cf-boot.ts makes both, and answers /cf-boot/organizer.
       auth:
