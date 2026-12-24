@@ -1,6 +1,6 @@
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { addOrganizer, clearLists, MAIN, plantLists, run } from "./db";
-import { expect, signInOrganizer, test } from "./fixtures";
+import { expect, expectRingClearsLabel, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
 test("organizer forms keep what was typed when a save is refused, a correction can take points away, and the attendance sync switches to shadow", async ({ page }) => {
@@ -32,6 +32,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   const rows = page.getByRole("main").locator("ul li:visible");
   const everyone = await rows.count();
   expect(everyone).toBeGreaterThan(1);
+  await expectRingClearsLabel(page.getByLabel("Find a PAX"));
   await page.getByLabel("Find a PAX").fill("fAKE bRAVO");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Fake Bravo");

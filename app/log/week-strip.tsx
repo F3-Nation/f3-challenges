@@ -48,8 +48,8 @@ export function WeekStrip({
 
   return (
     <div>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-2">
-        <label className="relative mr-auto flex min-h-11 min-w-11 items-center rounded-lg font-semibold has-focus:outline-2 has-focus:outline-ink">
+      <div className="mb-1 flex min-h-11 flex-wrap items-center gap-x-2">
+        <label className="relative mr-auto flex min-h-11 min-w-11 items-center rounded-lg font-semibold has-focus:outline-2 has-focus:outline-offset-2 has-focus:outline-ink">
           {week.title}
           <input
             ref={dateRef}

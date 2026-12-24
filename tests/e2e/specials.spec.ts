@@ -2,7 +2,7 @@ import type { Locator } from "@playwright/test";
 import { addDays, localToday } from "@/app/lib/dates";
 import { longDay } from "@/app/lib/log-lines";
 import { addOrganizer, BEHIND, clearOfTurn, lastRow, MAIN, priceVersions, repriceElsewhere, retireSpecial, setZone } from "./db";
-import { expect, signIn, signInOrganizer, test } from "./fixtures";
+import { expect, expectRingClearsLabel, signIn, signInOrganizer, test } from "./fixtures";
 import { openFold, sheet } from "./log-page";
 
 // The seed leaves two hidden, unpriced placeholders. The two browsers share one
@@ -215,6 +215,7 @@ test("a save sends only what was typed: a cleared date, an earlier first day, an
   await nameBox.fill(name);
   await page.getByLabel("Opens").fill(opens);
   await more.click();
+  for (const label of ["Opens", "Closes", "Times", "Per"]) await expectRingClearsLabel(page.getByLabel(label, { exact: true }));
   await page.getByLabel("Times").fill("3");
   await save.click();
   await expect(alert("Enter a whole number from 0 to 100.")).toBeVisible();

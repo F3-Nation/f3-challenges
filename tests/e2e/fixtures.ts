@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { CENTRAL, localToday } from "@/app/lib/dates";
 import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
 import { dbUrl, MAIN } from "./db";
@@ -118,6 +118,17 @@ export async function signIn(page: Page, token: string | undefined) {
 /** What the page sees when the installed app comes back to the front. */
 export const comeBackToFront = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+/** Focuses a field and expects its ring to stay clear of the label above it. */
+export async function expectRingClearsLabel(field: Locator) {
+  await field.focus();
+  const gap = await field.evaluate((el: HTMLInputElement) => {
+    const s = getComputedStyle(el);
+    const ring = Number.parseFloat(s.outlineWidth) + Number.parseFloat(s.outlineOffset);
+    return el.getBoundingClientRect().top - ring - el.labels![0].getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThan(-0.5); // a rounded pixel, not the 4 px ring
+}
 
 /** Signs in as an organizer through the sign-in page, with the code the server printed. */
 export async function signInOrganizer(page: Page, email: string) {
