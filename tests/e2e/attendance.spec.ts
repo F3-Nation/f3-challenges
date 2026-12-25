@@ -47,6 +47,36 @@ test("a long F3 name with no spaces wraps inside a phone screen, and its Link bu
   expect(box.x + box.width).toBeLessThanOrEqual(390);
 });
 
+test("an answer that lands while a name is being typed in another form does not take the focus", async () => {
+  const name = page.getByRole("textbox", { name: `New PAX name for ${LONG_F3_NAME}` });
+  const find = page.getByRole("button", { name: "Find F3 names" });
+  let answer = () => {};
+  const held = new Promise<void>((release) => (answer = release));
+  await page.route("**/organizer/attendance", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  try {
+    await find.click();
+    await expect(page.getByRole("button", { name: "Saving" })).toBeVisible();
+    await name.fill("Fake ");
+    answer();
+    await expect(find).toBeEnabled();
+    // Effects run after the page is drawn.
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))));
+    await page.keyboard.type("Typed");
+    await expect(name).toHaveValue("Fake Typed");
+  } finally {
+    answer();
+    await page.unroute("**/organizer/attendance");
+  }
+  // With nothing focused, the answer still gets it, for a screen reader.
+  await name.blur();
+  await find.click();
+  await expect(page.getByText("5 F3 names are not linked.")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("5 F3 names are not linked.");
+});
+
 test("Link runs the server action and stores the link, rather than reloading the page", async () => {
   const alpha = page.getByRole("list", { name: "F3 names not linked" }).getByRole("listitem").filter({ hasText: "Fake Alpha (F3 user 730001" });
   await expect(alpha.getByLabel("Roster name for Fake Alpha")).toHaveValue("fake-pax-1");
