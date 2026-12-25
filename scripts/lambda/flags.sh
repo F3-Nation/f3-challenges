@@ -9,9 +9,13 @@ cd "$(dirname "$0")/../.."
 env="${1:-}"
 usage() { echo 'usage: npm run flags -- staging|prod [set "flag flag:organizers flag:<PAX id>,<PAX id>" | set none]' >&2; exit 2; }
 case "$env" in staging|prod) ;; *) usage ;; esac
-[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=f3muletown" >&2; exit 2; }
-export AWS_REGION=us-east-1
-name="/ironclad/$env/FLAGS"
+# The restart at the end uses the same pulled files.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export REGION_FILES="$tmp/region"
+npx --no-install tsx scripts/region/config.ts pull "$env" "$REGION_FILES" >/dev/null
+. scripts/region/env.sh "$REGION_FILES" "$env"
+name="/$REGION_NAME/$env/FLAGS"
 now="$(aws ssm get-parameters --names "$name" --query 'Parameters[0].Value' --output text)"
 [ "$now" != None ] || now=none
 echo "$env now: $now"
@@ -28,8 +32,6 @@ if [ "$env" = prod ]; then
   read -rp "Set prod to: $3. Type prod to confirm: " answer
   [ "$answer" = prod ] || { echo "Nothing changed."; exit 1; }
 fi
-# Setting ends in a restart, which takes the deploy lock. Without this it would stop half way.
-case "${REGION_CONFIG:-}" in s3://*/*) ;; *) echo "Set REGION_CONFIG to where the region files live, such as: export REGION_CONFIG=s3://<state bucket>/config. Nothing changed." >&2; exit 2 ;; esac
 aws ssm put-parameter --name "$name" --type String --overwrite --value "$3" --query Version --output text >/dev/null
 bash scripts/lambda/restart.sh "$env"
 echo "$env now: $3"

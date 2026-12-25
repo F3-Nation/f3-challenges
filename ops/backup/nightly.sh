@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The nightly job, run by CodeBuild in a throwaway postgres:18 container
-# (infra/envs/prod/backup.tf). Proves a dump with backup.sh, saves it to S3, and
+# (infra/stack/backup.tf). Proves a dump with backup.sh, saves it to S3, and
 # only then tells the app. Needs SSM_PREFIX, BUCKET and APP_URL.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

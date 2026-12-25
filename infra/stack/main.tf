@@ -1,11 +1,12 @@
-# Prod: the Next standalone server on Lambda (Web Adapter) behind a Function
-# URL, fronted by CloudFront at ironclad.f3muletown.com. Static files come
-# from a private S3 bucket through OAC. Copied from infra/envs/staging.
+# One site: the Next standalone server on Lambda (Web Adapter) behind a Function
+# URL, fronted by CloudFront. Static files come from a private S3 bucket through
+# OAC. The same files make every environment: each value that differs is a
+# variable, set by the region's stack.tfvars.json (variables.tf).
 #
 # State: S3 (backend.tf). It holds no secrets: the app and the cron caller read
 # them from SSM at run time, by name.
 #
-# Deploy: bash infra/envs/prod/deploy.sh (docs/runbook.md, Deploy).
+# Deploy: bash scripts/deploy.sh staging|prod (docs/runbook.md, Deploy).
 
 terraform {
   required_version = ">= 1.10"
@@ -17,20 +18,15 @@ terraform {
 
 provider "aws" {
   region              = "us-east-1"
-  allowed_account_ids = ["141147250900"]
+  allowed_account_ids = [var.account_id]
   default_tags {
-    tags = { app = "ironclad", env = "prod", managed_by = "terraform" }
+    tags = { app = var.name, env = var.env, managed_by = "terraform" }
   }
 }
 
-data "aws_caller_identity" "me" {}
-
 locals {
-  name         = "ironclad-prod"
-  domain       = "ironclad.f3muletown.com"
-  old_domain   = "challenges.f3muletown.com" # the 2026 name; viewer-request.js redirects it
-  account_id   = data.aws_caller_identity.me.account_id
-  zip          = "${path.module}/../../../out/lambda.zip"
+  name         = "${var.name}-${var.env}"
+  zip          = "${path.module}/../../out/lambda.zip"
   public_paths = ["/region/*"]
   lwa_layer    = "arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:27"
 
@@ -38,31 +34,38 @@ locals {
   # writes this key; no CloudFront path serves it and no deploy uploads to it.
   copy_key = "content/site-copy.json"
 
-  ssm_prefix = "/ironclad/prod/"
+  ssm_prefix = "/${var.name}/${var.env}/"
   # The only parameters the web Lambda may read. All but FLAGS are required at a
   # cold start. DATABASE_URL_UNPOOLED never loads here. GOOGLE_SA_JSON reads F3
   # Nation's BigQuery. FLAGS is the feature flags (docs/runbook.md, Feature flags).
-  ssm_required = ["DATABASE_URL", "BETTER_AUTH_SECRET", "CRON_SECRET", "OPS_SECRET", "SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL", "GOOGLE_SA_JSON"]
-  ssm_names    = concat(local.ssm_required, ["FLAGS"])
+  # Keep the order: it is part of the Lambda's settings.
+  ssm_required = concat(
+    ["DATABASE_URL", "BETTER_AUTH_SECRET"],
+    var.production ? ["CRON_SECRET", "OPS_SECRET"] : [],
+    var.send_email ? ["SENDGRID_API_KEY", "SENDGRID_FROM_EMAIL"] : [],
+    var.attendance_source == "bigquery" ? ["GOOGLE_SA_JSON"] : [],
+    var.attendance_source == "api" ? ["F3_NATION_API_KEY"] : [],
+  )
+  ssm_names = concat(local.ssm_required, ["FLAGS"])
 
+  # Every CloudFront distribution has this zone id, in every account.
   cloudfront_zone = "Z2FDTNDATAQYW2"
-  zone_id         = "Z07905843TYUWPBDCDR3R"
 }
 
 data "aws_route53_zone" "root" {
-  name = "f3muletown.com."
+  name = "${var.zone_name}."
 }
 
-# One certificate for both names, because a distribution holds only one.
+# One certificate for every name, because a distribution holds only one.
 resource "aws_acm_certificate" "site" {
-  domain_name               = local.domain
-  subject_alternative_names = [local.old_domain]
+  domain_name               = var.domain
+  subject_alternative_names = length(var.redirect_domains) > 0 ? var.redirect_domains : null
   validation_method         = "DNS"
   lifecycle { create_before_destroy = true }
 }
 
-# allow_overwrite: the validation record for local.domain was first made for
-# an earlier certificate. ACM uses the same one for both.
+# allow_overwrite: ACM uses the same validation record for every certificate of a
+# name, so an earlier certificate may have made it.
 resource "aws_route53_record" "cert" {
   for_each        = { for o in aws_acm_certificate.site.domain_validation_options : o.domain_name => o }
   zone_id         = data.aws_route53_zone.root.zone_id
@@ -101,7 +104,7 @@ resource "aws_iam_role_policy" "ssm" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["ssm:GetParameters"]
-      Resource = [for n in local.ssm_names : "arn:aws:ssm:us-east-1:${local.account_id}:parameter${local.ssm_prefix}${n}"]
+      Resource = [for n in local.ssm_names : "arn:aws:ssm:us-east-1:${var.account_id}:parameter${local.ssm_prefix}${n}"]
     }]
   })
 }
@@ -137,21 +140,22 @@ resource "aws_lambda_function" "app" {
   layers           = [local.lwa_layer]
 
   environment {
-    variables = {
+    variables = merge({
       AWS_LAMBDA_EXEC_WRAPPER      = "/opt/bootstrap"
       AWS_LWA_PORT                 = "8080"
       AWS_LWA_READINESS_CHECK_PATH = "/favicon.ico"
       SSM_PREFIX                   = local.ssm_prefix
       SSM_NAMES                    = join(" ", local.ssm_names)
       SSM_REQUIRED                 = join(" ", local.ssm_required)
-      BETTER_AUTH_URL              = "https://${local.domain}"
-      SEND_EMAIL                   = "1"
+      BETTER_AUTH_URL              = "https://${var.domain}"
       PG_POOL_MAX                  = "2"
       NODE_OPTIONS                 = "--enable-source-maps"
-      # Where the attendance sync reads from. F3 Nation's API would need a new key.
-      ATTENDANCE_SOURCE = "bigquery"
-      COPY_URL          = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
-    }
+      COPY_URL                     = "https://${aws_s3_bucket.assets.bucket_regional_domain_name}/${local.copy_key}"
+      },
+      var.send_email ? { SEND_EMAIL = "1" } : {},
+      # Where the attendance sync reads from.
+      var.attendance_source == "" ? {} : { ATTENDANCE_SOURCE = var.attendance_source },
+    )
   }
 
   # Code ships with scripts/lambda/ship.sh (static files first). Terraform
@@ -171,7 +175,8 @@ resource "aws_lambda_function_url" "app" {
 # --- Static assets --------------------------------------------------------
 
 resource "aws_s3_bucket" "assets" {
-  bucket = "ironclad-assets-prod-${local.account_id}"
+  bucket        = "${var.name}-assets-${var.env}-${var.account_id}"
+  force_destroy = var.disposable
 }
 
 resource "aws_s3_bucket_public_access_block" "assets" {
@@ -226,19 +231,13 @@ resource "aws_s3_bucket_policy" "assets" {
 
 # --- DNS ------------------------------------------------------------------
 
-# challenges.f3muletown.com is not managed here. Its A and AAAA records are
-# swapped in by hand from the old CNAME, in one change batch (docs/runbook.md).
-
-import {
-  for_each = toset(["A", "AAAA"])
-  to       = aws_route53_record.site[each.key]
-  id       = "${local.zone_id}_ironclad.f3muletown.com_${each.key}"
-}
+# Only the app's own name is managed here. A redirect domain's A and AAAA records
+# are pointed at the distribution by hand, because an old site may still use them.
 
 resource "aws_route53_record" "site" {
   for_each = toset(["A", "AAAA"])
   zone_id  = data.aws_route53_zone.root.zone_id
-  name     = local.domain
+  name     = var.domain
   type     = each.key
   alias {
     name                   = aws_cloudfront_distribution.site.domain_name
@@ -253,7 +252,21 @@ resource "aws_cloudfront_function" "forward_host" {
   name    = "${local.name}-forward-host"
   runtime = "cloudfront-js-2.0"
   publish = true
-  code    = file("${path.module}/viewer-request.js")
+  # The names go in front, so the file stays plain JavaScript that tests can run.
+  code = "var SITE = ${jsonencode(var.domain)}, OLD = ${jsonencode(var.redirect_domains)};\n${file("${path.module}/viewer-request.js")}"
+}
+
+# Only a production site belongs in search results.
+resource "aws_cloudfront_response_headers_policy" "noindex" {
+  count = var.production ? 0 : 1
+  name  = "${local.name}-noindex"
+  custom_headers_config {
+    items {
+      header   = "X-Robots-Tag"
+      value    = "noindex, nofollow"
+      override = true
+    }
+  }
 }
 
 data "aws_cloudfront_cache_policy" "disabled" {
@@ -271,8 +284,8 @@ data "aws_cloudfront_origin_request_policy" "all_but_host" {
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
   is_ipv6_enabled = true
-  aliases         = [local.domain, local.old_domain]
-  comment         = "Iron Clad prod (Next on Lambda)"
+  aliases         = concat([var.domain], var.redirect_domains)
+  comment         = "${local.name} (Next on Lambda)"
   price_class     = "PriceClass_100"
   http_version    = "http2and3"
 
@@ -295,13 +308,14 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   default_cache_behavior {
-    target_origin_id         = "app"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
-    compress                 = true
+    target_origin_id           = "app"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    response_headers_policy_id = one(aws_cloudfront_response_headers_policy.noindex[*].id)
+    compress                   = true
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.forward_host.arn
@@ -311,13 +325,14 @@ resource "aws_cloudfront_distribution" "site" {
   dynamic "ordered_cache_behavior" {
     for_each = concat(["/_next/static/*"], local.public_paths)
     content {
-      path_pattern           = ordered_cache_behavior.value
-      target_origin_id       = "assets"
-      viewer_protocol_policy = "redirect-to-https"
-      allowed_methods        = ["GET", "HEAD"]
-      cached_methods         = ["GET", "HEAD"]
-      cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-      compress               = true
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "assets"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      response_headers_policy_id = one(aws_cloudfront_response_headers_policy.noindex[*].id)
+      compress                   = true
     }
   }
 
@@ -332,7 +347,7 @@ resource "aws_cloudfront_distribution" "site" {
   }
 }
 
-# --- Daily attendance call ------------------------------------------------
+# --- Daily attendance call, on production only -----------------------------
 
 data "archive_file" "cron" {
   type        = "zip"
@@ -341,7 +356,8 @@ data "archive_file" "cron" {
 }
 
 resource "aws_iam_role" "cron" {
-  name = "${local.name}-cron"
+  count = var.production ? 1 : 0
+  name  = "${local.name}-cron"
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
@@ -349,31 +365,35 @@ resource "aws_iam_role" "cron" {
 }
 
 resource "aws_iam_role_policy_attachment" "cron_logs" {
-  role       = aws_iam_role.cron.name
+  count      = var.production ? 1 : 0
+  role       = aws_iam_role.cron[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
 resource "aws_iam_role_policy" "cron_ssm" {
-  name = "read-cron-secret"
-  role = aws_iam_role.cron.id
+  count = var.production ? 1 : 0
+  name  = "read-cron-secret"
+  role  = aws_iam_role.cron[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = ["ssm:GetParameter"]
-      Resource = ["arn:aws:ssm:us-east-1:${local.account_id}:parameter${local.ssm_prefix}CRON_SECRET"]
+      Resource = ["arn:aws:ssm:us-east-1:${var.account_id}:parameter${local.ssm_prefix}CRON_SECRET"]
     }]
   })
 }
 
 resource "aws_cloudwatch_log_group" "cron" {
+  count             = var.production ? 1 : 0
   name              = "/aws/lambda/${local.name}-cron"
   retention_in_days = 30
 }
 
 resource "aws_lambda_function" "cron" {
+  count            = var.production ? 1 : 0
   function_name    = "${local.name}-cron"
-  role             = aws_iam_role.cron.arn
+  role             = aws_iam_role.cron[0].arn
   runtime          = "nodejs22.x"
   architectures    = ["arm64"]
   handler          = "index.handler"
@@ -392,75 +412,82 @@ resource "aws_lambda_function" "cron" {
 
 # Scheduler invokes asynchronously; one run a day, no retries (design choice 8).
 resource "aws_lambda_function_event_invoke_config" "cron" {
-  function_name          = aws_lambda_function.cron.function_name
+  count                  = var.production ? 1 : 0
+  function_name          = aws_lambda_function.cron[0].function_name
   maximum_retry_attempts = 0
 }
 
 resource "aws_iam_role" "scheduler" {
-  name = "${local.name}-scheduler"
+  count = var.production ? 1 : 0
+  name  = "${local.name}-scheduler"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Action    = "sts:AssumeRole"
       Principal = { Service = "scheduler.amazonaws.com" }
-      Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
     }]
   })
 }
 
 resource "aws_iam_role_policy" "scheduler" {
-  name = "invoke-cron"
-  role = aws_iam_role.scheduler.id
+  count = var.production ? 1 : 0
+  name  = "invoke-cron"
+  role  = aws_iam_role.scheduler[0].id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.cron.arn }]
+    Statement = [{ Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.cron[0].arn }]
   })
 }
 
 # 02:00 UTC, as app/lib/attendance.ts runsAt says.
 resource "aws_scheduler_schedule" "attendance" {
+  count                        = var.production ? 1 : 0
   name                         = "${local.name}-attendance"
   schedule_expression          = "cron(0 2 * * ? *)"
   schedule_expression_timezone = "UTC"
   flexible_time_window { mode = "OFF" }
   target {
-    arn      = aws_lambda_function.cron.arn
-    role_arn = aws_iam_role.scheduler.arn
+    arn      = aws_lambda_function.cron[0].arn
+    role_arn = aws_iam_role.scheduler[0].arn
     retry_policy { maximum_retry_attempts = 0 }
   }
 }
 
 # --- Alerts and budget ----------------------------------------------------
 
-# Conner and Patrick subscribe their own addresses by hand (runbook, Alerts),
+# Each person subscribes their own address by hand (runbook, Alerts),
 # so no address is in this public repo or in state.
 resource "aws_sns_topic" "alerts" {
-  name = "${local.name}-alerts"
+  count = var.production ? 1 : 0
+  name  = "${local.name}-alerts"
 }
 
 resource "aws_sns_topic_policy" "alerts" {
-  arn = aws_sns_topic.alerts.arn
+  count = var.production ? 1 : 0
+  arn   = aws_sns_topic.alerts[0].arn
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Principal = { Service = ["budgets.amazonaws.com", "cloudwatch.amazonaws.com"] }
       Action    = "sns:Publish"
-      Resource  = aws_sns_topic.alerts.arn
-      Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      Resource  = aws_sns_topic.alerts[0].arn
+      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
     }]
   })
 }
 
 resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
+  count               = var.production ? 1 : 0
   alarm_name          = "${local.name}-lambda-trouble"
   alarm_description   = "Prod Lambda throttled or failed, the daily attendance call failed or was throttled, or Scheduler could not deliver it."
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
   threshold           = 1
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
+  alarm_actions       = [aws_sns_topic.alerts[0].arn]
 
   metric_query {
     id          = "trouble"
@@ -495,7 +522,7 @@ resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
       metric_name = "Errors"
       period      = 300
       stat        = "Sum"
-      dimensions  = { FunctionName = aws_lambda_function.cron.function_name }
+      dimensions  = { FunctionName = aws_lambda_function.cron[0].function_name }
     }
   }
   metric_query {
@@ -505,7 +532,7 @@ resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
       metric_name = "Throttles"
       period      = 300
       stat        = "Sum"
-      dimensions  = { FunctionName = aws_lambda_function.cron.function_name }
+      dimensions  = { FunctionName = aws_lambda_function.cron[0].function_name }
     }
   }
   # Scheduler could not invoke the caller (role, permission, throttle), or gave up.
@@ -531,11 +558,12 @@ resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
   }
 }
 
-# The whole account, not only Iron Clad.
+# The whole account, not only this site.
 resource "aws_budgets_budget" "monthly" {
-  name         = "f3muletown-monthly"
+  count        = var.budget == null ? 0 : 1
+  name         = var.budget.name
   budget_type  = "COST"
-  limit_amount = "20"
+  limit_amount = var.budget.limit
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
   notification {
@@ -543,22 +571,22 @@ resource "aws_budgets_budget" "monthly" {
     threshold                 = 80
     threshold_type            = "PERCENTAGE"
     notification_type         = "ACTUAL"
-    subscriber_sns_topic_arns = [aws_sns_topic.alerts.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.alerts[0].arn]
   }
   notification {
     comparison_operator       = "GREATER_THAN"
     threshold                 = 100
     threshold_type            = "PERCENTAGE"
     notification_type         = "FORECASTED"
-    subscriber_sns_topic_arns = [aws_sns_topic.alerts.arn]
+    subscriber_sns_topic_arns = [aws_sns_topic.alerts[0].arn]
   }
 }
 
 output "url" {
-  value = "https://${local.domain}"
+  value = "https://${var.domain}"
 }
 output "distribution_id" { value = aws_cloudfront_distribution.site.id }
 output "distribution_domain" { value = aws_cloudfront_distribution.site.domain_name }
 output "assets_bucket" { value = aws_s3_bucket.assets.bucket }
 output "function_url" { value = aws_lambda_function_url.app.function_url }
-output "alerts_topic_arn" { value = aws_sns_topic.alerts.arn }
+output "alerts_topic_arn" { value = one(aws_sns_topic.alerts[*].arn) }

@@ -1,19 +1,21 @@
-# The nightly backup: CodeBuild runs ops/backup/nightly.sh in the stock Postgres
-# image, proves the dump restores, and saves it to a private bucket. Restoring is
-# in docs/runbook.md, "Recovering the season".
+# The nightly backup, on production only. CodeBuild runs ops/backup/nightly.sh in
+# the stock Postgres image, proves the dump restores, and saves it to a private
+# bucket. Restoring is in docs/runbook.md, "Restore after data loss".
 
 locals {
   backup_name    = "${local.name}-backup"
-  backup_scripts = ["nightly.sh", "backup.sh", "check-dump.sh", "totals.sql", "counts.sql"]
+  backup_scripts = !var.production ? [] : ["nightly.sh", "backup.sh", "check-dump.sh", "totals.sql", "counts.sql"]
 }
 
 resource "aws_s3_bucket" "backups" {
-  bucket = "ironclad-backups-prod-${local.account_id}"
+  count  = var.production ? 1 : 0
+  bucket = "${var.name}-backups-${var.env}-${var.account_id}"
   lifecycle { prevent_destroy = true }
 }
 
 resource "aws_s3_bucket_public_access_block" "backups" {
-  bucket                  = aws_s3_bucket.backups.id
+  count                   = var.production ? 1 : 0
+  bucket                  = aws_s3_bucket.backups[0].id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -21,12 +23,14 @@ resource "aws_s3_bucket_public_access_block" "backups" {
 }
 
 resource "aws_s3_bucket_versioning" "backups" {
-  bucket = aws_s3_bucket.backups.id
+  count  = var.production ? 1 : 0
+  bucket = aws_s3_bucket.backups[0].id
   versioning_configuration { status = "Enabled" }
 }
 
 resource "aws_s3_bucket_policy" "backups" {
-  bucket     = aws_s3_bucket.backups.id
+  count      = var.production ? 1 : 0
+  bucket     = aws_s3_bucket.backups[0].id
   depends_on = [aws_s3_bucket_public_access_block.backups]
   policy = jsonencode({
     Version = "2012-10-17"
@@ -35,16 +39,17 @@ resource "aws_s3_bucket_policy" "backups" {
       Effect    = "Deny"
       Principal = "*"
       Action    = "s3:*"
-      Resource  = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"]
+      Resource  = [aws_s3_bucket.backups[0].arn, "${aws_s3_bucket.backups[0].arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
 }
 
-# Nightly copies go after 180 days, past the April 30 wind-down. A deleted or
+# Nightly copies go after 180 days, well past a season's end. A deleted or
 # replaced file stays recoverable for 30 more. Nothing under final/ expires.
 resource "aws_s3_bucket_lifecycle_configuration" "backups" {
-  bucket     = aws_s3_bucket.backups.id
+  count      = var.production ? 1 : 0
+  bucket     = aws_s3_bucket.backups[0].id
   depends_on = [aws_s3_bucket_versioning.backups]
   rule {
     id     = "nightly"
@@ -57,70 +62,74 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
 
 resource "aws_s3_object" "backup_scripts" {
   for_each    = toset(local.backup_scripts)
-  bucket      = aws_s3_bucket.backups.id
+  bucket      = aws_s3_bucket.backups[0].id
   key         = "scripts/${each.key}"
-  source      = "${path.module}/../../../ops/backup/${each.key}"
-  source_hash = filemd5("${path.module}/../../../ops/backup/${each.key}")
+  source      = "${path.module}/../../ops/backup/${each.key}"
+  source_hash = filemd5("${path.module}/../../ops/backup/${each.key}")
 }
 
 resource "aws_cloudwatch_log_group" "backup" {
+  count             = var.production ? 1 : 0
   name              = "/aws/codebuild/${local.backup_name}"
   retention_in_days = 30
 }
 
 resource "aws_iam_role" "backup" {
-  name = local.backup_name
+  count = var.production ? 1 : 0
+  name  = local.backup_name
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Action    = "sts:AssumeRole"
       Principal = { Service = "codebuild.amazonaws.com" }
-      Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
     }]
   })
 }
 
 # It can add a backup. It cannot read or delete one.
 resource "aws_iam_role_policy" "backup" {
-  name = "run-backup"
-  role = aws_iam_role.backup.id
+  count = var.production ? 1 : 0
+  name  = "run-backup"
+  role  = aws_iam_role.backup[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "${aws_cloudwatch_log_group.backup.arn}:*"
+        Resource = "${aws_cloudwatch_log_group.backup[0].arn}:*"
       },
       {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter"]
-        Resource = [for n in ["BACKUP_DATABASE_URL", "OPS_SECRET"] : "arn:aws:ssm:us-east-1:${local.account_id}:parameter${local.ssm_prefix}${n}"]
+        Resource = [for n in ["BACKUP_DATABASE_URL", "OPS_SECRET"] : "arn:aws:ssm:us-east-1:${var.account_id}:parameter${local.ssm_prefix}${n}"]
       },
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.backups.arn}/scripts/*"
+        Resource = "${aws_s3_bucket.backups[0].arn}/scripts/*"
       },
       {
         Effect   = "Allow"
         Action   = ["s3:PutObject"]
-        Resource = "${aws_s3_bucket.backups.arn}/nightly/*"
+        Resource = "${aws_s3_bucket.backups[0].arn}/nightly/*"
       },
       {
         Effect   = "Allow"
         Action   = ["s3:ListBucket"]
-        Resource = aws_s3_bucket.backups.arn
+        Resource = aws_s3_bucket.backups[0].arn
       },
     ]
   })
 }
 
 resource "aws_codebuild_project" "backup" {
+  count                  = var.production ? 1 : 0
   name                   = local.backup_name
-  description            = "Nightly tested backup of the Iron Clad database"
-  service_role           = aws_iam_role.backup.arn
+  description            = "Nightly tested backup of the challenge database"
+  service_role           = aws_iam_role.backup[0].arn
   build_timeout          = 15
   queued_timeout         = 30
   concurrent_build_limit = 1
@@ -155,7 +164,7 @@ resource "aws_codebuild_project" "backup" {
     image_pull_credentials_type = "SERVICE_ROLE"
     environment_variable {
       name  = "BUCKET"
-      value = aws_s3_bucket.backups.bucket
+      value = aws_s3_bucket.backups[0].bucket
     }
     environment_variable {
       name  = "SSM_PREFIX"
@@ -163,50 +172,53 @@ resource "aws_codebuild_project" "backup" {
     }
     environment_variable {
       name  = "APP_URL"
-      value = "https://${local.domain}"
+      value = "https://${var.domain}"
     }
   }
 
   logs_config {
-    cloudwatch_logs { group_name = aws_cloudwatch_log_group.backup.name }
+    cloudwatch_logs { group_name = aws_cloudwatch_log_group.backup[0].name }
   }
 
   depends_on = [aws_iam_role_policy.backup, aws_s3_object.backup_scripts]
 }
 
 resource "aws_iam_role" "backup_scheduler" {
-  name = "${local.backup_name}-scheduler"
+  count = var.production ? 1 : 0
+  name  = "${local.backup_name}-scheduler"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Action    = "sts:AssumeRole"
       Principal = { Service = "scheduler.amazonaws.com" }
-      Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
     }]
   })
 }
 
 resource "aws_iam_role_policy" "backup_scheduler" {
-  name = "start-backup"
-  role = aws_iam_role.backup_scheduler.id
+  count = var.production ? 1 : 0
+  name  = "start-backup"
+  role  = aws_iam_role.backup_scheduler[0].id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "codebuild:StartBuild", Resource = aws_codebuild_project.backup.arn }]
+    Statement = [{ Effect = "Allow", Action = "codebuild:StartBuild", Resource = aws_codebuild_project.backup[0].arn }]
   })
 }
 
-# 2:30 am Central, 3:30 am from March 14. In UTC, because 2:30 am does not
-# exist in Central time on March 14.
+# 2:30 am Central, 3:30 am in daylight time. In UTC, because 2:30 am does
+# not exist in Central time on the day the clocks go forward.
 resource "aws_scheduler_schedule" "backup" {
+  count                        = var.production ? 1 : 0
   name                         = local.backup_name
   schedule_expression          = "cron(30 8 * * ? *)"
   schedule_expression_timezone = "UTC"
   flexible_time_window { mode = "OFF" }
   target {
     arn      = "arn:aws:scheduler:::aws-sdk:codebuild:startBuild"
-    role_arn = aws_iam_role.backup_scheduler.arn
-    input    = jsonencode({ ProjectName = aws_codebuild_project.backup.name })
+    role_arn = aws_iam_role.backup_scheduler[0].arn
+    input    = jsonencode({ ProjectName = aws_codebuild_project.backup[0].name })
     retry_policy { maximum_retry_attempts = 2 }
   }
 }
@@ -214,18 +226,19 @@ resource "aws_scheduler_schedule" "backup" {
 # A backup that fails sends an email. One that never starts shows as a scheduler
 # error in the lambda-trouble alarm, and turns the organizer page red.
 resource "aws_cloudwatch_metric_alarm" "backup_failed" {
+  count               = var.production ? 1 : 0
   alarm_name          = "${local.backup_name}-failed"
   alarm_description   = "The nightly backup failed. Read its log in CodeBuild, ${local.backup_name}."
   namespace           = "AWS/CodeBuild"
   metric_name         = "FailedBuilds"
-  dimensions          = { ProjectName = aws_codebuild_project.backup.name }
+  dimensions          = { ProjectName = aws_codebuild_project.backup[0].name }
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alerts.arn]
+  alarm_actions       = [aws_sns_topic.alerts[0].arn]
 }
 
-output "backups_bucket" { value = aws_s3_bucket.backups.bucket }
+output "backups_bucket" { value = one(aws_s3_bucket.backups[*].bucket) }

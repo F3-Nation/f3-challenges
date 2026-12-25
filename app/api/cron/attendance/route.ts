@@ -5,7 +5,7 @@ import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 
 // An EventBridge schedule calls this once a day at 02:00 UTC through a small
-// caller Lambda (infra/envs/prod), with CRON_SECRET as the bearer token. It
+// caller Lambda (infra/stack), with CRON_SECRET as the bearer token. It
 // reads F3 Nation and, in shadow mode, writes attendance rows and the heartbeat
 // only: never the ledger. Then, in every mode, it works out
 // the 6 Pack and Gauntlet awards for everyone. The answer holds counts, never a PAX.

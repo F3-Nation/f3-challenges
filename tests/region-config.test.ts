@@ -169,6 +169,9 @@ describe("each rule fails with a message that says what to do", () => {
   it("wants a real account number and a domain under the zone", () => {
     expect(StackFile.safeParse({ ...example("stack.tfvars.json"), account_id: "123" }).success).toBe(false);
     expect(StackFile.safeParse({ ...example("stack.tfvars.json"), domain: "other.org" }).success).toBe(false);
+    const named = (name: string) => StackFile.safeParse({ ...example("stack.tfvars.json"), name }).success;
+    expect(["f3-trailhead", "abc"].map(named)).toEqual([true, true]);
+    expect(["ab", "-abc", "abc-", "Abc", "a".repeat(21)].map(named)).toEqual([false, false, false, false, false]);
   });
 });
 

@@ -4,14 +4,15 @@ import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 
 // The CloudFront function in front of prod, run as CloudFront runs it: one global handler.
-const code = readFileSync(join(import.meta.dirname, "../infra/envs/prod/viewer-request.js"), "utf8");
+// Terraform puts the names in front of it; this builds the same string.
+const file = readFileSync(join(import.meta.dirname, "../infra/stack/viewer-request.js"), "utf8");
+const SITE = "challenges.example.com";
+const OLD = ["old.example.com", "older.example.com"];
+const built = (site: string, old: string[]) => `var SITE = ${JSON.stringify(site)}, OLD = ${JSON.stringify(old)};\n${file}`;
 type Value = { value: string; multiValue?: { value: string }[] };
-const handler = runInNewContext(`${code}; handler`) as (event: object) => {
-  statusCode?: number;
-  headers: Record<string, { value: string }>;
-};
-const ask = (host: string, uri: string, querystring: Record<string, Value> = {}) =>
-  handler({ request: { method: "GET", uri, querystring, headers: { host: { value: host } } } });
+type Answer = { statusCode?: number; headers: Record<string, { value: string }> };
+const ask = (host: string, uri: string, querystring: Record<string, Value> = {}, old = OLD) =>
+  (runInNewContext(`${built(SITE, old)}; handler`) as (event: object) => Answer)({ request: { method: "GET", uri, querystring, headers: { host: { value: host } } } });
 
 test.each<[string, string, Record<string, Value>, string]>([
   ["a path", "/log", {}, "/log"],
@@ -20,13 +21,26 @@ test.each<[string, string, Record<string, Value>, string]>([
   ["a name with no value", "/", { x: { value: "" } }, "/?x"],
   ["a repeated name", "/", { a: { value: "1", multiValue: [{ value: "1" }, { value: "2%20b" }] } }, "/?a=1&a=2%20b"],
 ])("the old host redirects %s to the same place on the new host", (_, uri, query, to) => {
-  const res = ask("challenges.f3muletown.com", uri, query);
+  const res = ask(OLD[0], uri, query);
   expect(res.statusCode).toBe(301);
-  expect(res.headers.location.value).toBe(`https://ironclad.f3muletown.com${to}`);
+  expect(res.headers.location.value).toBe(`https://${SITE}${to}`);
 });
 
 test("the app host passes through with the viewer's host", () => {
-  const res = ask("ironclad.f3muletown.com", "/log");
+  const res = ask(SITE, "/log");
   expect(res.statusCode).toBeUndefined();
-  expect(res.headers["x-forwarded-host"].value).toBe("ironclad.f3muletown.com");
+  expect(res.headers["x-forwarded-host"].value).toBe(SITE);
+});
+
+test("every old address redirects, and with none listed nothing does", () => {
+  expect(ask(OLD[1], "/log").statusCode).toBe(301);
+  const res = ask(OLD[0], "/log", {}, []);
+  expect(res.statusCode).toBeUndefined();
+  expect(res.headers["x-forwarded-host"].value).toBe(OLD[0]);
+});
+
+test("Terraform puts the same line in front", () => {
+  expect(readFileSync(join(import.meta.dirname, "../infra/stack/main.tf"), "utf8")).toContain(
+    'code = "var SITE = ${jsonencode(var.domain)}, OLD = ${jsonencode(var.redirect_domains)};\\n${file("${path.module}/viewer-request.js")}"',
+  );
 });

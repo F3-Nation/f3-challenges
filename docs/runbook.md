@@ -7,7 +7,7 @@ What the scripts are for:
 | File | Used by |
 |---|---|
 | `ops/backup/backup.sh`, `check-dump.sh`, `totals.sql`, `counts.sql` | `nightly.sh`, and the season close |
-| `ops/backup/nightly.sh` | The CodeBuild project `ironclad-prod-backup`, every night (`infra/envs/prod/backup.tf`) |
+| `ops/backup/nightly.sh` | The CodeBuild project `ironclad-prod-backup`, every night (`infra/stack/backup.tf`) |
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
 | `/api/health` | `.github/workflows/health.yml` (every 6 hours: the site and its database answer; a manual run also checks the backup), and anyone checking the site |
@@ -234,9 +234,9 @@ To send PAX to the form, set `logging.mode` to `"form"` in the region file, with
 
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
-- The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/envs/prod/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
+- The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/stack/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
 - It reads F3 Nation with GET only, to the workout list and each workout's attendance. Prod had an API key for this, which Patrick revoked on 12.24.26. Prod no longer loads `F3_NATION_API_KEY`.
-- On prod it reads F3 Nation's BigQuery instead, which is read-only: `ATTENDANCE_SOURCE = "bigquery"` and `GOOGLE_SA_JSON` in `infra/envs/prod/main.tf`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, a region admin makes a new key at admin.f3nation.com and saves it in SSM as `/ironclad/prod/F3_NATION_API_KEY`. Then add that name to `ssm_required` in `infra/envs/prod/main.tf`, remove `ATTENDANCE_SOURCE`, and deploy.
+- On prod it reads F3 Nation's BigQuery instead, which is read-only: `"attendance_source": "bigquery"` in its `stack.tfvars.json` sets `ATTENDANCE_SOURCE` and loads `GOOGLE_SA_JSON`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, a region admin makes a new key at admin.f3nation.com and saves it in SSM as `/ironclad/prod/F3_NATION_API_KEY`. Then set `"attendance_source": "api"` in the stack file (see "The region's files"), and deploy.
 - BigQuery leaves out workouts with no PAX count, so a run counts fewer workouts than the API does. A run also fails if no F3 workout anywhere has changed for a day, because that means F3 Nation's copy has stopped.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next run, daily or by "Run it now", removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
@@ -282,9 +282,9 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
 4. Then turn off the nightly backup (disable the `ironclad-prod-backup` schedule in `backup.tf`) and the `health.yml` schedule.
 5. 4.30: access to F3 Nation's BigQuery ends. Keep this order, because the app requires everything in `ssm_required` at a cold start:
-   1. Set the attendance mode to off. In `infra/envs/prod/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
-   2. In the same reviewed change, remove `ATTENDANCE_SOURCE`, and take `CRON_SECRET` and `GOOGLE_SA_JSON` out of `ssm_required`.
-   3. Merge, run `bash infra/envs/prod/deploy.sh`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
+   1. Set the attendance mode to off. In `infra/stack/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
+   2. In the same reviewed change, take `CRON_SECRET` out of `ssm_required`. In prod's `stack.tfvars.json`, set `"attendance_source": ""`, which drops `GOOGLE_SA_JSON`.
+   3. Merge, run `bash scripts/deploy.sh prod`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
    4. Only then delete `/ironclad/prod/GOOGLE_SA_JSON` and `/ironclad/prod/CRON_SECRET`, and delete the service account's keys in Google Cloud.
 6. Revoke every personal link.
 
@@ -295,17 +295,18 @@ Conner owns prod deploys and Patrick is the backup. One person operates a deploy
 ```bash
 export AWS_PROFILE=f3muletown REGION_CONFIG=s3://f3muletown-tfstate-141147250900/config
 aws sso login
-bash infra/envs/prod/deploy.sh                       # full: new code and infrastructure
-bash infra/envs/prod/deploy.sh infra                 # infra: terraform apply only, no new code
+bash scripts/deploy.sh staging                       # this checkout's committed HEAD, to staging
+bash scripts/deploy.sh prod                          # full: new code and infrastructure
+bash scripts/deploy.sh prod infra                    # infra: terraform apply only, no new code
 ```
 
 Keep the `export` line in a file outside the repo, such as `~/.config/f3-challenges/deploy.sh`: the deploy scripts need both, and neither has a default.
 
-It deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. It holds the lock `locks/ironclad-prod` from start to the health check, so two deploys, or a deploy and a restart, cannot overlap. If someone else holds it, it says who and runs nothing. In order, it:
+For prod it deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. It holds the lock `locks/ironclad-prod` from start to the health check, so two deploys, or a deploy and a restart, cannot overlap. If someone else holds it, it says who and runs nothing. In order, it:
 
-1. Checks you are signed in to account 141147250900.
-2. Full mode: installs packages, pulls the region files from `config/prod/`, refuses while prod has pending migrations (see "Migrations"), and builds with those files.
-3. Copies the Terraform state, plans, stops if the plan deletes or replaces anything, and waits for a typed yes. Read the plan before typing.
+1. Takes the lock, and checks you are signed in to the account in the region's `stack.tfvars.json`.
+2. Pulls the region files from `config/prod/`, once. Terraform and the build both use that folder. In full mode it refuses while prod has pending migrations (see "Migrations"), then builds.
+3. Copies the Terraform state object to `<key>.before-<UTC time>-<commit>` beside it, saves a plan, stops if the plan deletes or replaces anything, and waits for a typed yes. Read the plan before typing. `--yes` skips the question, for an agent that has checked the plan. Then it applies that saved plan.
 4. Full mode: uploads static files, then the code, publishes a Lambda version described by the commit and the config pin, and invalidates CloudFront.
 5. Prints the URL, waits for `/api/health` to reach the database, and prints the deployed commit.
 
@@ -322,7 +323,17 @@ bash scripts/region/lock.sh ironclad staging \
   bash -c 'bash scripts/lambda/build-commit.sh staging && bash scripts/lambda/ship.sh staging'
 ```
 
-Migrate its database first if the branch adds a migration. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+That skips Terraform. If the branch changes `infra/stack` or the stack file, use `bash scripts/deploy.sh staging`. Migrate staging's database first if the branch adds a migration.
+
+Both environments are the same Terraform folder, `infra/stack`, with the values of each in its `stack.tfvars.json`. Both states are in the state bucket, at `<name>-<env>/terraform.tfstate`. To see a plan and change nothing, pull the files, then:
+
+```bash
+. scripts/region/env.sh ~/region-prod prod
+terraform -chdir=infra/stack init -reconfigure -backend-config="bucket=$REGION_STATE_BUCKET" -backend-config="key=$REGION_NAME-prod/terraform.tfstate" -backend-config="region=$AWS_REGION"
+terraform -chdir=infra/stack plan -lock=false -var-file="$REGION_STACK"
+```
+
+Run that in a subshell or a new terminal, because `env.sh` closes the shell when a check fails.
 
 ## The region's files
 
@@ -379,7 +390,7 @@ The opening page, and the headings and help text on /log, /me and /scorecard, ca
 - Deploys never touch the file. The bucket keeps earlier versions; the script refuses to write until Terraform has turned that on.
 - The file is public text: no PAX data.
 
-Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back. Run these from a worktree that holds the region's files (see "Scripts that need the region's files").
+Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back. Run each from a worktree that holds that environment's files (see "Scripts that need the region's files"): `staging` files for a `staging` command, `prod` files for a `prod` one. The script stops when they do not match.
 
 ```bash
 aws sso login --profile f3muletown
@@ -420,7 +431,7 @@ Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes the
 
 | Name | Loaded by the web Lambda |
 |---|---|
-| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `GOOGLE_SA_JSON` | Yes. These are `ssm_required` in `infra/envs/prod/main.tf`: without one, the app does not start |
+| `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRON_SECRET`, `OPS_SECRET`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `GOOGLE_SA_JSON` | Yes. These are `ssm_required` in `infra/stack/main.tf`: without one, the app does not start |
 | `FLAGS` | Yes, if it exists. Not a secret (see "Feature flags") |
 | `DATABASE_URL_UNPOOLED`, `BACKUP_DATABASE_URL` | No |
 
@@ -461,7 +472,7 @@ aws lambda publish-version --function-name ironclad-prod --description "rollback
 
 Run these with the deploy lock, so no deploy starts in between: save them as a file outside the repo, with the version filled in, then `bash scripts/region/lock.sh ironclad prod bash -e <that file>`. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
 
-If only a region file is bad, deploy the earlier files with the same code: `bash infra/envs/prod/deploy.sh --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
+If only a region file is bad, deploy the earlier files with the same code: `bash scripts/deploy.sh prod --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
 
 After a bad code change, revert it on `main` by PR before the next deploy.
 
