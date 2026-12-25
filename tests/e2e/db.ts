@@ -90,18 +90,21 @@ export async function clearLists(name: string) {
   await query(name, "delete from pax where id like 'fake-list-%'");
 }
 
-/** Rows in the ledger for the fake PAX the tests sign in as. */
+// These helpers skip rows the award evaluator writes: on a day that completes the
+// week's 6 Pack, a post and its undo each add an award row right after their own.
+
+/** Rows in the ledger for the fake PAX the tests sign in as, awards left out. */
 export async function ledgerRows(name: string): Promise<number> {
-  const [row] = await query<{ n: string }>(name, "select count(*) as n from ledger_entry where pax_id = 'fake-pax-1'");
+  const [row] = await query<{ n: string }>(name, "select count(*) as n from ledger_entry where pax_id = 'fake-pax-1' and source <> 'evaluator'");
   return Number(row.n);
 }
 
-/** The day and AO of the fake PAX's newest row in the ledger. */
+/** The day and AO of the fake PAX's newest row in the ledger, awards left out. */
 export async function lastRow(name: string): Promise<{ day: string; aoId: string | null; kind: string }> {
   const [row] = await query<{ day: string; aoId: string | null; kind: string }>(
     name,
     `select activity_date::text as day, ao_id as "aoId", kind from ledger_entry
-     where pax_id = 'fake-pax-1' order by created_at desc limit 1`,
+     where pax_id = 'fake-pax-1' and source <> 'evaluator' order by created_at desc limit 1`,
   );
   return row;
 }
@@ -205,7 +208,7 @@ export async function retireSpecial(name: string, id: string) {
 export async function lastPoints(name: string): Promise<number> {
   const [row] = await query<{ points: number }>(
     name,
-    "select points from ledger_entry where pax_id = 'fake-pax-1' order by created_at desc limit 1",
+    "select points from ledger_entry where pax_id = 'fake-pax-1' and source <> 'evaluator' order by created_at desc limit 1",
   );
   return row.points;
 }
