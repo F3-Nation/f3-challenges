@@ -3,12 +3,22 @@
 # Backup: Patrick. One operator per deploy, from start to the final health line.
 #   bash infra/envs/prod/deploy.sh         migration check, build, terraform apply, ship
 #   bash infra/envs/prod/deploy.sh infra   terraform apply only, for changes with no new code
+#   add --yes to skip the typed yes (an agent that has checked the gates)
 # Every step runs from one clean worktree pinned to the origin/main commit, so
-# nothing uncommitted in this checkout reaches prod. terraform apply prints the
-# plan and waits for you to type yes. Never run it with set -x: a secret would print.
+# nothing uncommitted in this checkout reaches prod. The state object is copied
+# first, the plan is saved, and the deploy stops if the plan deletes or replaces
+# anything. Then it asks you to type yes (or takes --yes) and applies that saved
+# plan, so what you read is what runs. Never run it with set -x: a secret would print.
 set -euo pipefail
-mode="${1:-full}"
-case "$mode" in full|infra) ;; *) echo "usage: deploy.sh [infra]" >&2; exit 2 ;; esac
+mode=full
+yes=0
+for arg in "$@"; do
+  case "$arg" in
+    full|infra) mode="$arg" ;;
+    --yes) yes=1 ;;
+    *) echo "usage: deploy.sh [infra] [--yes]" >&2; exit 2 ;;
+  esac
+done
 export AWS_PROFILE="${AWS_PROFILE:-f3muletown}" AWS_REGION=us-east-1
 
 # Launcher: pin origin/main in a clean worktree and run this script from there.
@@ -19,7 +29,7 @@ if [ -z "${DEPLOY_PINNED:-}" ]; then
   work="$(mktemp -d)"
   git worktree add --detach -q "$work/src" "$sha"
   status=0
-  DEPLOY_PINNED="$sha" bash "$work/src/infra/envs/prod/deploy.sh" "$mode" || status=$?
+  DEPLOY_PINNED="$sha" bash "$work/src/infra/envs/prod/deploy.sh" "$@" || status=$?
   git worktree remove --force "$work/src" >/dev/null 2>&1 || true
   rm -rf "$work"
   exit "$status"
@@ -57,8 +67,32 @@ if [ "$mode" = full ]; then
   echo "$sha" > out/commit.txt
 fi
 
-terraform -chdir=infra/envs/prod init -input=false
-terraform -chdir=infra/envs/prod apply
+tf=(terraform -chdir=infra/envs/prod)
+"${tf[@]}" init -input=false
+
+# Keep a copy of the state object, so a bad apply can be put back.
+state_bucket="$(sed -n 's/^[[:space:]]*bucket[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' infra/envs/prod/backend.tf)"
+state_key="$(sed -n 's/^[[:space:]]*key[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' infra/envs/prod/backend.tf)"
+[ -n "$state_bucket" ] && [ -n "$state_key" ] || { echo "Could not read the state bucket and key from backend.tf." >&2; exit 1; }
+aws s3api copy-object --bucket "$state_bucket" --key "$state_key.before-$sha" \
+  --copy-source "$state_bucket/$state_key" --output text --query CopyObjectResult.ETag >/dev/null
+echo "state copied to s3://$state_bucket/$state_key.before-$sha"
+
+# Save the plan. A replace contains a delete, so one test covers both.
+mkdir -p out
+plan="$PWD/out/prod.tfplan"
+rm -f "$plan"
+"${tf[@]}" plan -input=false -out="$plan"
+if ! "${tf[@]}" show -json "$plan" | jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length == 0' >/dev/null; then
+  echo "The plan deletes or replaces something in AWS. Not applying. Read the plan above, then ask Patrick." >&2
+  exit 1
+fi
+if [ "$yes" -ne 1 ]; then
+  [ -r /dev/tty ] || { echo "No terminal to ask on. Run it from a terminal, or pass --yes." >&2; exit 1; }
+  read -r -p "Apply this saved plan to prod? Type yes: " answer </dev/tty
+  [ "$answer" = yes ] || { echo "Not applied." >&2; exit 1; }
+fi
+"${tf[@]}" apply -input=false "$plan"
 [ "$mode" = infra ] || bash scripts/lambda/ship.sh prod
 
 base="$(terraform -chdir=infra/envs/prod output -raw url)"

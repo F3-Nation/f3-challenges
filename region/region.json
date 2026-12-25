@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "example": true,
+  "region": "F3 Trailhead",
+  "challenge": "Winter Grind",
+  "shortName": "Winter Grind",
+  "title": "F3 Winter Grind Challenge 2027",
+  "appName": "F3 Winter Grind Challenge",
+  "description": "F3 Trailhead's Winter Grind challenge, January 4 to March 28. PAX log with a personal link.",
+  "timezone": "America/New_York",
+  "logging": { "mode": "app", "formUrl": null },
+  "f3": null,
+  "slackChannel": "#winter_grind",
+  "prize": "Winter Grind patch",
+  "logo": { "viewBox": "0 0 200 300", "withWing": { "viewBox": "0 0 320 300", "x": 190, "y": 90, "scale": 0.6 } },
+  "opening": { "width": 1024, "height": 1536 },
+  "copy": {
+    "home": {
+      "group": "F3 Trailhead",
+      "headline": "Opens January 4",
+      "details": "Runs through March 28, 2027. Logging opens here on day one, with a personal link from an organizer.",
+      "footnote": "Watch the Trailhead channel for the scorecard."
+    }
+  }
+}
