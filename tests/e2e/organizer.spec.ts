@@ -247,7 +247,16 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   // Meeting days: seven chips, each 44 px, one AO sheet. An AO with none set says so.
   // Saving with every chip clear stores all seven days and shows them unticked.
   // The other browser runs on the same database, so it ends as it started.
+  // Saving one with every chip clear keeps it so, and its sheet says how to pick any day.
   await expect(page.getByText("Not set yet, offered every day.").first()).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: /Not set yet, offered every day/ }).first().click();
+  await expect(sheet.getByText("Tick its days, or all seven for any day. With none ticked it stays not set.")).toBeVisible();
+  const unsetAos = () => run<{ n: number }>(MAIN, "select count(*)::int as n from ao where meets_on is null");
+  const unsetBefore = await unsetAos();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  expect(await unsetAos()).toEqual(unsetBefore);
+  await page.keyboard.press("Escape");
   const [{ name: westName }] = await run<{ name: string }>(MAIN, "select name from ao where id = 'fake-ao-4'");
   const openWest = () => page.getByRole("main").getByRole("button", { name: new RegExp(`^${westName}`) }).click();
   await openWest();

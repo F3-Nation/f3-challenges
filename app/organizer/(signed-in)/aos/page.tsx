@@ -48,6 +48,7 @@ function detail(r: typeof ao.$inferSelect) {
 function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
   // All seven is how "any day" is saved, and it shows unticked, as the hint says.
   const ticks = row?.meetsOn && row.meetsOn.length < 7 ? row.meetsOn : [];
+  const unset = row?.meetsOn === null;
   return (
     <>
       <label htmlFor={`name-${id}`} className={labelClass}>
@@ -72,7 +73,7 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
       <fieldset aria-describedby={`meets-hint-${id}`}>
         <legend className={labelClass}>Meets on</legend>
         <p id={`meets-hint-${id}`} className="text-sm text-ink-muted">
-          Leave all unticked if it can be logged any day.
+          {unset ? "Tick its days, or all seven for any day. With none ticked it stays not set." : "Leave all unticked if it can be logged any day."}
         </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {WEEKDAYS.map((d) => (
@@ -95,7 +96,7 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
             </label>
           ))}
         </div>
-        {row && row.meetsOn === null && <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>}
+        {unset && <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>}
       </fieldset>
       <label className={choice}>
         <input type="checkbox" name="inGauntlet" defaultChecked={row?.inGauntlet ?? false} className="size-6" />

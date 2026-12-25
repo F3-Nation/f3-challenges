@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
+import { fillMeetingDays } from "@/db/ao-schedule";
 import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
 import { hashSecret, newId } from "@/app/lib/ids";
 
@@ -321,6 +322,25 @@ describe("every organizer action", () => {
       ).toEqual({ ok: false, reason: "Another PAX already has that name." });
     });
 
+    it("saves one space between words, so a second space does not make a new name", async () => {
+      const a = await newPax("Spaced Twin");
+      const b = await newPax("Spaced Other");
+      const [twin] = await db.select().from(pax).where(eq(pax.id, a));
+      const spaced = twin.name.replaceAll(" ", " \t ");
+      expect(await actions.renameAction(null, form({ paxId: b, name: spaced }))).toEqual({
+        ok: false,
+        reason: "Another PAX already has that name.",
+      });
+      expect(await actions.renameAction(null, form({ paxId: a, name: ` ${spaced} ` }))).toEqual({ ok: true });
+      expect((await db.select().from(pax).where(eq(pax.id, a)))[0].name).toBe(twin.name);
+
+      const other = `org-ao-spaced-${tag}`;
+      await db.insert(ao).values({ id: other, name: `Org Spaced AO ${tag}` });
+      const fields = { name: `Org  AO   ${tag}`, kind: "regular" };
+      expect(await actions.addAoAction(null, form(fields))).toEqual({ ok: false, reason: AO_TAKEN });
+      expect(await actions.updateAoAction(null, form({ aoId: other, ...fields }))).toEqual({ ok: false, reason: AO_TAKEN });
+    });
+
     describe("an AO's meeting days", () => {
       const withDays = (fields: Record<string, string>, days: string[]) => {
         const f = form({ ...rid(), ...fields });
@@ -344,6 +364,24 @@ describe("every organizer action", () => {
         expect(await update(["2"])).toEqual({ ok: true });
         expect(await update([])).toEqual({ ok: true });
         expect(await saved(AO_DAYS)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      });
+
+      it("leaves days that are not set yet alone, so the AO import can still fill them", async () => {
+        const id = `org-ao-unset-${tag}`;
+        const f3OrgId = 990_417;
+        await db.insert(ao).values({ id, name: `Org Unset AO ${tag}`, f3OrgId });
+        const change = (days: string[]) =>
+          actions.updateAoAction(null, withDays({ aoId: id, name: `Org Unset Renamed ${tag}`, kind: "regular", active: "on" }, days));
+        expect(await change([])).toEqual({ ok: true });
+        expect((await db.select().from(ao).where(eq(ao.id, id)))[0]).toMatchObject({ name: `Org Unset Renamed ${tag}`, meetsOn: null });
+        expect(await fillMeetingDays(db, new Map([[f3OrgId, [2, 4]]]))).toEqual({ filled: 1, kept: 0, notFound: 0 });
+        expect(await saved(id)).toEqual([2, 4]);
+
+        // All seven ticked is "any day", and the import leaves that alone.
+        await db.update(ao).set({ meetsOn: null }).where(eq(ao.id, id));
+        expect(await change(["0", "1", "2", "3", "4", "5", "6"])).toEqual({ ok: true });
+        expect(await fillMeetingDays(db, new Map([[f3OrgId, [2, 4]]]))).toEqual({ filled: 0, kept: 1, notFound: 0 });
+        expect(await saved(id)).toEqual([0, 1, 2, 3, 4, 5, 6]);
       });
 
       it("adds an AO with its days, or with all seven when none is ticked", async () => {
