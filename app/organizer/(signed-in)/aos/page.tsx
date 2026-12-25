@@ -75,7 +75,8 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
         <p id={`meets-hint-${id}`} className="text-sm text-ink-muted">
           {unset ? "Tick its days, or all seven for any day. With none ticked it stays not set." : "Leave all unticked if it can be logged any day."}
         </p>
-        <div className="mt-1 flex flex-wrap gap-1">
+        {/* Keyed by the saved days: if they changed since the sheet opened, the boxes show it after a save. */}
+        <div key={ticks.join()} className="mt-1 flex flex-wrap gap-1">
           {WEEKDAYS.map((d) => (
             <label
               key={d.value}

@@ -256,6 +256,16 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(sheet.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   expect(await unsetAos()).toEqual(unsetBefore);
+  // The AO import fills its days while the sheet is open: a save keeps them and ticks their boxes.
+  const unsetId = await sheet.locator('input[name="aoId"]').inputValue();
+  await run(MAIN, "update ao set meets_on = '{2,4}' where id = $1", [unsetId]);
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  for (const day of ["Tuesday", "Thursday"]) await expect(sheet.getByLabel(day)).toBeChecked();
+  const answered = page.waitForResponse((r) => r.request().method() === "POST");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await answered;
+  expect(await run(MAIN, "select meets_on from ao where id = $1", [unsetId])).toEqual([{ meets_on: [2, 4] }]);
+  await run(MAIN, "update ao set meets_on = null where id = $1", [unsetId]);
   await page.keyboard.press("Escape");
   const [{ name: westName }] = await run<{ name: string }>(MAIN, "select name from ao where id = 'fake-ao-4'");
   const openWest = () => page.getByRole("main").getByRole("button", { name: new RegExp(`^${westName}`) }).click();
