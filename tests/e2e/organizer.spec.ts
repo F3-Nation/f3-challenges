@@ -1,5 +1,5 @@
 import { CENTRAL, localToday } from "@/app/lib/dates";
-import { addOrganizer, clearLists, MAIN, plantLists, run } from "./db";
+import { addOrganizer, clearLists, MAIN, plantLists, run, setZone } from "./db";
 import { expect, expectRingClearsLabel, signInOrganizer, test } from "./fixtures";
 
 // One test, so each browser asks for one sign-in code: the server allows 3 a minute.
@@ -370,7 +370,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
     await page.waitForURL("**/organizer/more");
   }
 
-  // Times show in Central, not UTC.
+  // Times show in the season's zone, not UTC. Other specs move the season, so set
+  // it here and put it back at the end.
+  const [{ zone }] = await run<{ zone: string }>(MAIN, "select timezone as zone from season order by starts_on desc limit 1");
+  await setZone(MAIN, CENTRAL);
   await page.goto("/organizer/activity");
   await expect(page.getByText(/By Fake Organizer, .+ C[DS]T\./).first()).toBeVisible();
   await expect(page.getByText("UTC")).toHaveCount(0);
@@ -408,6 +411,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await mode.selectOption("off");
   await page.getByRole("button", { name: "Save mode" }).click();
   await expect(banner).toHaveText("Attendance sync is off.");
+  await setZone(MAIN, zone);
 });
 
 test("a signed-out visitor is sent to sign in from every new address", async ({ page }) => {
