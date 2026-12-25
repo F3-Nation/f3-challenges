@@ -1,5 +1,7 @@
 export const THEME_KEY = "theme";
 export const BAR = { light: "#ffffff", dark: "#0b0c0d" } as const;
+/** The installed app's opening screen and bar. The web manifest cannot read a CSS token. */
+export const APP_BACKDROP = "#000000";
 
 // Runs before first paint. System is no attribute. While Light or Dark is
 // chosen, every theme-color meta follows it: Next and React put the server's

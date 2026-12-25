@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { region } from "./lib/region";
+import { APP_BACKDROP } from "./theme-script";
 
 type Icon = NonNullable<MetadataRoute.Manifest["icons"]>[number];
 
@@ -15,8 +16,8 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     start_url: "/log",
     display: "standalone",
-    background_color: "#000000",
-    theme_color: "#000000",
+    background_color: APP_BACKDROP,
+    theme_color: APP_BACKDROP,
     icons: [
       { src: "/region/icon-192x192.png", sizes: "192x192", type: "image/png" },
       { src: "/region/icon-384x384.png", sizes: "384x384", type: "image/png" },
