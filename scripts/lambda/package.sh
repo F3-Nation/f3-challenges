@@ -3,8 +3,16 @@
 # CloudFront serves from S3 into out/assets/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# A deploy build must be made from a region's own files pulled from the bucket,
+# never from the repo's example. The pin id says which versions went in.
+pin_id=""
+if [ "${REGION_BUILD:-}" = deploy ]; then
+  pin_id="$(npx --no-install tsx scripts/region/config.ts pin region)" || {
+    echo "Refusing to build for a deploy: region/ is not a pulled region." >&2; exit 1; }
+fi
 npm run build
-rm -rf out/lambda out/assets out/lambda.zip
+rm -rf out/lambda out/assets out/lambda.zip out/config.txt
+if [ -n "$pin_id" ]; then mkdir -p out && echo "$pin_id" > out/config.txt; fi
 mkdir -p out/lambda out/assets/_next
 cp -R .next/standalone/. out/lambda/
 find out/lambda -maxdepth 1 -name '.env*' -delete
