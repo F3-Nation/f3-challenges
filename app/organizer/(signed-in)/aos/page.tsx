@@ -96,7 +96,12 @@ function Fields({ id, row }: { id: string; row?: typeof ao.$inferSelect }) {
             </label>
           ))}
         </div>
-        {unset && <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>}
+        {unset && (
+          <>
+            <input type="hidden" name="daysUnset" value="1" />
+            <p className="mt-1 text-sm font-semibold">Not set yet, offered every day.</p>
+          </>
+        )}
       </fieldset>
       <label className={choice}>
         <input type="checkbox" name="inGauntlet" defaultChecked={row?.inGauntlet ?? false} className="size-6" />

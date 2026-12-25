@@ -371,10 +371,13 @@ describe("every organizer action", () => {
         const f3OrgId = 990_417;
         await db.insert(ao).values({ id, name: `Org Unset AO ${tag}`, f3OrgId });
         const change = (days: string[]) =>
-          actions.updateAoAction(null, withDays({ aoId: id, name: `Org Unset Renamed ${tag}`, kind: "regular", active: "on" }, days));
+          actions.updateAoAction(null, withDays({ aoId: id, name: `Org Unset Renamed ${tag}`, kind: "regular", active: "on", daysUnset: "1" }, days));
         expect(await change([])).toEqual({ ok: true });
         expect((await db.select().from(ao).where(eq(ao.id, id)))[0]).toMatchObject({ name: `Org Unset Renamed ${tag}`, meetsOn: null });
         expect(await fillMeetingDays(db, new Map([[f3OrgId, [2, 4]]]))).toEqual({ filled: 1, kept: 0, notFound: 0 });
+        expect(await saved(id)).toEqual([2, 4]);
+        // A sheet opened before the import still says not set. Saving it keeps the filled days.
+        expect(await change([])).toEqual({ ok: true });
         expect(await saved(id)).toEqual([2, 4]);
 
         // All seven ticked is "any day", and the import leaves that alone.

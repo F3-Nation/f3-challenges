@@ -49,7 +49,7 @@ const ticked = z.string().optional().transform((v) => v !== undefined);
 // The weekdays an AO meets, one checkbox each, 0 = Sunday. Sorted, no repeats.
 // None ticked saves all seven: null means "not set yet", which the AO import
 // fills, and an organizer's "any day" must not be overwritten by it.
-// updateAoAction keeps a null as it is when none is ticked.
+// updateAoAction leaves the days alone when the sheet showed them not set and none is ticked.
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const meetsOn = z
   .array(z.string("Pick a weekday.").regex(/^[0-6]$/, "Pick a weekday.").transform(Number))
@@ -257,12 +257,13 @@ export async function updateAoAction(_: unknown, form: FormData): Promise<Done> 
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
-  const { aoId, ...fields } = input.data;
+  const { aoId, meetsOn: days, ...fields } = input.data;
   const db = getDb();
-  const [was] = await db.select({ inGauntlet: ao.inGauntlet, meetsOn: ao.meetsOn }).from(ao).where(eq(ao.id, aoId));
+  const [was] = await db.select({ inGauntlet: ao.inGauntlet }).from(ao).where(eq(ao.id, aoId));
   if (!was) return { ok: false, reason: "That AO is not here." };
-  // Days not set yet stay so until some are ticked, so the AO import can still fill them.
-  const days = was.meetsOn === null && !form.has("meetsOn") ? null : fields.meetsOn;
+  // Judged by what the sheet showed, not by the row now: the AO import may have
+  // filled the days since, and nobody here cleared them.
+  const daysUntouched = form.has("daysUnset") && !form.has("meetsOn");
   const now = new Date();
   const s = await currentSeason(db);
   if (was.inGauntlet !== fields.inGauntlet && !gauntletListOpen(now, s)) return LIST_REFUSED;
@@ -271,7 +272,7 @@ export async function updateAoAction(_: unknown, form: FormData): Promise<Done> 
     // lists of months that have locked before it changes anything.
     const rows = await db.transaction(async (tx) => {
       if (s) await lockGauntletMonths(tx, s, now);
-      return tx.update(ao).set({ ...fields, meetsOn: days }).where(eq(ao.id, aoId)).returning({ id: ao.id });
+      return tx.update(ao).set(daysUntouched ? fields : { ...fields, meetsOn: days }).where(eq(ao.id, aoId)).returning({ id: ao.id });
     });
     if (!rows.length) return { ok: false, reason: "That AO is not here." };
   } catch (e) {
