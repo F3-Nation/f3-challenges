@@ -42,6 +42,12 @@ const FIRST_SAVED = {
   savedBefore: true,
 };
 
+const VOIDED_SINCE = {
+  ok: false,
+  reason: "Your first press saved, but that entry was voided since, so nothing was added. To add it again, close this and open this form again.",
+  savedBefore: true,
+};
+
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
 const SEASON = "ORG";
@@ -511,6 +517,24 @@ describe("corrections", () => {
     expect(await actions.logForPaxAction(null, form({ ...fields, ...change }))).toEqual(FIRST_SAVED);
     expect(await actions.logForPaxAction(null, form(fields))).toEqual({ ok: true });
     expect(await rows()).toEqual(before);
+  });
+
+  it.each([
+    ["correction", actions.adjustAction, { direction: "add", points: "5", note: "Fake recount" }],
+    ["log", actions.logForPaxAction, { activityId: ACT, aoId: AO1, note: "" }],
+  ])("does not call a repeated %s saved when the first was voided since", async (_, action, entry) => {
+    const id = await newPax("Voided");
+    const fields = { paxId: id, day: OLD_DAY, ...entry, ...rid() };
+    const points = async () => (await totals(db, SEASON, [id])).at(0)?.points ?? 0;
+    expect(await action(null, form(fields))).toEqual({ ok: true });
+    const paid = await points();
+    const [first] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.requestId, fields.requestId));
+    expect(await actions.voidAction(null, form({ entryId: first.id, reason: "Fake mistake", ...rid() }))).toMatchObject({ ok: true });
+    expect(await action(null, form(fields))).toEqual(VOIDED_SINCE);
+    expect(await points()).toBe(0);
+    // Sent under a new id, as the reopened form does, it counts again.
+    expect(await action(null, form({ ...fields, ...rid() }))).toEqual({ ok: true });
+    expect(await points()).toBe(paid);
   });
 
   it("a new link ends the old link, its code and the phone signed in with it", async () => {

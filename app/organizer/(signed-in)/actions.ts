@@ -130,12 +130,13 @@ function voidNotice(changes: AwardChanges | null): string | undefined {
 }
 
 const FIRST_SAVED = "Your first press saved, so this change did not. Close this and check History. To add another entry, open this form again.";
+const VOIDED_SINCE = "Your first press saved, but that entry was voided since, so nothing was added. To add it again, close this and open this form again.";
 
 /**
  * The refusal when this request id already wrote a row that is not what was
  * sent now, or null: the answer to the first press was lost, and the form was
- * changed before the second. The ledger answers any repeat of an id with the
- * row it has, so without this the form would say the change saved.
+ * changed, or the row voided, before the second. The ledger answers any repeat
+ * of an id with the row it has, so without this the form would say it saved.
  */
 async function editedRetry(result: Result, paxId: string, requestId: string, sent: Partial<LedgerRow>): Promise<Failed | null> {
   if (result.ok && !result.repeated) return null;
@@ -143,9 +144,12 @@ async function editedRetry(result: Result, paxId: string, requestId: string, sen
     .select()
     .from(ledgerEntry)
     .where(and(eq(ledgerEntry.requestId, requestId), eq(ledgerEntry.paxId, paxId)));
-  if (!first || (Object.keys(sent) as (keyof LedgerRow)[]).every((k) => first[k] === sent[k])) return null;
+  if (!first) return null;
+  const same = (Object.keys(sent) as (keyof LedgerRow)[]).every((k) => first[k] === sent[k]);
+  const [voided] = await getDb().select({ id: ledgerEntry.id }).from(ledgerEntry).where(eq(ledgerEntry.voidsId, first.id));
+  if (same && !voided) return null;
   revalidatePath("/organizer", "layout");
-  return { ok: false, reason: FIRST_SAVED, savedBefore: true };
+  return { ok: false, reason: same ? VOIDED_SINCE : FIRST_SAVED, savedBefore: true };
 }
 
 export async function adjustAction(_: unknown, form: FormData): Promise<Done> {
