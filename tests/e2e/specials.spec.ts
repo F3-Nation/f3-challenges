@@ -41,7 +41,7 @@ test("an organizer names, prices and publishes a placeholder with one form, PAX 
   });
   const save = page.getByRole("button", { name: "Save", exact: true });
   const saved = page.getByRole("status").filter({ hasText: "Saved." });
-  // "Saved." stays from the save before, so wait for this one's answer.
+  // "Saved." can be left from the save before, so wait for this one's answer.
   const saveAndWait = async () => {
     await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), save.click()]);
     await expect(saved).toBeVisible();

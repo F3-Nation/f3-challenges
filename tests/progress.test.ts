@@ -801,4 +801,42 @@ describe("an organizer", () => {
     );
     expect(rows.find((r) => r.kind === "credit")).toMatchObject({ source: "evaluator", points: 10, activityDate: "2034-01-05" });
   });
+
+  it("does not call a repeated amount saved when it was changed first", async () => {
+    const me = await newPax();
+    const [id, other] = [await counter({ points: 10, target: 100 }), await counter({ points: 10, target: 100 })];
+    const tap = must(
+      await createActivity(
+        db,
+        {
+          seasonId: SEASON, name: `Fake tap ${randomUUID().slice(0, 8)}`, hint: "", noteRequired: false, startsOn: null, endsOn: null,
+          actor: ORGANIZER, kind: "claim", rule: { points: 2, capCount: 1, capPeriod: "season" },
+        },
+        NOW,
+      ),
+    ).id;
+    must(await publish(db, { activityId: tap, actor: ORGANIZER }));
+    const fields = { paxId: me, activityId: id, aoId: "", day: "2034-01-05", note: "", amount: "5", requestId: randomUUID() };
+    const send = (change: Record<string, string> = {}) => organizer.logForPaxAction(null, form({ ...fields, ...change }));
+    const rows = () => db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    expect(await send()).toEqual({ ok: true });
+    const before = await rows();
+    const changes: Record<string, string>[] = [
+      { amount: "7" },
+      { day: "2034-01-06" },
+      { note: "Fake note" },
+      { activityId: other },
+      { amount: "" },
+      { activityId: tap, amount: "" },
+    ];
+    for (const change of changes) expect({ change, ...(await send(change)) }).toMatchObject({ change, ok: false, savedBefore: true });
+    expect(await send()).toEqual({ ok: true });
+    expect(await rows()).toEqual(before);
+
+    // The other way round: a one-tap line first, an amount second.
+    const requestId = randomUUID();
+    expect(await send({ activityId: tap, amount: "", requestId })).toEqual({ ok: true });
+    expect(await send({ requestId })).toMatchObject({ ok: false, savedBefore: true });
+    expect(await rowsOf(me)).toBe(2);
+  });
 });
