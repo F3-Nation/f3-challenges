@@ -7,6 +7,7 @@ import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
+import { region } from "@/app/lib/region";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
@@ -81,7 +82,7 @@ export default async function Attendance() {
           </p>
           {noKey && (
             <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
-              {noKey} {source.api === null && source.missing !== "f3" && "The sync, the key test and Find F3 names wait for it."}
+              {region.f3 ? <>{noKey} The sync, the key test and Find F3 names wait for it.</> : noKey}
             </p>
           )}
           {status.failed && (
