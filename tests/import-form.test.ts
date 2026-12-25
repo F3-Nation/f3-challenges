@@ -166,7 +166,7 @@ describe("importForm", () => {
 });
 
 describe("npm run import:form", () => {
-  const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "ironclad-form-")));
+  const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "form-test-")));
   afterAll(() => rmSync(outside, { recursive: true, force: true }));
 
   async function script(...args: string[]) {

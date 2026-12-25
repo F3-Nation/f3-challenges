@@ -1,78 +1,88 @@
 # Runbook
 
-Steps for the people who run Iron Clad 2027. This file holds no secrets and no PAX data. Connection strings live in a file outside the repo (`~/.config/ironclad/prod.sh`, mode 600, two `export` lines), never here.
+Steps for the people who run a region's challenge. This file holds no secrets and no PAX data, and no region's names: commands use the shell variables below, so they paste once you have set them. A region keeps its own calendar and real names in private notes (`config/<env>/notes/` in its bucket, never bundled). The first-time setup is in `docs/new-region.md`, and every region file is in `docs/region-files.md`.
+
+Set these in the shell before any command here. They come from your `stack.tfvars.json`. `scripts/region/env.sh` sets the first four for the deploy scripts, and these commands need them in your own shell:
+
+```bash
+export AWS_PROFILE=<your profile> AWS_REGION=us-east-1
+export REGION_CONFIG=s3://<your state bucket>/config
+export REGION_NAME=<name> REGION_ENV=prod REGION_ACCOUNT=<12-digit account id> REGION_DOMAIN=<domain>
+APP="$REGION_NAME-$REGION_ENV"
+```
+
+Keep them in a file outside the repo, such as `~/.config/f3-challenges/deploy.sh`. For staging, set `REGION_ENV=staging`. Connection strings live in another file outside the repo. The database connection strings are in `~/.config/f3-challenges/prod-db.sh` (mode 600, two `export` lines: `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), never here.
 
 What the scripts are for:
 
 | File | Used by |
 |---|---|
 | `ops/backup/backup.sh`, `check-dump.sh`, `totals.sql`, `counts.sql` | `nightly.sh`, and the season close |
-| `ops/backup/nightly.sh` | The CodeBuild project `ironclad-prod-backup`, every night (`infra/stack/backup.tf`) |
+| `ops/backup/nightly.sh` | The CodeBuild project `$APP-backup`, every night (`infra/stack/backup.tf`) |
 | `ops/backup/reader-role.sql`, `reader-grants.sql` | Once, by the database owner, to make the read-only `backup_reader` (see "Making the backup role" below). `reader-grants.sql` runs again after a recovery |
 | `ops/backup/recover.sh`, `swap.sql` | A person, with the steps below |
-| `/api/health` | `.github/workflows/health.yml` (every 6 hours: the site and its database answer; a manual run also checks the backup), and anyone checking the site |
-| `/api/cron/attendance` | The EventBridge schedule `ironclad-prod-attendance`, with `CRON_SECRET` (see "The attendance sync" below) |
+| `/api/health` | `.github/workflows/health.yml`, which reads the repository variable `HEALTH_URL` and does nothing while it is empty (every 6 hours: the site and its database answer; a manual run also checks the backup), and anyone checking the site |
+| `/api/cron/attendance` | The EventBridge schedule `$APP-attendance`, with `CRON_SECRET` (see "The attendance sync" below) |
 
 ## Restore after data loss
 
 The database owner does this. Nothing live changes until a person types the confirmation in step 5. The connection string stays the same, so nothing in SSM changes.
 
 1. Post the form link in Slack and ask PAX to use it. The swap refuses to run if anyone logs in between.
-2. Download the newest good backup from S3. Folders are named by UTC time. If the newest one was taken after the damage, take the one before. `season.dump` and that night's `result.txt` must sit directly in `~/ironclad-recovery`:
+2. Download the newest good backup from S3. Folders are named by UTC time. If the newest one was taken after the damage, take the one before. `season.dump` and that night's `result.txt` must sit directly in `~/recovery`:
 
 ```
-mkdir -p ~/ironclad-recovery
-export AWS_PROFILE=f3muletown
-aws s3 ls s3://ironclad-backups-prod-141147250900/nightly/
-aws s3 cp --recursive s3://ironclad-backups-prod-141147250900/nightly/<folder>/ ~/ironclad-recovery
-ls ~/ironclad-recovery    # must show result.txt and season.dump
+mkdir -p ~/recovery
+aws s3 ls s3://$REGION_NAME-backups-$REGION_ENV-$REGION_ACCOUNT/nightly/
+aws s3 cp --recursive s3://$REGION_NAME-backups-$REGION_ENV-$REGION_ACCOUNT/nightly/<folder>/ ~/recovery
+ls ~/recovery    # must show result.txt and season.dump
 ```
 
 3. From the repo root, in a terminal:
 
 ```
 (
-  . ~/.config/ironclad/prod.sh
+  . ~/.config/f3-challenges/prod-db.sh
   export LIVE_URL="$DATABASE_URL_UNPOOLED"
-  export RESTORE_URL="$(sed -E 's#/[^/?]+(\?|$)#/ironclad_check\1#' <<<"$LIVE_URL")"
+  export RESTORE_URL="$(sed -E 's#/[^/?]+(\?|$)#/restore_check\1#' <<<"$LIVE_URL")"
   docker run --rm -e LIVE_URL postgres:18 \
-    sh -c 'psql "$LIVE_URL" -c "create database ironclad_check"' &&
+    sh -c 'psql "$LIVE_URL" -c "create database restore_check"' &&
   docker run --rm -it -e LIVE_URL -e RESTORE_URL \
-    -v "$PWD/ops/backup:/ops:ro" -v "$HOME/ironclad-recovery:/work" \
+    -v "$PWD/ops/backup:/ops:ro" -v "$HOME/recovery:/work" \
     postgres:18 bash /ops/recover.sh /work
 )
 ```
 
-The scripts run inside the container, which sees `~/ironclad-recovery` as `/work`. So when it prints `Saved /work/damaged-20270105-013000.dump`, the file is `~/ironclad-recovery/damaged-20270105-013000.dump` on this computer.
+The scripts run inside the container, which sees `~/recovery` as `/work`. So when it prints `Saved /work/damaged-20300105-013000.dump`, the file is `~/recovery/damaged-20300105-013000.dump` on this computer.
 
-4. The script saves the damaged database beside the dump and checks that copy can be read. Then it restores `season.dump` into the new, empty `ironclad_check` database. The per-PAX totals and the row count of every table there must equal the ones in `result.txt`, and an UPDATE and a TRUNCATE on `ledger_entry` must be refused.
+4. The script saves the damaged database beside the dump and checks that copy can be read. Then it restores `season.dump` into the new, empty `restore_check` database. The per-PAX totals and the row count of every table there must equal the ones in `result.txt`, and an UPDATE and a TRUNCATE on `ledger_entry` must be refused.
 5. Read the host and database it prints. Type `replace <name>` to go on. Anything else stops with the live database untouched.
 6. It replaces the live data in one transaction: check that no log arrived since the save, drop the old schemas, load the dump, and grant the backup role its access. If any statement fails, all of it rolls back and the old data is still there. It can do this because `pg_restore --file` turns the dump into SQL, and `psql --single-transaction` runs every file as one transaction.
 7. It checks the live totals against `result.txt`. If the connection drops during step 6, check the totals yourself before anything else: the swap either happened in full or not at all. `totals.sql` needs the cutoff line from `result.txt`, so run it like this, from the repo root:
 
 ```
 (
-  . ~/.config/ironclad/prod.sh
+  . ~/.config/f3-challenges/prod-db.sh
   export DATABASE_URL_UNPOOLED
-  export cutoff="$(sed -n 's/^cutoff: //p' ~/ironclad-recovery/result.txt)"
+  export cutoff="$(sed -n 's/^cutoff: //p' ~/recovery/result.txt)"
   docker run --rm -e DATABASE_URL_UNPOOLED -e cutoff -v "$PWD/ops/backup:/ops:ro" postgres:18 \
     sh -c 'psql "$DATABASE_URL_UNPOOLED" -XAt -v cutoff="$cutoff" -f /ops/totals.sql'
-  sed -n 's/^live: //p' ~/ironclad-recovery/result.txt
+  sed -n 's/^live: //p' ~/recovery/result.txt
 )
 ```
 
-   The two lines it prints must be the same. If they differ, the swap rolled back and the damaged data is still live: drop `ironclad_check` (below) and start again at step 3.
+   The two lines it prints must be the same. If they differ, the swap rolled back and the damaged data is still live: drop `restore_check` (below) and start again at step 3.
 8. Find the rows logged after the backup in the saved damaged copy, and add them back on the organizer pages. This restores the damaged copy into a throwaway local database and lists every ledger row from 5 minutes before the backup on. The first few may already be back, because the backup holds those 5 minutes too, so check the PAX's page before adding one. Put the name of the damaged file from step 3 in the second line:
 
 ```
 (
-  damaged=damaged-20270105-013000.dump
-  docker run -d --name ironclad-damaged -e POSTGRES_PASSWORD=postgres \
-    -v "$HOME/ironclad-recovery:/work:ro" postgres:18
-  until docker exec ironclad-damaged pg_isready -U postgres -q; do sleep 1; done; sleep 2
-  docker exec ironclad-damaged pg_restore -U postgres --no-owner --no-privileges -d postgres "/work/$damaged"
-  docker exec -i ironclad-damaged psql -U postgres -X \
-    -v cutoff="$(sed -n 's/^cutoff: //p' ~/ironclad-recovery/result.txt)" <<'SQL'
+  damaged=damaged-20300105-013000.dump
+  docker run -d --name damaged-copy -e POSTGRES_PASSWORD=postgres \
+    -v "$HOME/recovery:/work:ro" postgres:18
+  until docker exec damaged-copy pg_isready -U postgres -q; do sleep 1; done; sleep 2
+  docker exec damaged-copy pg_restore -U postgres --no-owner --no-privileges -d postgres "/work/$damaged"
+  docker exec -i damaged-copy psql -U postgres -X \
+    -v cutoff="$(sed -n 's/^cutoff: //p' ~/recovery/result.txt)" <<'SQL'
 SELECT e.created_at, p.name AS pax, coalesce(a.name, '(adjustment)') AS activity,
        e.activity_date, e.kind, e.points, e.source, e.note
 FROM ledger_entry e
@@ -84,23 +94,23 @@ SQL
 )
 ```
 
-   When you are done, remove the throwaway database with `docker rm -f ironclad-damaged`. The damaged file itself stays in `~/ironclad-recovery`. Then import the form rows (see below). A link or sign-in made after the backup is gone, so send those PAX a new link.
-9. If a migration shipped after that backup was taken, run `npm run db:migrate` with the production URLs loaded. Then run the nightly backup by hand. When it passes, drop `ironclad_check` (below). Keep the damaged copy until the season closes.
+   When you are done, remove the throwaway database with `docker rm -f damaged-copy`. The damaged file itself stays in `~/recovery`. Then import the form rows (see below). A link or sign-in made after the backup is gone, so send those PAX a new link.
+9. If a migration shipped after that backup was taken, run `npm run db:migrate` with the production URLs loaded. Then run the nightly backup by hand. When it passes, drop `restore_check` (below). Keep the damaged copy until the season closes.
 
 Three tables come back empty on purpose: `session` (organizer sign-ins), `verification` (emailed codes) and `rate_limit`. The dump leaves their rows out, so the row counts skip them. Organizers sign in again with a new code. PAX stay signed in, because their sign-ins are in `pax_token`, which is dumped.
 
-To run it again, drop `ironclad_check` first. The script refuses a check database that is not empty, and step 3 stops with `database "ironclad_check" already exists`. Drop it with:
+To run it again, drop `restore_check` first. The script refuses a check database that is not empty, and step 3 stops with `database "restore_check" already exists`. Drop it with:
 
 ```
 (
-  . ~/.config/ironclad/prod.sh
+  . ~/.config/f3-challenges/prod-db.sh
   export DATABASE_URL_UNPOOLED
   docker run --rm -e DATABASE_URL_UNPOOLED postgres:18 \
-    sh -c 'psql "$DATABASE_URL_UNPOOLED" -X -c "drop database ironclad_check"'
+    sh -c 'psql "$DATABASE_URL_UNPOOLED" -X -c "drop database restore_check"'
 )
 ```
 
-The other way: point `/ironclad/prod/DATABASE_URL` and `/ironclad/prod/DATABASE_URL_UNPOOLED` at `ironclad_check` after step 4 passes (see "Secrets"), then run `bash scripts/lambda/restart.sh prod`. It never touches the old data, but it needs a person who can write SSM. The backup job's `BACKUP_DATABASE_URL` must change too, and `reader-grants.sql` must be run there. Use it if the swap keeps failing and they are around.
+The other way: point `/$REGION_NAME/$REGION_ENV/DATABASE_URL` and `/$REGION_NAME/$REGION_ENV/DATABASE_URL_UNPOOLED` at `restore_check` after step 4 passes (see "Secrets"), then run `bash scripts/lambda/restart.sh prod`. It never touches the old data, but it needs a person who can write SSM. The backup job's `BACKUP_DATABASE_URL` must change too, and `reader-grants.sql` must be run there. Use it if the swap keeps failing and they are around.
 
 ### Recovery cases
 
@@ -129,43 +139,43 @@ The database owner does this once, before the nightly backup first runs. From th
 
 ```
 (
-  . ~/.config/ironclad/prod.sh
+  . ~/.config/f3-challenges/prod-db.sh
   export DATABASE_URL_UNPOOLED
   docker run --rm -it -e DATABASE_URL_UNPOOLED -v "$PWD/ops/backup:/ops:ro" postgres:18 \
     sh -c 'psql "$DATABASE_URL_UNPOOLED" -X -v ON_ERROR_STOP=1 -f /ops/reader-role.sql'
 )
 ```
 
-It asks for the new role's password and does not save it. The role running it needs CREATEROLE, or it stops with `permission denied to create role`. Neon's owner role has it. On a database you made yourself, a superuser grants it first with `ALTER ROLE <owner> CREATEROLE;`. Then put `backup_reader`'s direct URL in SSM as `/ironclad/prod/BACKUP_DATABASE_URL` (see "Secrets").
+It asks for the new role's password and does not save it. The role running it needs CREATEROLE, or it stops with `permission denied to create role`. Neon's owner role has it. On a database you made yourself, a superuser grants it first with `ALTER ROLE <owner> CREATEROLE;`. Then put `backup_reader`'s direct URL in SSM as `/$REGION_NAME/$REGION_ENV/BACKUP_DATABASE_URL` (see "Secrets").
 
 To check it by hand, run `backup.sh` as `backup_reader` into an empty folder, with `RESTORE_URL` set to a new, empty database. It must end with "Backup restores and matches". `backup.sh` counts only ledger rows more than 5 minutes old, so right after `npm run seed:fake` its `live:` line shows 0 entries. Wait 5 minutes and run it again to see them.
 
 ## The nightly backup and the health check
 
-- The CodeBuild project `ironclad-prod-backup` runs `nightly.sh` at 2:30 am Central (3:30 am from 3.14). It dumps through the read-only role, restores into an empty database, compares every PAX's total and every table's row count, saves the files to the private bucket `ironclad-backups-prod-141147250900`, and only then tells the app through `/api/ops/heartbeat`. Copies under `nightly/` are kept for 180 days.
+- The CodeBuild project `$APP-backup` runs `nightly.sh` at 08:30 UTC (`infra/stack/backup.tf`). It dumps through the read-only role, restores into an empty database, compares every PAX's total and every table's row count, saves the files to the private bucket `$REGION_NAME-backups-$REGION_ENV-$REGION_ACCOUNT`, and only then tells the app through `/api/ops/heartbeat`. Copies under `nightly/` are kept for 180 days.
 - Neon also keeps its own daily backup for 35 days, and can restore the `production` branch to any moment in the last 7 days (Neon console, Backup & restore). That is the quickest fix for a recent mistake. The S3 copies cover losing the Neon account.
 - Every organizer page shows "Last tested backup: 5 hours ago, 214 entries". It goes red after 26 hours. Red means look at the backup job before anything else.
 - `/api/health` returns `{ ok, database, backupAgeHours }` and nothing about PAX. `ok` is false when the database does not answer or the last backup is more than 26 hours old.
 - A failed backup emails everyone subscribed to the alerts (see "Alerts").
 - GitHub turns off schedules in public repos after 60 quiet days. Check scheduled workflows still run at least every 60 days.
-- To run it by hand: `aws codebuild start-build --project-name ironclad-prod-backup`, then `aws logs tail /aws/codebuild/ironclad-prod-backup --follow`. "Backup restores and matches" is the line that proves it.
+- To run it by hand: `aws codebuild start-build --project-name $APP-backup`, then `aws logs tail /aws/codebuild/$APP-backup --follow`. "Backup restores and matches" is the line that proves it.
 
 ## Clearing the test roster
 
-Once, on 12.30, before the 2027 season is loaded. It deletes every PAX on prod with their log entries, attendance, links, pins and sign-ins. AOs, organizers, activities, rules and seasons stay. It refuses once any public season is loaded, without a tested backup from the last 2 hours, or without a person at a terminal. One person runs all of this, from a clean checkout of `origin/main` after `npm ci`. Add the new roster only after this is done:
+Once, after testing and before the real season is loaded. It deletes every PAX on prod with their log entries, attendance, links, pins and sign-ins. AOs, organizers, activities, rules and seasons stay. It refuses once any public season is loaded, without a tested backup from the last 2 hours, or without a person at a terminal. One person runs all of this, from a clean checkout of `origin/main` after `npm ci`. Add the new roster only after this is done:
 
 1. Tell the test PAX to stop logging. Then make a fresh backup and wait for its last line, "The app knows". "Backup restores and matches" comes earlier and is not enough:
 
    ```bash
-   aws sso login --profile f3muletown && export AWS_PROFILE=f3muletown AWS_REGION=us-east-1
-   aws codebuild start-build --project-name ironclad-prod-backup --query build.id --output text
-   aws logs tail /aws/codebuild/ironclad-prod-backup --since 5m --follow
+   aws sso login
+   aws codebuild start-build --project-name $APP-backup --query build.id --output text
+   aws logs tail /aws/codebuild/$APP-backup --since 5m --follow
    ```
 
-2. Load the database address, without showing it, and look at the counts. This changes nothing. The first line must name the prod database, and the list must say `pax: 3`. At any other number, stop and find out who the others are:
+2. Load the database address, without showing it, and look at the counts. This changes nothing. The first line must name the prod database, and the list must show only your test PAX. If anyone else is counted, stop and find out who they are:
 
    ```bash
-   export DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text)"
+   export DATABASE_URL="$(aws ssm get-parameter --name /$REGION_NAME/$REGION_ENV/DATABASE_URL --with-decryption --query Parameter.Value --output text)"
    npx tsx scripts/reset-pax.ts
    ```
 
@@ -177,7 +187,7 @@ Once, on 12.30, before the 2027 season is loaded. It deletes every PAX on prod w
 
 4. In the same terminal, load the season (next section). Then close that terminal, which forgets the address.
 
-To undo it, restore the backup from step 1 (see "Restore after data loss"). That also takes away everything done since: the 2027 season, new PAX, their links and Gauntlet ticks. Load and add those again. After 1.1, delete `scripts/reset-pax.ts`, `db/reset-pax.ts` and its test.
+To undo it, restore the backup from step 1 (see "Restore after data loss"). That also takes away everything done since: the season, new PAX, their links and Gauntlet ticks. Load and add those again. Once the season is running, delete `scripts/reset-pax.ts`, `db/reset-pax.ts` and its test, so no one can run them against live data.
 
 ## Loading the season
 
@@ -201,17 +211,17 @@ Run it from a worktree that holds the region's files (see "Scripts that need the
 1. Make the list. It reads BigQuery and changes nothing:
 
    ```bash
-   umask 077 && mkdir -p ~/ironclad-roster
-   ATTENDANCE_SOURCE=bigquery GOOGLE_SA_JSON="$(aws ssm get-parameter --name /ironclad/prod/GOOGLE_SA_JSON --with-decryption --query Parameter.Value --output text --profile f3muletown --region us-east-1)" \
-     npx tsx scripts/roster.ts list ~/ironclad-roster/roster.csv
+   umask 077 && mkdir -p ~/roster
+   ATTENDANCE_SOURCE=bigquery GOOGLE_SA_JSON="$(aws ssm get-parameter --name /$REGION_NAME/$REGION_ENV/GOOGLE_SA_JSON --with-decryption --query Parameter.Value --output text)" \
+     npx tsx scripts/roster.ts list ~/roster/roster.csv
    ```
 
 2. Open it, delete the rows you do not want and fix names. Keep `f3_user_id` as it is. The `check` column marks names to look at.
-3. With the season loaded, add them. It prints the database and checks the whole file, then waits for you to type the host back. If it says DATABASE_URL is empty, run `aws sso login --profile f3muletown` and start this step again:
+3. With the season loaded, add them. It prints the database and checks the whole file, then waits for you to type the host back. If it says DATABASE_URL is empty, run `aws sso login` and start this step again:
 
    ```bash
-   DATABASE_URL="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --profile f3muletown --region us-east-1)" \
-     npx tsx scripts/roster.ts add ~/ironclad-roster/roster.csv ~/ironclad-roster/messages.txt https://ironclad.f3muletown.com
+   DATABASE_URL="$(aws ssm get-parameter --name /$REGION_NAME/$REGION_ENV/DATABASE_URL --with-decryption --query Parameter.Value --output text)" \
+     npx tsx scripts/roster.ts add ~/roster/roster.csv ~/roster/messages.txt https://$REGION_DOMAIN
    ```
 
 4. Send each PAX his own message from `messages.txt` in a Slack DM, then delete the folder.
@@ -234,9 +244,9 @@ To send PAX to the form, set `logging.mode` to `"form"` in the region file, with
 
 It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
 
-- The EventBridge schedule `ironclad-prod-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/stack/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
-- It reads F3 Nation with GET only, to the workout list and each workout's attendance. Prod had an API key for this, which Patrick revoked on 12.24.26. Prod no longer loads `F3_NATION_API_KEY`.
-- On prod it reads F3 Nation's BigQuery instead, which is read-only: `"attendance_source": "bigquery"` in its `stack.tfvars.json` sets `ATTENDANCE_SOURCE` and loads `GOOGLE_SA_JSON`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go back to the API, a region admin makes a new key at admin.f3nation.com and saves it in SSM as `/ironclad/prod/F3_NATION_API_KEY`. Then set `"attendance_source": "api"` in the stack file (see "The region's files"), and deploy.
+- The EventBridge schedule `$APP-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/stack/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
+- It reads F3 Nation with GET only, to the workout list and each workout's attendance. A region needs either its own F3 Nation API key (`F3_NATION_API_KEY` in SSM) or read access to F3 Nation's BigQuery (`GOOGLE_SA_JSON`), set by `attendance_source` in its `stack.tfvars.json`.
+- With BigQuery, which is read-only, `"attendance_source": "bigquery"` in the stack file sets `ATTENDANCE_SOURCE` and loads `GOOGLE_SA_JSON`. It never falls back from one to the other. After a deploy that changes this, press "Run key test" on the Attendance page. To go to the API, a region admin makes a key at admin.f3nation.com and saves it in SSM as `/$REGION_NAME/$REGION_ENV/F3_NATION_API_KEY`. Then set `"attendance_source": "api"` in the stack file (see "The region's files"), and deploy.
 - BigQuery leaves out workouts with no PAX count, so a run counts fewer workouts than the API does. A run also fails if no F3 workout anywhere has changed for a day, because that means F3 Nation's copy has stopped.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next run, daily or by "Run it now", removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
@@ -258,7 +268,7 @@ They are worked out from live posts (post, Outpost and DR), with source `evaluat
 
 ## Grace after the season
 
-PAX can log any day of the season until `ends_on + grace_days`, and undo their own taps until the same day. For 2027 that is 3.31 plus 6, so 4.6 is the last day to log and 4.7 the final board. After that a PAX is told that logging has closed and to ask an organizer. Organizers, imports and the sync are not held to it.
+PAX can log any day of the season until `ends_on + grace_days`, and undo their own taps until the same day. With the last day to count on March 31 and 6 days of grace, April 6 is the last day to log and April 7 the final board. After that a PAX is told that logging has closed and to ask an organizer. Organizers, imports and the sync are not held to it.
 
 To read and change it, in a person's own terminal with the production settings loaded:
 
@@ -266,10 +276,10 @@ To read and change it, in a person's own terminal with the production settings l
 select id, starts_on, ends_on, grace_days, ends_on + grace_days as last_day_to_log
 from season order by starts_on;
 -- Only if organizers agree to move the last day to log:
-update season set grace_days = 6 where id = '2027';
+update season set grace_days = 6 where id = '<season id>';
 ```
 
-Expect the pilot row (if loaded) with grace 0 and last day 2026-12-30, and `2027` with grace 6 and last day 2027-04-06. No rows means production has no season yet: run it again after the 2027 load. Run it after each deploy that changes seasons, and again after the load.
+Expect one row per season you loaded, with the grace and last day your `season.json` set. No rows means production has no season yet: run it again after the load. Run it after each deploy that changes seasons, and again after the load.
 
 `backfill_days` is a legacy column. Nothing reads it.
 
@@ -277,32 +287,31 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 
 ## Season close
 
-1. The dates come from the season row: `ends_on` is the last day that counts, `ends_on + grace_days` the last day to log it, and the next day the final board. For 2027: 3.31, 4.6 and 4.7.
-2. 4.7, after the board is final: run the backup by hand. Copy its `season.dump` and `result.txt` to `final/` in the same bucket, which never expires, and to a second private place outside AWS. Copies under `nightly/` expire after 180 days.
+1. The dates come from the season row: `ends_on` is the last day that counts, `ends_on + grace_days` the last day to log it, and the next day the final board.
+2. The day the board is final: run the backup by hand. Copy its `season.dump` and `result.txt` to `final/` in the same bucket, which never expires, and to a second private place outside AWS. Copies under `nightly/` expire after 180 days.
 3. The same day, run `check-dump.sh` on each saved copy, each into its own new, empty database. Both must match `result.txt`, and that must match the totals on the live database. Until both pass, they do not count as copies. Write the date and the totals line in the organizers' channel, which holds no PAX data.
-4. Then turn off the nightly backup (disable the `ironclad-prod-backup` schedule in `backup.tf`) and the `health.yml` schedule.
-5. 4.30: access to F3 Nation's BigQuery ends. Keep this order, because the app requires everything in `ssm_required` at a cold start:
+4. Then turn off the nightly backup (disable the `$APP-backup` schedule in `backup.tf`) and the `health.yml` schedule.
+5. When your access to F3 Nation's BigQuery ends (ask F3 Nation when). Keep this order, because the app requires everything in `ssm_required` at a cold start:
    1. Set the attendance mode to off. In `infra/stack/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
    2. In the same reviewed change, take `CRON_SECRET` out of `ssm_required`. In prod's `stack.tfvars.json`, set `"attendance_source": ""`, which drops `GOOGLE_SA_JSON`.
    3. Merge, run `bash scripts/deploy.sh prod`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
-   4. Only then delete `/ironclad/prod/GOOGLE_SA_JSON` and `/ironclad/prod/CRON_SECRET`, and delete the service account's keys in Google Cloud.
+   4. Only then delete `/$REGION_NAME/$REGION_ENV/GOOGLE_SA_JSON` and `/$REGION_NAME/$REGION_ENV/CRON_SECRET`, and delete the service account's keys in Google Cloud.
 6. Revoke every personal link.
 
 ## Deploy
 
-Conner owns prod deploys and Patrick is the backup. One person operates a deploy from start to the final health line, and tells the other before and after.
+Name one person who owns prod deploys and one backup. One person operates a deploy from start to the final health line, and tells the other before and after.
 
 ```bash
-export AWS_PROFILE=f3muletown REGION_CONFIG=s3://f3muletown-tfstate-141147250900/config
 aws sso login
 bash scripts/deploy.sh staging                       # this checkout's committed HEAD, to staging
 bash scripts/deploy.sh prod                          # full: new code and infrastructure
 bash scripts/deploy.sh prod infra                    # infra: terraform apply only, no new code
 ```
 
-Keep the `export` line in a file outside the repo, such as `~/.config/f3-challenges/deploy.sh`: the deploy scripts need both, and neither has a default.
+The deploy scripts need `AWS_PROFILE` and `REGION_CONFIG`, and neither has a default.
 
-For prod it deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. It holds the lock `locks/ironclad-prod` from start to the health check, so two deploys, or a deploy and a restart, cannot overlap. If someone else holds it, it says who and runs nothing. In order, it:
+For prod it deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. It holds the lock `locks/$APP` from start to the health check, so two deploys, or a deploy and a restart, cannot overlap. If someone else holds it, it says who and runs nothing. In order, it:
 
 1. Takes the lock, and checks you are signed in to the account in the region's `stack.tfvars.json`.
 2. Pulls the region files from `config/prod/`, once. Terraform and the build both use that folder. In full mode it refuses while prod has pending migrations (see "Migrations"), then builds.
@@ -313,13 +322,13 @@ For prod it deploys only the merged `origin/main`, from a clean worktree pinned 
 What reached prod is deploy.sh's last line and the version list, where each version's description is its commit and config pin:
 
 ```bash
-aws lambda list-versions-by-function --function-name ironclad-prod --query 'Versions[].[Version,Description]' --output text
+aws lambda list-versions-by-function --function-name "$APP" --query 'Versions[].[Version,Description]' --output text
 ```
 
 A branch goes only to staging, built with the files in `config/staging/`:
 
 ```bash
-bash scripts/region/lock.sh ironclad staging \
+bash scripts/region/lock.sh "$REGION_NAME" staging \
   bash -c 'bash scripts/lambda/build-commit.sh staging && bash scripts/lambda/ship.sh staging'
 ```
 
@@ -393,7 +402,7 @@ The opening page, and the headings and help text on /log, /me and /scorecard, ca
 Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back. Run each from a worktree that holds that environment's files (see "Scripts that need the region's files"): `staging` files for a `staging` command, `prod` files for a `prod` one. The script stops when they do not match.
 
 ```bash
-aws sso login --profile f3muletown
+aws sso login
 npm run copy:get -- prod ~/site-copy.json          # what shows now; it never replaces a file
 npm run copy:publish -- staging ~/site-copy.json   # after editing it
 npm run copy:publish -- prod ~/site-copy.json
@@ -414,10 +423,9 @@ To return to the built-in text, save it with `npm run copy:get -- defaults ~/def
 A person runs prod migrations by hand before a deploy, from a clean worktree of the merged `origin/main`. deploy.sh refuses while any are pending.
 
 ```bash
-export AWS_PROFILE=f3muletown AWS_REGION=us-east-1
 git fetch origin main
 w="$(mktemp -d)/src" && git worktree add --detach "$w" origin/main && cd "$w" && npm ci --silent
-url="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL_UNPOOLED --with-decryption --query Parameter.Value --output text)"
+url="$(aws ssm get-parameter --name /$REGION_NAME/$REGION_ENV/DATABASE_URL_UNPOOLED --with-decryption --query Parameter.Value --output text)"
 DATABASE_URL_UNPOOLED="$url" npm run db:pending    # lists what will apply
 DATABASE_URL_UNPOOLED="$url" npm run db:migrate
 DATABASE_URL_UNPOOLED="$url" npm run db:pending    # "No pending migrations on <host>."
@@ -427,7 +435,7 @@ cd - && git worktree remove --force "$w"
 
 ## Secrets
 
-Secrets live in SSM Parameter Store under `/ironclad/prod/`. A person writes them, and no value goes into chat, a PR, Slack, a log or this repo.
+Secrets live in SSM Parameter Store under `/$REGION_NAME/$REGION_ENV/`. A person writes them, and no value goes into chat, a PR, Slack, a log or this repo.
 
 | Name | Loaded by the web Lambda |
 |---|---|
@@ -439,43 +447,43 @@ The nightly backup reads `BACKUP_DATABASE_URL` and `OPS_SECRET` at each run. To 
 
 ```bash
 read -rs v    # paste the value; nothing echoes
-aws ssm put-parameter --name /ironclad/prod/<NAME> --type SecureString --overwrite --value "$v" --query Version --output text
+aws ssm put-parameter --name /$REGION_NAME/$REGION_ENV/<NAME> --type SecureString --overwrite --value "$v" --query Version --output text
 unset v
 bash scripts/lambda/restart.sh prod
 ```
 
 ## Alerts
 
-Alarms and the budget notify the SNS topic `ironclad-prod-alerts`. Each person subscribes their own address by hand, so no address is in this repo:
+Alarms and the budget notify the SNS topic `$APP-alerts`. Each person subscribes their own address by hand, so no address is in this repo:
 
 ```bash
-topic="$(aws sns list-topics --query "Topics[?ends_with(TopicArn, ':ironclad-prod-alerts')].TopicArn | [0]" --output text)"
+topic="$(aws sns list-topics --query "Topics[?ends_with(TopicArn, ':$APP-alerts')].TopicArn | [0]" --output text)"
 read -r addr     # your own email address
 aws sns subscribe --topic-arn "$topic" --protocol email --notification-endpoint "$addr" --query SubscriptionArn --output text
 unset addr       # click the confirmation link in the email, then:
-aws sns publish --topic-arn "$topic" --subject "Iron Clad alert test" --message "Test of the prod alert topic." --query MessageId --output text
+aws sns publish --topic-arn "$topic" --subject "Alert test" --message "Test of the prod alert topic." --query MessageId --output text
 ```
 
-- The one alarm, `ironclad-prod-lambda-trouble`, watches app throttles and errors, cron caller throttles and errors, and Scheduler target errors and dropped invocations.
-- The budget watches the whole account's monthly cost against 20 USD: 80% spent, or 100% forecast.
+- The one alarm, `$APP-lambda-trouble`, watches app throttles and errors, cron caller throttles and errors, and Scheduler target errors and dropped invocations.
+- The budget watches the whole account's monthly cost against the `budget` limit in `stack.tfvars.json`: 80% spent, or 100% forecast.
 
 ## Rollback
 
 For a bad deploy, at any time. Both hostnames stay up. Find the last good version in the version list (see "Deploy"), then:
 
 ```bash
-curl -s -o /tmp/ironclad-good.zip "$(aws lambda get-function --function-name ironclad-prod --qualifier <version> --query Code.Location --output text)"
-aws lambda update-function-code --function-name ironclad-prod --zip-file fileb:///tmp/ironclad-good.zip
-aws lambda wait function-updated --function-name ironclad-prod
-aws lambda publish-version --function-name ironclad-prod --description "rollback to <version>"
+curl -s -o /tmp/$APP-good.zip "$(aws lambda get-function --function-name "$APP" --qualifier <version> --query Code.Location --output text)"
+aws lambda update-function-code --function-name "$APP" --zip-file fileb:///tmp/$APP-good.zip
+aws lambda wait function-updated --function-name "$APP"
+aws lambda publish-version --function-name "$APP" --description "rollback to <version>"
 ```
 
-Run these with the deploy lock, so no deploy starts in between: save them as a file outside the repo, with the version filled in, then `bash scripts/region/lock.sh ironclad prod bash -e <that file>`. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
+Run these with the deploy lock, so no deploy starts in between: save them as a file outside the repo, with the version filled in, then `bash scripts/region/lock.sh "$REGION_NAME" "$REGION_ENV" bash -e <that file>`. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
 
 If only a region file is bad, deploy the earlier files with the same code: `bash scripts/deploy.sh prod --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
 
 After a bad code change, revert it on `main` by PR before the next deploy.
 
-## challenges.f3muletown.com
+## An old address
 
-It redirects to `ironclad.f3muletown.com`. Its A and AAAA records are swapped in by hand from the old CNAME in one change batch, with the inverse batch (`unswap.json`) saved beside it. Terraform does not manage them.
+`redirect_domains` in `stack.tfvars.json` lists addresses that answer 301 to `domain`, keeping the path. Their DNS records are yours: point them at the same CloudFront distribution by hand, and keep the change batch that undoes it. Terraform does not manage them.

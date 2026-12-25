@@ -1,8 +1,10 @@
-# F3 Challenges: Iron Clad
+# F3 Challenges
+
+A points tracker for an F3 region's challenge, which any region can run on its own AWS account with no code changes. To run one, start with `docs/new-region.md`; every file a region writes is in `docs/region-files.md`.
 
 Start with `AGENTS.md` (principles and what enforces them), `DESIGN.md` (look and behavior) and `docs/runbook.md` (operating procedures).
 
-Points tracker for the Iron Clad challenge. PAX log a workout or a special, and every point is a row in an append-only Postgres ledger. Undo and corrections add rows. Nothing is rewritten or deleted.
+PAX log a workout or a special, and every point is a row in an append-only Postgres ledger. Undo and corrections add rows. Nothing is rewritten or deleted.
 
 PAX log from a personal link, organizers have their own sign-in, and anyone without a link sees only the front page, the scorecard and the pages to sign in.
 
@@ -18,7 +20,7 @@ npm run seed:scorecard   # the example season, scorecard lines and rules
 npm run dev
 ```
 
-The checkout shows a made-up region, F3 Trailhead, from `region/` and `public/region/`. A region keeps its own files in S3, and a deploy builds them in (`docs/runbook.md`, The region's files).
+The checkout shows a made-up region, F3 Trailhead, from `region/` and `public/region/`. A region keeps its own files in a private S3 bucket in its own AWS account, and a deploy builds them in (`docs/new-region.md`, `docs/runbook.md`, The region's files). Fork or clone a release tag to run your own; `CHANGE.md` names who approves changes to this repo, so a fork replaces it.
 
 Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values live in SSM Parameter Store (see `docs/runbook.md`, Secrets), never in this repo.
 
@@ -92,8 +94,8 @@ Every organizer page and every organizer action calls `requireOrganizer()` itsel
 
 ## PAX data
 
-This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data.
+This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data. Likewise `tests/no-region-values.test.ts` fails if a real region's name, domain, ids or art is tracked here: a region's own values live only in its bucket.
 
 ## License
 
-The code is under the [MIT License](LICENSE). The F3 and Iron Clad names, logos and artwork are not covered: another region brings its own.
+The code is under the [MIT License](LICENSE). The F3 name and marks are not covered by it, and neither is any region's own name, logos or artwork: each region brings its own.

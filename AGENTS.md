@@ -5,13 +5,14 @@ Principles for anyone, person or agent, changing this repo. Each one names what 
 ## Principles
 
 1. **No PAX data, no secrets.** The repo is public. Invented names only. Enforced by `scripts/check-no-pax-data.sh` in `npm run check` and CI, plus a read of every PR.
-2. **The ledger only grows.** Points are rows; undo and corrections add rows. Enforced by database triggers on `ledger_entry` and `activity_rule`, and `tests/`.
-3. **Migrations only add.** Generate from `db/schema.ts` with `npm run db:generate`. Enforced by `drizzle-kit check` in CI.
-4. **A person writes to shared databases.** Seeds and imports aimed past localhost ask for the host to be typed back at a terminal. Enforced by `db/non-prod-guard.ts`. Do not script around it.
-5. **Colors come from tokens.** See `DESIGN.md`. Enforced by `scripts/check-no-raw-colors.sh`.
-6. **Green before merge.** `npm run check` and `npm run test:e2e` are what CI runs. Run them locally first.
-7. **Change policy lives in `CHANGE.md`.** Phone approvals verify against its pins on `main`.
-8. **Docs state principles, not history.** Keep `README.md` (setup), `DESIGN.md` (look), `docs/runbook.md` (procedures) short and current. Dated notes and incident stories go in PRs, not files.
+2. **No region's own values in the repo.** Names, domains, AWS and F3 ids, and art live in the region's private bucket (`docs/region-files.md`). The tree tracks only the made-up F3 Trailhead. Enforced by `tests/no-region-values.test.ts`, which compares hashes, so it does not hold the values it blocks.
+3. **The ledger only grows.** Points are rows; undo and corrections add rows. Enforced by database triggers on `ledger_entry` and `activity_rule`, and `tests/`.
+4. **Migrations only add.** Generate from `db/schema.ts` with `npm run db:generate`. Enforced by `drizzle-kit check` in CI.
+5. **A person writes to shared databases.** Seeds and imports aimed past localhost ask for the host to be typed back at a terminal. Enforced by `db/non-prod-guard.ts`. Do not script around it.
+6. **Colors come from tokens.** See `DESIGN.md`. Enforced by `scripts/check-no-raw-colors.sh`.
+7. **Green before merge.** `npm run check` and `npm run test:e2e` are what CI runs. Run them locally first.
+8. **Change policy lives in `CHANGE.md`.** Phone approvals verify against its pins on `main`.
+9. **Docs state principles, not history.** Keep `README.md` (setup), `DESIGN.md` (look), `docs/runbook.md` (procedures), `docs/new-region.md` (the guide) and `docs/region-files.md` (the files) short and current. Dated notes and incident stories go in PRs, not files.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

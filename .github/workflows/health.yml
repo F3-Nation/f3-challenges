@@ -1,6 +1,8 @@
 name: Health
 # Every 6 hours: do the site and its database answer? A manual run also checks
-# that the last nightly backup reported in.
+# that the last nightly backup reported in. The address is the repository
+# variable HEALTH_URL (Settings, Secrets and variables, Actions, Variables), such
+# as https://<your domain>/api/health. With it empty, every run does nothing.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -14,10 +16,15 @@ jobs:
       - name: Check the health route
         env:
           EVENT: ${{ github.event_name }}
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
         run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "HEALTH_URL is not set, so there is nothing to check."
+            exit 0
+          fi
           # The route returns only { ok, database, backupAgeHours }, which is
           # safe in a public log. A failed request prints nothing from the body.
-          body="$(curl --silent --show-error --max-time 30 https://ironclad.f3muletown.com/api/health || true)"
+          body="$(curl --silent --show-error --max-time 30 "$HEALTH_URL" || true)"
           echo "$body" | jq -c . || echo "The health route did not return JSON."
           # The route sends its body with a 503 too. A stale backup fails only a
           # manual run.

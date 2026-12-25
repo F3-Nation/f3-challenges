@@ -1,4 +1,4 @@
-/* Iron Clad design tokens. Every color here is also in app/theme.css, with
+/* Design tokens. Every color here is also in app/theme.css, with
    the same name and value. tests/theme.test.ts fails if the two differ. */
 :root {
   --page: #ffffff;           --raised: #ffffff;        --sunken: #eceeef;      --chip: #dfe3e5;
