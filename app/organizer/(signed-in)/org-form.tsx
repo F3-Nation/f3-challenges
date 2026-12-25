@@ -12,7 +12,11 @@ const NOT_SAVED = "That did not save. Check your signal and press the button aga
  */
 const unanswered = new Map<string, string>();
 
-type Outcome = { ok: true } | { ok: false; reason: string; revert?: string[] };
+type Outcome = { ok: true } | { ok: false; reason: string; revert?: string[]; savedBefore?: true };
+
+function forgetPress(id: string | null) {
+  for (const [sent, kept] of unanswered) if (kept === id) unanswered.delete(sent);
+}
 
 /** Puts the named fields back to the value the page was drawn with: the saved one. */
 function revertFields(form: HTMLFormElement | null, names: string[] = []) {
@@ -77,19 +81,23 @@ export function OrgForm<R extends Outcome>({
   const request = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
-  // An error stops showing once the form is changed, or when the browser itself
-  // refuses a press, so it never sits beside a problem it does not describe.
+  // An error or "Saved." stops showing once the form is changed, or when the
+  // browser itself refuses a press, so it never sits beside something it does
+  // not describe. What `done` shows stays: a new link shows only once.
   const [hidden, setHidden] = useState<unknown>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [state, run, pending] = useActionState(async (_: R | Outcome | null, form: FormData) => {
     try {
       const result = await action(null, form);
       if (result.ok) {
-        for (const [sent, id] of unanswered) if (id === request.current) unanswered.delete(sent);
+        forgetPress(request.current);
         request.current = null;
         if (clearOnSave) formRef.current?.reset();
         onSaved?.(result as Extract<R, { ok: true }>);
       } else {
+        // The first press is answered now, so this entry typed in a new sheet is
+        // a new one. This form keeps its id: pressing again must not add a row.
+        if (result.savedBefore) forgetPress(request.current);
         // A refusal that saved nothing, such as a Gauntlet box changed on the
         // wrong day, puts that box back, so it never shows an unsaved state.
         revertFields(formRef.current, result.revert);
@@ -132,7 +140,7 @@ export function OrgForm<R extends Outcome>({
 
   const shown: Outcome | null = refused
     ? { ok: false, reason: refused }
-    : state && (state.ok || state !== hidden)
+    : state && ((state.ok && done) || state !== hidden)
       ? state
       : null;
 

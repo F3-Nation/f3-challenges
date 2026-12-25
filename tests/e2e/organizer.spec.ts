@@ -139,22 +139,24 @@ test("organizer forms keep what was typed when a save is refused, a correction c
 
   // The server saves, but its answer is lost. The sheet stays while it waits, and
   // the same correction typed again in a new sheet counts once.
-  const correction = async () => {
+  const correction = async (amount = "5") => {
     await correct.click();
     await takeAway.check();
-    await points.fill("5");
+    await points.fill(amount);
     await reason.fill("Fake recount");
     await sheet.getByRole("button", { name: "Save correction" }).click();
   };
   let answer = () => {};
   const held = new Promise<void>((done) => (answer = done));
   const here = "**/organizer/pax/fake-pax-2";
-  await page.route(here, async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    await route.fetch();
-    await held;
-    await route.abort();
-  });
+  const loseAnswers = (until?: Promise<void>) =>
+    page.route(here, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      await until;
+      await route.abort();
+    });
+  await loseAnswers(held);
   await correction();
   await expect(sheet.getByRole("button", { name: "Saving" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -171,6 +173,45 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await expect(summary).toHaveText(new RegExp(`^${before - 5} points?[,.] `));
   await expect(points).toHaveValue("");
   await expect(takeAway).not.toBeChecked();
+
+  // "Saved." goes once the form is changed, and a refused press does not bring it back.
+  const saved = sheet.getByRole("status").filter({ hasText: "Saved." });
+  await points.fill("2");
+  await expect(saved).toHaveCount(0);
+  await takeAway.check();
+  await sheet.getByRole("button", { name: "Save correction" }).click();
+  await expect(alert("Add a reason.")).toBeVisible();
+  await points.fill("3");
+  await expect(alert("Add a reason.")).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // The answer is lost again, and the points are changed before the second press.
+  // It says the first one saved, however often it is pressed. A new sheet saves a new entry.
+  const FIRST_SAVED = "Your first press saved, so this change did not. Close this and check History. To add another entry, open this form again.";
+  await loseAnswers();
+  await correction("1");
+  await expect(alert("That did not save.")).toBeVisible();
+  await page.unroute(here);
+  await points.fill("2");
+  for (let press = 0; press < 2; press++) {
+    await Promise.all([page.waitForResponse((r) => r.request().method() === "POST"), sheet.getByRole("button", { name: "Save correction" }).click()]);
+    await expect(sheet.getByRole("button", { name: "Save correction" })).toBeVisible();
+    await expect(alert(FIRST_SAVED)).toBeVisible();
+    await expect(points).toHaveValue("2");
+    await expect(summary).toHaveText(new RegExp(`^${before - 6} points?[,.] `));
+  }
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await correction("2");
+  await expect(saved).toBeVisible();
+  await expect(summary).toHaveText(new RegExp(`^${before - 8} points?[,.] `));
+  // Put the points back, for the total below and the other browser.
+  await sheet.getByLabel("Add points").check();
+  await points.fill("3");
+  await reason.fill("Fake put back");
+  await sheet.getByRole("button", { name: "Save correction" }).click();
+  await expect(summary).toHaveText(new RegExp(`^${before - 5} points?[,.] `));
 
   // Escape closes a sheet, and focus goes back to what opened it.
   await page.keyboard.press("Escape");
@@ -193,7 +234,7 @@ test("organizer forms keep what was typed when a save is refused, a correction c
 
   // A void with no reason is refused. With one, the row is voided and says so
   // where the focus lands. This takes back the correction made above.
-  const row = page.getByRole("listitem").filter({ hasText: "Note: Fake recount" }).filter({ has: page.getByRole("button", { name: /^Void / }) });
+  const row = page.getByRole("listitem").filter({ hasText: "Note: Fake recount" }).filter({ has: page.getByRole("button", { name: /-5$/ }) });
   const voidButton = row.getByRole("button", { name: /^Void / });
   const size = (await voidButton.boundingBox())!;
   expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
@@ -212,6 +253,10 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await page.getByRole("button", { name: "Rename or hide" }).click();
   await expect(sheet.getByLabel("F3 name")).toHaveValue("Fake Bravo");
   await expect(sheet.getByLabel("Status").locator("option")).toHaveText(["Active", "Waiting for approval", "Hidden"]);
+  await sheet.getByRole("button", { name: "Set status" }).click();
+  await expect(saved).toBeVisible();
+  await sheet.getByLabel("Status").selectOption("hidden");
+  await expect(saved).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   // An AO renamed so its row moves keeps its sheet a sheet: Escape still closes it.

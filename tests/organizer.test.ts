@@ -36,11 +36,24 @@ const { totals, voidEntry } = await import("@/app/lib/ledger");
 const POINTS = "Enter a whole number from 1 to 50. To take points away, pick Take points away.";
 const AO_TAKEN = "An AO with that name is already here. Letter case does not make it a new name.";
 
+const FIRST_SAVED = {
+  ok: false,
+  reason: "Your first press saved, so this change did not. Close this and check History. To add another entry, open this form again.",
+  savedBefore: true,
+};
+
+const VOIDED_SINCE = {
+  ok: false,
+  reason: "Your first press saved, but that entry was voided since, so nothing was added. To add it again, close this and open this form again.",
+  savedBefore: true,
+};
+
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
 const SEASON = "ORG";
 const ACT = "ORG-post";
 const AO1 = "org-ao-1";
+const AO2 = "org-ao-2";
 // Far from every other test file's season, so none of them sees this one.
 const NOW = new Date("2031-01-20T18:00:00Z");
 const TODAY = "2031-01-20";
@@ -111,7 +124,10 @@ beforeAll(async () => {
     id: SEASON, name: "Organizer test", startsOn: "2031-01-01", endsOn: "2031-03-31",
     tiers: [{ name: "Bronze", points: 50 }],
   });
-  await db.insert(ao).values({ id: AO1, name: `Org AO ${tag}` });
+  await db.insert(ao).values([
+    { id: AO1, name: `Org AO ${tag}` },
+    { id: AO2, name: `Org AO Two ${tag}` },
+  ]);
   await db.insert(activity).values({
     id: ACT, seasonId: SEASON, slug: "post", name: "Post at an AO", section: "core", kind: "claim",
     aoKind: "any_post", isPost: true, updatedBy: "test",
@@ -464,6 +480,61 @@ describe("corrections", () => {
     await actions.adjustAction(null, form(fields));
     await actions.adjustAction(null, form(fields));
     expect((await totals(db, SEASON, [id])).at(0)?.points).toBe(4);
+  });
+
+  // The form keeps the first press's request id until an answer comes back.
+  it.each([
+    ["points", { points: "7" }],
+    ["direction", { direction: "take" }],
+    ["day", { day: OLD_DAY }],
+    ["reason", { note: "Fake other reason" }],
+  ])("does not call a repeated correction saved when it was changed first: %s", async (_, change) => {
+    const id = await newPax("Edited");
+    const fields = { paxId: id, direction: "add", points: "5", day: TODAY, note: "Fake recount", ...rid() };
+    const rows = () => db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, id));
+    expect(await actions.adjustAction(null, form(fields))).toEqual({ ok: true });
+    const before = await rows();
+    expect(before).toHaveLength(1);
+    expect(await actions.adjustAction(null, form({ ...fields, ...change }))).toEqual(FIRST_SAVED);
+    // The first one sent again still saved, and the changed one is a new entry under a new id.
+    expect(await actions.adjustAction(null, form(fields))).toEqual({ ok: true });
+    expect(await rows()).toEqual(before);
+    expect(await actions.adjustAction(null, form({ ...fields, ...change, ...rid() }))).toEqual({ ok: true });
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it.each([
+    ["AO", { aoId: AO2 }],
+    ["day", { day: TODAY }],
+    ["note", { note: "Fake note" }],
+  ])("does not call a repeated log saved when it was changed first: %s", async (_, change) => {
+    const id = await newPax("Edited");
+    const fields = { paxId: id, activityId: ACT, aoId: AO1, day: OLD_DAY, note: "", ...rid() };
+    const rows = () => db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, id));
+    expect(await actions.logForPaxAction(null, form(fields))).toEqual({ ok: true });
+    const before = await rows();
+    expect(before).toHaveLength(1);
+    expect(await actions.logForPaxAction(null, form({ ...fields, ...change }))).toEqual(FIRST_SAVED);
+    expect(await actions.logForPaxAction(null, form(fields))).toEqual({ ok: true });
+    expect(await rows()).toEqual(before);
+  });
+
+  it.each([
+    ["correction", actions.adjustAction, { direction: "add", points: "5", note: "Fake recount" }],
+    ["log", actions.logForPaxAction, { activityId: ACT, aoId: AO1, note: "" }],
+  ])("does not call a repeated %s saved when the first was voided since", async (_, action, entry) => {
+    const id = await newPax("Voided");
+    const fields = { paxId: id, day: OLD_DAY, ...entry, ...rid() };
+    const points = async () => (await totals(db, SEASON, [id])).at(0)?.points ?? 0;
+    expect(await action(null, form(fields))).toEqual({ ok: true });
+    const paid = await points();
+    const [first] = await db.select().from(ledgerEntry).where(eq(ledgerEntry.requestId, fields.requestId));
+    expect(await actions.voidAction(null, form({ entryId: first.id, reason: "Fake mistake", ...rid() }))).toMatchObject({ ok: true });
+    expect(await action(null, form(fields))).toEqual(VOIDED_SINCE);
+    expect(await points()).toBe(0);
+    // Sent under a new id, as the reopened form does, it counts again.
+    expect(await action(null, form({ ...fields, ...rid() }))).toEqual({ ok: true });
+    expect(await points()).toBe(paid);
   });
 
   it("a new link ends the old link, its code and the phone signed in with it", async () => {

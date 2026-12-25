@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ADJUST_MAX, adjust } from "@/app/lib/adjust";
@@ -15,13 +15,13 @@ import {
   settleVoid,
   voidText,
 } from "@/app/lib/awards";
-import { credit, voidEntry } from "@/app/lib/ledger";
+import { credit, type LedgerRow, type Result, voidEntry } from "@/app/lib/ledger";
 import { addProgress, amountField } from "@/app/lib/progress";
 import { currentSeason } from "@/app/lib/season";
 import { reissueLink } from "@/app/lib/pax-session";
 import { NAME_MAX, ROSTER_MAX, importRoster } from "@/app/lib/roster";
 import { getDb } from "@/db/client";
-import { ao, pax } from "@/db/schema";
+import { ao, ledgerEntry, pax } from "@/db/schema";
 
 // Every action here parses its input first, then asks who is calling, then
 // touches the database. The schemas are not exported: a "use server" file may
@@ -49,8 +49,11 @@ const meetsOn = z
   .max(7, "Pick a weekday.")
   .transform((days) => (days.length ? [...new Set(days)].sort((a, b) => a - b) : ALL_DAYS));
 
-/** `revert`: fields the form puts back to their saved state, because nothing was saved. */
-type Failed = { ok: false; reason: string; revert?: string[] };
+/**
+ * `revert`: fields the form puts back to their saved state, because nothing was saved.
+ * `savedBefore`: an earlier press of this form saved something else.
+ */
+type Failed = { ok: false; reason: string; revert?: string[]; savedBefore?: true };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
 const NAME_TAKEN = "Another PAX already has that name.";
@@ -126,6 +129,29 @@ function voidNotice(changes: AwardChanges | null): string | undefined {
   return changes ? voidText(changes, "did") : undefined;
 }
 
+const FIRST_SAVED = "Your first press saved, so this change did not. Close this and check History. To add another entry, open this form again.";
+const VOIDED_SINCE = "Your first press saved, but that entry was voided since, so nothing was added. To add it again, close this and open this form again.";
+
+/**
+ * The refusal when this request id already wrote a row that is not what was
+ * sent now, or null: the answer to the first press was lost, and the form was
+ * changed, or the row voided, before the second. The ledger answers any repeat
+ * of an id with the row it has, so without this the form would say it saved.
+ */
+async function editedRetry(result: Result, paxId: string, requestId: string, sent: Partial<LedgerRow>): Promise<Failed | null> {
+  if (result.ok && !result.repeated) return null;
+  const [first] = await getDb()
+    .select()
+    .from(ledgerEntry)
+    .where(and(eq(ledgerEntry.requestId, requestId), eq(ledgerEntry.paxId, paxId)));
+  if (!first) return null;
+  const same = (Object.keys(sent) as (keyof LedgerRow)[]).every((k) => first[k] === sent[k]);
+  const [voided] = await getDb().select({ id: ledgerEntry.id }).from(ledgerEntry).where(eq(ledgerEntry.voidsId, first.id));
+  if (same && !voided) return null;
+  revalidatePath("/organizer", "layout");
+  return { ok: false, reason: same ? VOIDED_SINCE : FIRST_SAVED, savedBefore: true };
+}
+
 export async function adjustAction(_: unknown, form: FormData): Promise<Done> {
   const input = z
     .object({ paxId: id("That PAX is not here."), direction, points, day, note: reason("Add a reason."), requestId })
@@ -136,7 +162,10 @@ export async function adjustAction(_: unknown, form: FormData): Promise<Done> {
   if (!input.success) return fail(input.error);
 
   const { actor } = await requireOrganizer();
-  const result = await adjust(getDb(), { ...input.data, actor });
+  const fix = input.data;
+  const result = await adjust(getDb(), { ...fix, actor });
+  const edited = await editedRetry(result, fix.paxId, fix.requestId, { kind: "adjust", activityDate: fix.day, points: fix.points, note: fix.note });
+  if (edited) return edited;
   if (!result.ok) return result;
   revalidatePath("/organizer", "layout");
   return { ok: true };
@@ -166,6 +195,13 @@ export async function logForPaxAction(_: unknown, form: FormData): Promise<Done>
     amount === undefined
       ? await credit(getDb(), { ...entry, aoId, source: "organizer", actor })
       : await addProgress(getDb(), { ...entry, amount, source: "organizer", actor });
+  const edited = await editedRetry(result, entry.paxId, entry.requestId, {
+    activityId: entry.activityId,
+    activityDate: entry.day,
+    note: entry.note?.trim() || null,
+    ...(amount === undefined ? { kind: "credit", aoId: aoId ?? null } : { kind: "progress", quantity: amount }),
+  });
+  if (edited) return edited;
   if (!result.ok) return result;
   if (amount === undefined) await evaluateAwardsAfterLog(getDb(), entry.paxId, result.entry.seasonId);
   revalidatePath("/organizer", "layout");
