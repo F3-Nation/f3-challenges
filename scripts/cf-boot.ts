@@ -10,7 +10,7 @@ import { hashSecret } from "../app/lib/ids";
 import { credit, totals, voidEntry, type Result } from "../app/lib/ledger";
 import { appPool } from "../db/client";
 import * as schema from "../db/schema";
-import { SEASON_2027 } from "../db/scorecard-2027";
+import { readSeasonFile } from "../db/season-file";
 import { addOrganizer, dbUrl, drop, rebuild, run } from "../tests/e2e/db";
 
 // Boots this checkout for cf:change and cf:screenshot (see CHANGE.md): a
@@ -26,6 +26,7 @@ const ORGANIZER = "organizer@example.com";
 const LINK = "fake-alpha";
 const PID_FILE = ".next/cf-boot.pid";
 const LOG_FILE = ".next/cf-boot.log";
+const SEASON_FILE = "tests/fixtures/season.json";
 
 // Points for the screenshots, on top of the seed: each PAX's final total, and on
 // how many of the season's days so far each line is logged. One correction makes
@@ -56,7 +57,7 @@ async function spread() {
     return result.entry;
   };
   // The same season seed-fake just made: it started 14 days ago.
-  const today = localToday(SEASON_2027.timezone);
+  const today = localToday(readSeasonFile(SEASON_FILE).season.timezone);
   const seasonId = `fake-${addDays(today, -14)}`;
   const tap = (paxId: string, slug: string, day: string, more: { aoId?: string; note?: string } = {}) =>
     saved(
@@ -84,7 +85,7 @@ async function spread() {
       }
     }
     // One entry an organizer undid.
-    const mistake = await tap("fake-pax-1", "eight-mile", addDays(today, -2));
+    const mistake = await tap("fake-pax-1", "long-ruck", addDays(today, -2));
     await saved(
       voidEntry(db, {
         entryId: mistake.id,
@@ -144,7 +145,7 @@ async function up() {
   for (const port of [PORT, APP_PORT]) if (await inUse(port)) throw new Error(`Port ${port} is in use.`);
 
   await rebuild(DATABASE);
-  execFileSync("npx", ["tsx", "scripts/seed-fake.ts"], { env, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync("npx", ["tsx", "scripts/seed-fake.ts", "--file", SEASON_FILE], { env, stdio: ["ignore", "ignore", "inherit"] });
   await run(
     DATABASE,
     "insert into pax_token (id, pax_id, kind, token_hash, created_by) values ('cf-boot-link', 'fake-pax-1', 'link', $1, 'cf-boot')",

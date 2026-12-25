@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { localToday } from "@/app/lib/dates";
-import { AHEAD, AWARDS, dbUrl, F3, MAIN, OPENS, rebuild } from "./db";
+import { AHEAD, AWARDS, dbUrl, F3, MAIN, OPENS, rebuild, SEASON_FILE } from "./db";
 
 /** Rebuilds a fake database, seeds it, and returns the personal link token. */
 async function fresh(name: string, seedArgs: string[]): Promise<string> {
   await rebuild(name);
 
   // The seed prints a personal link. Keep only its token, and never print it.
-  const out = execFileSync("npx", ["tsx", "scripts/seed-fake.ts", ...seedArgs], {
+  const out = execFileSync("npx", ["tsx", "scripts/seed-fake.ts", "--file", SEASON_FILE, ...seedArgs], {
     env: { ...process.env, DATABASE_URL: dbUrl(name) },
     encoding: "utf8",
   });

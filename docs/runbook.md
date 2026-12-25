@@ -175,9 +175,22 @@ Once, on 12.30, before the 2027 season is loaded. It deletes every PAX on prod w
    npx tsx scripts/reset-pax.ts --clear
    ```
 
-4. Load the season with `npm run seed:scorecard`, then close that terminal, which forgets the address.
+4. In the same terminal, load the season (next section). Then close that terminal, which forgets the address.
 
 To undo it, restore the backup from step 1 (see "Restore after data loss"). That also takes away everything done since: the 2027 season, new PAX, their links and Gauntlet ticks. Load and add those again. After 1.1, delete `scripts/reset-pax.ts`, `db/reset-pax.ts` and its test.
+
+## Loading the season
+
+The dates, tiers, lines and awards come from the region's `season.json` in S3 (see "The region's files"). `--pin` takes the config pin named in the newest version description of the Lambda, so the file is the one that was deployed. From a clean checkout of `origin/main` after `npm ci`, with `DATABASE_URL`, `AWS_PROFILE` and `REGION_CONFIG` set. The folder must not exist yet:
+
+```bash
+npx tsx scripts/region/config.ts pull prod ~/region-prod --pin <pin id>
+npm run seed:scorecard -- --file ~/region-prod/season.json
+```
+
+It prints the database, the season, the number of lines and which awards are paid automatically, then waits for you to type the host back. If it says DATABASE_URL is empty, sign in to AWS again and load the address. Nothing was changed.
+
+It only adds. A season or line that is already there stays as it is, and the script prints each place where it is not what the file says. So a second run ends with "Added 0 lines" and "0 differences". To change a live line, an organizer edits it on the Specials page.
 
 ## Building the roster
 

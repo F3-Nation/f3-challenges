@@ -71,6 +71,13 @@
       "when": 1798076623890,
       "tag": "0009_pax_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798211471998,
+      "tag": "0010_award_rule",
+      "breakpoints": true
     }
   ]
 }

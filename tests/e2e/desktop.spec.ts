@@ -98,11 +98,11 @@ test("on a wide screen the organizer pages use two columns, and only the words o
   const oneTap = page.getByRole("radio", { name: "One tap" });
   const addUp = page.getByRole("radio", { name: "Add up to a target" });
   await addUp.check();
-  await page.getByLabel(/^Counted in/).fill("burpees");
+  await page.getByLabel(/^Counted in/).fill("merkins");
   await page.getByLabel(/^Target in/).fill("3100");
   await page.getByLabel("Points when the target is reached").fill("10");
   const preview = page.getByTestId("preview-line");
-  await expect(preview).toContainText("0 of 3,100 burpees, 10 points");
+  await expect(preview).toContainText("0 of 3,100 merkins, 10 points");
   // An empty bar looks like a scroll bar, so at zero it is not drawn.
   await expect(preview.locator("div[aria-hidden].rounded-full")).toBeHidden();
 

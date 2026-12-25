@@ -14,7 +14,7 @@ Needs Node 22 with npm 10 or later, and Docker. `tests/backup.test.ts` runs the 
 npm ci
 npm run db:local:up      # Postgres 18 on localhost:5432, from docker-compose.yml
 npm run db:migrate       # apply db/migrations
-npm run seed:scorecard   # the 2027 season, scorecard lines and rules
+npm run seed:scorecard   # the example season, scorecard lines and rules
 npm run dev
 ```
 
@@ -24,7 +24,7 @@ Local work needs no settings file: `db/url.ts` falls back to the Docker database
 
 ## Fake data
 
-`f3_challenges` holds the 2027 season, and seasons may not overlap, so fake data lives in its own database, `f3_challenges_fake`, in the same container. `seed:fake` refuses any database that holds a season it did not make, and writes nothing.
+`f3_challenges` holds the example season, and seasons may not overlap, so fake data lives in its own database, `f3_challenges_fake`, in the same container. `seed:fake` refuses any database that holds a season it did not make, and writes nothing.
 
 ```bash
 npm run db:fake:setup    # create f3_challenges_fake in f3-challenges-db and migrate it (safe to rerun)
@@ -43,11 +43,11 @@ DATABASE_URL=$FAKE npm run dev
 | `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Prod migrations are run by a person before a deploy; see `docs/runbook.md`, Migrations. |
-| `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
+| `npm run seed:scorecard` | Load the example season into the local database. `-- --file season.json` loads a region's own, into the database `DATABASE_URL` names. It only adds: what is already there stays, and any difference from the file is printed. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads the same lines as a hidden pilot season. |
 | `npm run import:aos` | Needs the region's own files (`docs/runbook.md`, Scripts that need the region's files). Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set. No key is needed, but private AOs are found only when `F3_NATION_API_KEY` is set, and an organizer sets their days. An AO added by hand under the same name gets its F3 id, so its attendance counts. Run it again any time: it never changes days an organizer set. |
 | `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
 | `npm run import:form -- /path/to/rows.csv` | Credit the rows of a Google Form export as source `form`. The file must be outside the repo. A second run adds nothing, and rows it cannot match are printed. See `docs/runbook.md`. |
-| `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |
+| `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. `--file season.json` uses another scorecard than the example's. |
 | `npm run db:fake:setup` | Create and migrate the local `f3_challenges_fake` database. |
 | `npm run db:local:up` / `db:local:down` | Start or stop the local database. |
 

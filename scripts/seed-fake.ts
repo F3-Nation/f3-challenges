@@ -5,7 +5,7 @@ import { reissueLink } from "../app/lib/pax-session";
 import { getDb } from "../db/client";
 import { fakeDataTarget } from "../db/non-prod-guard";
 import { loadScorecard, type LoadPlan } from "../db/scorecard-load";
-import { SEASON_2027 } from "../db/scorecard-2027";
+import { EXAMPLE_FILE, readSeasonFile } from "../db/season-file";
 import { ao, pax, season } from "../db/schema";
 import { dateFlag, readFlags } from "./flags";
 
@@ -13,7 +13,8 @@ import { dateFlag, readFlags } from "./flags";
 // f3_challenges_fake (see the README), or the preview database.
 //   npm run seed:fake                      a season around today
 //   npm run seed:fake -- --starts 2026-12-28   a public fake season that opens that day
-const USAGE = "npm run seed:fake [-- --starts 2026-12-28]";
+//   npm run seed:fake -- --file season.json    another scorecard than the example's
+const USAGE = "npm run seed:fake [-- --starts 2026-12-28] [--file season.json]";
 
 const NAMES = [
   "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",
@@ -32,11 +33,13 @@ const AOS: { name: string; meetsOn: number[] | null }[] = [
 const POST_AOS = AOS.filter((a) => a.meetsOn === null).length;
 
 async function main() {
-  const given = dateFlag("starts", readFlags(["starts"], USAGE).starts);
+  const flags = readFlags(["starts", "file"], USAGE);
+  const given = dateFlag("starts", flags.starts);
+  const file = readSeasonFile(flags.file ?? EXAMPLE_FILE);
   await fakeDataTarget();
   const db = getDb();
-  // Seasons never overlap, so fake ones cannot share a database with 2027 or
-  // the pilot. Checked before the trim below, which is the first write.
+  // Seasons never overlap, so fake ones cannot share a database with a
+  // real one or the pilot. Checked before the trim below, which is the first write.
   const [real] = await db.select({ id: season.id }).from(season).where(notLike(season.id, "fake-%")).orderBy(season.id).limit(1);
   if (real)
     throw new Error(
@@ -44,7 +47,7 @@ async function main() {
         "Fake data needs its own database: f3_challenges_fake locally (npm run db:fake:setup), or the preview database.",
     );
   const now = new Date();
-  const today = localToday(SEASON_2027.timezone, now);
+  const today = localToday(file.season.timezone, now);
   const starts = given ?? addDays(today, -14);
 
   const plan: LoadPlan = {
@@ -52,7 +55,7 @@ async function main() {
     name: `Fake season from ${starts}`,
     startsOn: starts,
     endsOn: addDays(starts, 89),
-    graceDays: SEASON_2027.graceDays,
+    graceDays: file.season.graceDays,
     isPublic: true,
     ownDates: false,
     effectiveFrom: starts,
@@ -68,7 +71,7 @@ async function main() {
         .where(eq(season.id, old.id));
   }
 
-  const loaded = await loadScorecard(db, plan);
+  const loaded = await loadScorecard(db, plan, file);
   console.log(`Season ${plan.id}: ${loaded.seasonAdded ? "created" : "already there"}.`);
 
   await db

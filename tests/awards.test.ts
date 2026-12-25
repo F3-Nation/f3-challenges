@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { AwardChanges, PaidAward, VoidedAward } from "@/app/lib/awards";
 import { getDb } from "@/db/client";
 import { loadScorecard } from "@/db/scorecard-load";
+import { readSeasonFile } from "@/db/season-file";
 import { ao, gauntletMonth, ledgerEntry, pax, season } from "@/db/schema";
 
 // next/headers only works inside a request. This stands in for the cookie jar.
@@ -33,6 +34,7 @@ const {
 const { loadPaxHistory } = await import("@/app/lib/organizer-view");
 
 const db = getDb();
+const FILE = readSeasonFile("tests/fixtures/season.json");
 const tag = randomUUID().slice(0, 8);
 // 2038 has the same calendar as 2027: 1.1 is a Friday and 1.4 to 1.9 is the
 // first full Monday to Saturday week. Far from every other test file's season,
@@ -103,7 +105,7 @@ beforeAll(async () => {
   await loadScorecard(db, {
     id: SEASON, name: "Awards test", startsOn: "2038-01-01", endsOn: "2038-03-31", graceDays: 6,
     isPublic: false, ownDates: false, effectiveFrom: "2038-01-01",
-  });
+  }, FILE);
   // The Gauntlet list is every AO marked, in the whole database. Other files'
   // AOs come off it, so the list here is exactly these three.
   await db.update(ao).set({ inGauntlet: false });
@@ -529,7 +531,7 @@ const lockSeason = (id: string, year: number) =>
   loadScorecard(db, {
     id, name: `Awards lock test ${id}`, startsOn: `${year}-01-01`, endsOn: `${year}-03-31`, graceDays: 6,
     isPublic: false, ownDates: false, effectiveFrom: `${year}-01-01`,
-  });
+  }, FILE);
 /** Noon Central on `day`, set as the clock. */
 function at(day: string) {
   const now = new Date(`${day}T18:00:00Z`);

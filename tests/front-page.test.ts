@@ -11,9 +11,10 @@ import { OpeningSoon } from "@/app/opening-soon";
 import { DEFAULT_COPY } from "@/app/lib/site-copy";
 import { getDb } from "@/db/client";
 import { season } from "@/db/schema";
-import { SEASON_2027 } from "@/db/scorecard-2027";
+import { readSeasonFile } from "@/db/season-file";
 
-const at = (iso: string, s = SEASON_2027) => frontPageOf(s, localToday(s.timezone, new Date(iso)));
+const { season: SEASON } = readSeasonFile("tests/fixtures/season.json");
+const at = (iso: string, s = SEASON) => frontPageOf(s, localToday(s.timezone, new Date(iso)));
 const words = (iso: string, formUrl: string | null = null) => {
   const page = at(iso);
   if (page.kind === "opening") throw new Error("expected the front page");
@@ -25,7 +26,7 @@ describe("frontPageOf, on Central time", () => {
     expect(at("2027-01-01T05:59:00Z")).toEqual({ kind: "opening" });
     expect(at("2027-01-01T06:00:00Z")).toEqual({
       kind: "open",
-      name: "Iron Clad 2027",
+      name: "Test Season 2027",
       startsOn: "2027-01-01",
       endsOn: "2027-03-31",
       lastDay: "2027-04-06",
@@ -41,7 +42,7 @@ describe("frontPageOf, on Central time", () => {
   });
 
   it("is the opening page for a pilot and with no season", () => {
-    expect(at("2027-01-05T17:00:00Z", { ...SEASON_2027, isPublic: false })).toEqual({ kind: "opening" });
+    expect(at("2027-01-05T17:00:00Z", { ...SEASON, isPublic: false })).toEqual({ kind: "opening" });
     expect(frontPageOf(undefined, "")).toEqual({ kind: "opening" });
   });
 });
@@ -72,7 +73,7 @@ describe("a season loaded early", () => {
 describe("the words", () => {
   it("says how to get in while the season is open", () => {
     const html = words("2027-01-01T06:00:00Z");
-    expect(html).toContain(">Iron Clad 2027</h1>");
+    expect(html).toContain(">Test Season 2027</h1>");
     expect(html).toContain("January 1 to March 31");
     expect(html).toContain("PAX: open your personal link to log.");
     expect(html).toContain("Lost it? Ask an organizer for a new one.");
@@ -86,7 +87,7 @@ describe("the words", () => {
 
   it("says when it has ended", () => {
     const html = words("2027-04-07T17:00:00Z");
-    expect(html).toContain("Iron Clad 2027 has ended.");
+    expect(html).toContain("Test Season 2027 has ended.");
     expect(html).toContain("It ran January 1 to March 31.");
     expect(html).toContain("PAX: your personal link still opens your page.");
   });

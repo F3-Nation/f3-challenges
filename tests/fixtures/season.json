@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "season": {
+    "id": "test-2027",
+    "name": "Test Season 2027",
+    "startsOn": "2027-01-01",
+    "endsOn": "2027-03-31",
+    "timezone": "America/Chicago",
+    "graceDays": 6,
+    "isPublic": true,
+    "tiers": [
+      { "name": "Bronze", "points": 50 },
+      { "name": "Silver", "points": 75 },
+      { "name": "Gold", "points": 100 }
+    ]
+  },
+  "rulesFrom": "2027-01-01",
+  "lines": [
+    {"slug": "post", "name": "Post at an AO", "hint": "One per AO per day.", "section": "core", "aoKind": "any_post", "isPost": true, "rule": {"points": 1, "capCount": 1, "capPeriod": "day", "perAo": true}},
+    {"slug": "pre-party", "name": "Pre-party, 30 min", "section": "core", "rule": {"points": 1, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "q", "name": "Q a beatdown", "hint": "Adds to the post point.", "section": "core", "aoKind": "any_post", "rule": {"points": 2, "capCount": 1, "capPeriod": "day", "perAo": true}},
+    {"slug": "second-f", "name": "2ndF event", "section": "core", "rule": {"points": 2, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "one-on-one", "name": "One on one", "hint": "With another PAX.", "section": "core", "rule": {"points": 2, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "outpost", "name": "Outpost", "hint": "Pick it as your AO on Log.", "section": "core", "aoKind": "outpost", "isPost": true, "rule": {"points": 3, "capCount": 1, "capPeriod": "day", "perAo": true}},
+    {"slug": "serve", "name": "Serve in the community", "section": "core", "rule": {"points": 3, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "new-event", "name": "Start a new event", "hint": "Add its name.", "section": "core", "noteRequired": true, "rule": {"points": 3, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "check-in", "name": "Monthly check-in", "section": "core", "rule": {"points": 3, "capCount": 1, "capPeriod": "month"}},
+    {"slug": "long-ruck", "name": "Long ruck or run away from any AO", "section": "core", "rule": {"points": 3, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "dr", "name": "Post DR (downrange)", "hint": "Add the place.", "section": "core", "isPost": true, "noteRequired": true, "rule": {"points": 3, "capCount": 1, "capPeriod": "day"}},
+    {"slug": "fng", "name": "Bring an FNG (first-timer)", "hint": "Add the FNG's F3 name.", "section": "core", "noteRequired": true, "rule": {"points": 3, "capCount": 3, "capPeriod": "day"}},
+    {"slug": "benchmark", "name": "Benchmark workout", "status": "draft", "rule": {"points": 5, "capCount": 1, "capPeriod": "season"}},
+    {"slug": "steps", "name": "January steps", "kind": "counter", "unit": "steps", "hint": "Add your steps whenever you like.", "startsOn": "2027-01-01", "endsOn": "2027-01-31", "rule": {"points": 10, "capCount": 1, "capPeriod": "season", "target": 300000}},
+    {"slug": "long-read", "name": "Finish the long winter book", "rule": {"points": 10, "capCount": 1, "capPeriod": "season"}},
+    {"slug": "short-read", "name": "Read a chapter aloud", "rule": {"points": 10, "capCount": 1, "capPeriod": "season"}},
+    {"slug": "gauntlet", "name": "Every AO in 1 month", "hint": "A post at every listed AO in one calendar month. Worked out from your posts. Organizers can still award it by hand.", "kind": "award", "rule": {"points": 10, "capCount": 1, "capPeriod": "season"}, "award": {"label": "Gauntlet", "kind": "aos", "period": "month", "replaces": "gauntlet-modified"}},
+    {"slug": "gauntlet-modified", "name": "Every AO in 3 months", "hint": "A post at every listed AO over the season. Worked out from your posts. Organizers can still award it by hand.", "kind": "award", "rule": {"points": 5, "capCount": 1, "capPeriod": "season"}, "award": {"label": "Modified Gauntlet", "kind": "aos", "period": "season"}},
+    {"slug": "study", "name": "Lead a study", "rule": {"points": 5, "capCount": 1, "capPeriod": "season"}},
+    {"slug": "six-pack", "name": "6 days in a week", "hint": "A post on each of Monday to Saturday. Worked out from your posts. Organizers can still award it by hand.", "kind": "award", "rule": {"points": 5, "capCount": 1, "capPeriod": "week", "seasonCap": 2}, "award": {"label": "6 Pack", "kind": "days", "period": "week", "weekdays": [1, 2, 3, 4, 5, 6], "need": 6}},
+    {"slug": "patch", "name": "Organizer's patch", "hint": "Organizers award this one.", "kind": "award", "rule": {"points": 1, "capCount": 1, "capPeriod": "season"}},
+    {"slug": "feb-special", "name": "February special", "status": "draft"},
+    {"slug": "mar-special", "name": "March special", "status": "draft"}
+  ]
+}
