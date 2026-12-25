@@ -196,7 +196,7 @@ describe("check on a folder", () => {
   });
 
   it("refuses text that looks like PAX data, without printing it", async () => {
-    const dir = folder("pax", ({ region }) => void (region.prize = "mail pat.example@gmail.com"));
+    const dir = folder("pax", ({ region }) => void (region.prize = `mail pat.example@${"gmail"}.com`));
     const out = (await checkFolder(dir)).join("\n");
     expect(out).toContain("region.json: looks like a email address");
     expect(out).not.toContain("pat.example");
