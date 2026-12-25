@@ -4,9 +4,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { localToday } from "@/app/lib/dates";
-import { SEASON_2027 } from "@/db/scorecard-2027";
+import { readSeasonFile } from "@/db/season-file";
 import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
-import { dbUrl, MAIN } from "./db";
+import { dbUrl, MAIN, SEASON_FILE } from "./db";
 
 const PORT = Number(process.env.E2E_PORT ?? 3217);
 
@@ -35,7 +35,7 @@ export const LONG_F3_NAME = `Fake${"verylongnamewithoutanyspaces".repeat(3)}`;
  * a long name. Served on a local port: the real F3 Nation API is never called.
  */
 async function fakeF3Api() {
-  const state = fixtureState(localToday(SEASON_2027.timezone));
+  const state = fixtureState(localToday(readSeasonFile(SEASON_FILE).season.timezone));
   const [newest] = state.events.slice(-1);
   state.attendance[newest.id] = [
     ...state.attendance[newest.id],

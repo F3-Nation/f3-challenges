@@ -15,10 +15,11 @@ import {
   type StripWeek,
 } from "@/app/lib/log-lines";
 import { loadLogView } from "@/app/lib/log-view";
-import { SCORECARD_2027, SEASON_2027 } from "@/db/scorecard-2027";
+import { readSeasonFile } from "@/db/season-file";
 import { getDb } from "@/db/client";
 import { FORK, forkPax, loadForkSeason } from "./helpers/fork-season";
 
+const FILE = readSeasonFile("tests/fixtures/season.json");
 // January 1, 2027 is a Friday.
 const SEASON = { from: "2027-01-01", to: "2027-03-31" };
 const posts = (...days: string[]) => days.map((day) => ({ day, isPost: true }));
@@ -155,8 +156,8 @@ describe("mainLineFor", () => {
   });
 });
 
-/** A line of the 2027 scorecard as the loader gives it, so a line added there is placed here too. */
-const logLine = (l: (typeof SCORECARD_2027)[number]): LogLine => ({
+/** A line of the test scorecard as the loader gives it, so a line added there is placed here too. */
+const logLine = (l: (typeof FILE.lines)[number]): LogLine => ({
   id: l.slug,
   slug: l.slug,
   name: l.name,
@@ -166,15 +167,15 @@ const logLine = (l: (typeof SCORECARD_2027)[number]): LogLine => ({
   aoKind: l.aoKind,
   noteRequired: l.noteRequired,
   isPost: l.isPost,
-  from: l.startsOn ?? SEASON_2027.startsOn,
-  to: l.endsOn ?? SEASON_2027.endsOn,
+  from: l.startsOn ?? FILE.season.startsOn,
+  to: l.endsOn ?? FILE.season.endsOn,
   unit: l.unit,
   soFar: 0,
   awardRemoved: false,
-  rules: l.rule ? [{ activityId: l.slug, effectiveFrom: SEASON_2027.startsOn, version: 1, ...l.rule }] : [],
+  rules: l.rule ? [{ activityId: l.slug, effectiveFrom: FILE.season.startsOn, version: 1, ...l.rule }] : [],
 });
 // Core lines first, as the loader orders them, and only what it sends: published and priced.
-const SCORECARD = SCORECARD_2027.filter((l) => l.status === "published" && l.rule)
+const SCORECARD = FILE.lines.filter((l) => l.status === "published" && l.rule)
   .map(logLine)
   .sort((a, b) => Number(b.section === "core") - Number(a.section === "core"));
 
@@ -189,11 +190,11 @@ function nothingLost(lines: LogLine[]) {
 const slugs = (lines: LogLine[]) => lines.map((l) => l.slug);
 
 describe("placeLines", () => {
-  it("places the 2027 scorecard", () => {
+  it("places the test scorecard", () => {
     const { common, more, goals } = placeLines(SCORECARD);
     expect(slugs(common)).toEqual(["pre-party", "q", "second-f", "one-on-one"]);
-    expect(slugs(more)).toEqual(["serve", "black-ops-q", "shieldlock", "eight-mile", "dr", "fng"]);
-    expect(slugs(goals)).toEqual(["burpees", "new-testament", "freed-to-lead", "q-source"]);
+    expect(slugs(more)).toEqual(["serve", "new-event", "check-in", "long-ruck", "dr", "fng"]);
+    expect(slugs(goals)).toEqual(["steps", "long-read", "short-read", "study"]);
     nothingLost(SCORECARD);
   });
 
@@ -235,13 +236,13 @@ describe("placeLines", () => {
 describe("goalState", () => {
   // A one-tap goal, held to January.
   const goal = (more: Partial<LogLine> = {}) => ({
-    ...SCORECARD.find((l) => l.slug === "new-testament")!,
+    ...SCORECARD.find((l) => l.slug === "long-read")!,
     from: "2027-01-01",
     to: "2027-01-31",
     ...more,
   });
   const mine = (day: string, more: Partial<LiveCredit> = {}): LiveCredit => ({
-    id: `e-${day}`, activityId: "new-testament", aoId: null, day, isPost: false, source: "pax", points: 10, ...more,
+    id: `e-${day}`, activityId: "long-read", aoId: null, day, isPost: false, source: "pax", points: 10, ...more,
   });
 
   it("is done whichever day is picked, with the PAX's own entry to undo", () => {

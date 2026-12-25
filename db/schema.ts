@@ -15,6 +15,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { Award } from "../app/lib/region-schema";
 
 const at = () => timestamp({ withTimezone: true });
 
@@ -159,6 +160,8 @@ export const activity = pgTable(
     unit: text(), // "miles", "merkins": set for a counter, null for the rest
     startsOn: date(), // null means the season's own dates
     endsOn: date(),
+    // The season file's award object. null: not an award, or one given by hand only.
+    award: jsonb().$type<Award>(),
     sort: integer().notNull().default(0),
     // The organizer's press that made it, so a repeated press returns this one.
     requestId: text().unique("activity_request_unq"),

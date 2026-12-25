@@ -481,18 +481,18 @@ test.describe("with a tier one point ahead", () => {
     await page.goto("/log");
     await openFold(page, "Season goals");
     // A one-tap goal near the end of the page, so it is scrolled well past the top.
-    const log = row(page, "Read Freed to Lead").getByRole("button", { name: /^Mark Read Freed to Lead done, / });
+    const log = row(page, "Read a chapter aloud").getByRole("button", { name: /^Mark Read a chapter aloud done, / });
     await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
     await log.click();
     await expect(notice(page)).toContainText(`You reached ${ahead.tier}.`);
-    await expect(row(page, "Read Freed to Lead")).toContainText("Done ");
+    await expect(row(page, "Read a chapter aloud")).toContainText("Done ");
     expect((await lastRow(MAIN)).day).toBe(localToday(BEHIND));
     await expect(notice(page)).toBeInViewport({ ratio: 1 });
     const [n, bar] = [(await notice(page).boundingBox())!, (await menu(page).boundingBox())!];
     expect(n.y + n.height).toBeLessThanOrEqual(bar.y);
     expect((await notice(page).getByRole("button", { name: "Close this message" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await undoOnMe(page, "Read Freed to Lead");
+    await undoOnMe(page, "Read a chapter aloud");
   });
 
   test("closing a notice at the end of the page moves no line", async ({ page }) => {
@@ -980,9 +980,9 @@ test("a PAX with something logged does not see the privacy sentence on Log", asy
 test("marking a goal done moves nothing, and puts Undo clear of the tap", async ({ page }) => {
   await page.goto("/log");
   await openFold(page, "Season goals");
-  const goal = row(page, "Read Freed to Lead");
-  const mark = goal.getByRole("button", { name: /^Mark Read Freed to Lead/ });
-  const next = row(page, "Q a Q-Source");
+  const goal = row(page, "Read a chapter aloud");
+  const mark = goal.getByRole("button", { name: /^Mark Read a chapter aloud/ });
+  const next = row(page, "Lead a study");
   await mark.scrollIntoViewIfNeeded();
   const tapped = (await mark.boundingBox())!;
   const below = (await next.boundingBox())!.y;
@@ -1002,7 +1002,7 @@ test("marking a goal done moves nothing, and puts Undo clear of the tap", async 
   expect(await saving.boundingBox()).toEqual(tapped);
   release();
 
-  const undo = goal.getByRole("button", { name: /^Undo Read Freed to Lead/ });
+  const undo = goal.getByRole("button", { name: /^Undo Read a chapter aloud/ });
   await expect(undo).toBeVisible();
   const box = (await undo.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(tapped.x);
@@ -1067,7 +1067,7 @@ test("logging a line whose name is long leaves the rows below where they were", 
   await page.goto("/log");
   await openFold(page, "More ways to earn");
   await openFold(page, "Season goals");
-  for (const name of ["8-mile ruck or run outside an AO", "Read the New Testament"]) {
+  for (const name of ["Long ruck or run away from any AO", "Finish the long winter book"]) {
     const line = row(page, name);
     const { height } = (await line.boundingBox())!;
     await line.getByRole("button", { name: /^(Log|Mark) / }).click();
