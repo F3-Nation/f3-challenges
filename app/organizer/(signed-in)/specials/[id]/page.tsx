@@ -8,7 +8,7 @@ import { getDb } from "@/db/client";
 import { SpecialForm } from "../special-forms";
 
 export const metadata: Metadata = {
-  title: "Special | Iron Clad 2027",
+  title: "Special",
   robots: { index: false, follow: false },
 };
 

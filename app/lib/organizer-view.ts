@@ -2,9 +2,9 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
-import { CENTRAL } from "./dates";
 import { newestFirst, notVoided } from "./ledger";
 import { amountWithUnit, entryName } from "./log-lines";
+import { region } from "./region";
 import { currentSeason } from "./season";
 
 /** The season organizers work in: the current one, else the latest. */
@@ -37,7 +37,7 @@ export async function loadRoster(db: Db, s: { id: string; timezone: string } | u
       status: pax.status,
       points: sql<number>`coalesce(sum(${ledgerEntry.points}), 0)::int`,
       lastDay: sql<string | null>`max(${ledgerEntry.activityDate}) filter (where ${ledgerEntry.kind} in ('credit', 'progress') and ${notVoided})`,
-      addedOn: sql<string>`(${pax.createdAt} at time zone ${s?.timezone ?? CENTRAL})::date::text`,
+      addedOn: sql<string>`(${pax.createdAt} at time zone ${s?.timezone ?? region.timezone})::date::text`,
       // A session is revoked, never deleted, so its row stays as the record of a sign-in.
       signedIn: sql<boolean>`exists (select 1 from ${paxToken} t where t.pax_id = ${pax.id} and t.kind = 'session')`,
     })

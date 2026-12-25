@@ -1,13 +1,16 @@
-import type { statsOf } from "@/app/lib/pax-stats";
+import { FNG_SLUG, Q_SLUG, type statsOf } from "@/app/lib/pax-stats";
 
-/** Posts, Qs, AOs and FNGs this season, each a number over its word. */
-export function StatsRow({ stats }: { stats: ReturnType<typeof statsOf> }) {
-  const cells = [
+/**
+ * Posts, Qs, AOs and FNGs this season, each a number over its word. `lines` holds
+ * the slugs of the season's lines: Qs and FNGs show only when the season has one.
+ */
+export function StatsRow({ stats, lines }: { stats: ReturnType<typeof statsOf>; lines: string[] }) {
+  const cells: [number, string][] = [
     [stats.posts, "post"],
-    [stats.qs, "Q"],
+    ...(lines.includes(Q_SLUG) ? [[stats.qs, "Q"] as [number, string]] : []),
     [stats.aos, "AO"],
-    [stats.fngs, "FNG"],
-  ] as const;
+    ...(lines.includes(FNG_SLUG) ? [[stats.fngs, "FNG"] as [number, string]] : []),
+  ];
   return (
     <section aria-label="Season so far" className="border-b border-line pb-4">
       <ul className="flex flex-wrap">

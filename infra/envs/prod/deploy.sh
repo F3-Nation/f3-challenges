@@ -3,25 +3,34 @@
 # Backup: Patrick. One operator per deploy, from start to the final health line.
 #   bash infra/envs/prod/deploy.sh         migration check, build, terraform apply, ship
 #   bash infra/envs/prod/deploy.sh infra   terraform apply only, for changes with no new code
+#   add --config <pin id> to build an earlier set of region files (docs/runbook.md, Rollback)
 #   add --yes to skip the typed yes (an agent that has checked the gates)
 # Every step runs from one clean worktree pinned to the origin/main commit, so
 # nothing uncommitted in this checkout reaches prod. The state object is copied
 # first, the plan is saved, and the deploy stops if the plan deletes or replaces
 # anything. Then it asks you to type yes (or takes --yes) and applies that saved
-# plan, so what you read is what runs. Never run it with set -x: a secret would print.
+# plan, so what you read is what runs. All of it holds the prod lock, from before
+# the region files are pulled until the health check passes. Never run it with set -x: a secret would print.
 set -euo pipefail
 mode=full
 yes=0
-for arg in "$@"; do
-  case "$arg" in
-    full|infra) mode="$arg" ;;
+pin=""
+usage() { echo "usage: deploy.sh [infra] [--config <pin id>] [--yes]" >&2; exit 2; }
+args=("$@")
+while [ $# -gt 0 ]; do
+  case "$1" in
+    full|infra) mode="$1" ;;
     --yes) yes=1 ;;
-    *) echo "usage: deploy.sh [infra] [--yes]" >&2; exit 2 ;;
+    --config) pin="${2:-}"; [[ "$pin" =~ ^[0-9a-f]{12}$ ]] || usage; shift ;;
+    *) usage ;;
   esac
+  shift
 done
-export AWS_PROFILE="${AWS_PROFILE:-f3muletown}" AWS_REGION=us-east-1
+[ "$mode" = full ] || [ -z "$pin" ] || { echo "infra builds nothing, so --config has no effect with it." >&2; usage; }
+[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=f3muletown" >&2; exit 2; }
+export AWS_REGION=us-east-1
 
-# Launcher: pin origin/main in a clean worktree and run this script from there.
+# Launcher: pin origin/main in a clean worktree and run this script from there, under the lock.
 if [ -z "${DEPLOY_PINNED:-}" ]; then
   cd "$(dirname "$0")/../../.."
   git fetch -q origin main
@@ -29,13 +38,15 @@ if [ -z "${DEPLOY_PINNED:-}" ]; then
   work="$(mktemp -d)"
   git worktree add --detach -q "$work/src" "$sha"
   status=0
-  DEPLOY_PINNED="$sha" bash "$work/src/infra/envs/prod/deploy.sh" "$@" || status=$?
+  DEPLOY_PINNED="$sha" bash "$work/src/scripts/region/lock.sh" ironclad prod \
+    bash "$work/src/infra/envs/prod/deploy.sh" ${args[@]+"${args[@]}"} || status=$?
   git worktree remove --force "$work/src" >/dev/null 2>&1 || true
   rm -rf "$work"
   exit "$status"
 fi
 
 cd "$(dirname "$0")/../../.."
+[ "${REGION_LOCK_HELD:-}" = ironclad-prod ] || { echo "The prod lock is not held. Run deploy.sh without DEPLOY_PINNED set." >&2; exit 1; }
 sha="$DEPLOY_PINNED"
 echo "deploying $sha ($mode)"
 
@@ -44,12 +55,12 @@ account="$(aws sts get-caller-identity --query Account --output text)" || {
 [ "$account" = "141147250900" ] || { echo "Signed in to $account, not 141147250900." >&2; exit 1; }
 
 if [ "$mode" = full ]; then
-  if [ -z "${NEXT_PUBLIC_FALLBACK_FORM_URL+x}" ]; then
-    echo "Set NEXT_PUBLIC_FALLBACK_FORM_URL to the fallback form's link. Export it empty only before launch." >&2
-    exit 1
-  fi
-  [ -n "$NEXT_PUBLIC_FALLBACK_FORM_URL" ] || echo "warning: NEXT_PUBLIC_FALLBACK_FORM_URL is empty, so the error page has no form link." >&2
   npm ci --silent
+
+  # The region's files, over the example in this throwaway worktree.
+  files="$(dirname "$PWD")/region"
+  npx --no-install tsx scripts/region/config.ts pull prod "$files" ${pin:+--pin "$pin"}
+  bash scripts/region/overlay.sh "$files"
 
   url="$(aws ssm get-parameter --name /ironclad/prod/DATABASE_URL_UNPOOLED --with-decryption --query Parameter.Value --output text)"
   status=0
@@ -63,7 +74,7 @@ if [ "$mode" = full ]; then
     exit 1
   fi
 
-  env -u DATABASE_URL -u DATABASE_URL_UNPOOLED npm run package:lambda
+  env -u DATABASE_URL -u DATABASE_URL_UNPOOLED REGION_BUILD=deploy npm run package:lambda
   echo "$sha" > out/commit.txt
 fi
 
@@ -97,5 +108,12 @@ fi
 
 base="$(terraform -chdir=infra/envs/prod output -raw url)"
 echo "url: $base"
-echo "health: $(curl -s "$base/api/health")"
+# A cold start takes a few seconds. The lock is held until the site answers from its database.
+for try in 1 2 3 4 5 6; do
+  health="$(curl -s --max-time 30 "$base/api/health" || true)"
+  if jq -e '.database == true' >/dev/null 2>&1 <<<"$health"; then break; fi
+  [ "$try" -lt 6 ] || { echo "The site is not healthy after the deploy: ${health:-no answer}. Roll back: docs/runbook.md, Rollback." >&2; exit 1; }
+  sleep 10
+done
+echo "health: $health"
 echo "deployed $sha to prod ($mode) at $(date -u +%Y-%m-%dT%H:%MZ)"

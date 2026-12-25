@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { region } from "./region";
+import type { RegionFile } from "./region-schema";
 
 // The only door to F3 Nation's API. It reads and nothing else: one get() that
 // sends GET, to two paths. The key F3 Nation hands out can also edit workouts
@@ -7,8 +9,8 @@ import { z } from "zod";
 // attendance list answers 401 without a key, and attendance defaults to the
 // sign-up list unless isPlanned=false is sent.
 
-/** Muletown. */
-export const REGION_ORG_ID = 35838;
+/** Which region this is to F3 Nation, from the region file. */
+export type F3Settings = NonNullable<RegionFile["f3"]>;
 const BASE = "https://api.f3nation.com";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 20;
@@ -88,7 +90,7 @@ export type F3Api = {
   attendance(eventId: number): Promise<F3Attendance[]>;
 };
 
-type Options = { key: string; fetch?: typeof fetch; base?: string; retryAfterMs?: number };
+type Options = { key: string; f3: F3Settings; fetch?: typeof fetch; base?: string; retryAfterMs?: number };
 
 /**
  * Where requests go. F3_NATION_API_URL points a local run at a fake API, and
@@ -107,13 +109,13 @@ export function apiBase(env: Record<string, string | undefined> = process.env): 
   return BASE;
 }
 
-/** The API with the key from server settings, or null when none is set. */
-export function f3FromEnv(env: Record<string, string | undefined> = process.env): F3Api | null {
+/** The API with the key from server settings, or null with no key or no F3 settings for the region. */
+export function f3FromEnv(env: Record<string, string | undefined> = process.env, f3 = region.f3): F3Api | null {
   const key = env.F3_NATION_API_KEY?.trim();
-  return key ? f3Nation({ key, base: apiBase(env) }) : null;
+  return key && f3 ? f3Nation({ key, f3, base: apiBase(env) }) : null;
 }
 
-export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs = RETRY_AFTER_MS }: Options): F3Api {
+export function f3Nation({ key, f3, fetch: send = fetch, base = BASE, retryAfterMs = RETRY_AFTER_MS }: Options): F3Api {
   let running = 0;
   const queue: (() => void)[] = [];
   // A finished request hands its place straight to the next one waiting, so no
@@ -140,7 +142,7 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
       slot(() =>
         send(url, {
           method: "GET",
-          headers: { Authorization: `Bearer ${key}`, Client: "iron-clad", Accept: "application/json" },
+          headers: { Authorization: `Bearer ${key}`, Client: f3.client, Accept: "application/json" },
           signal: AbortSignal.timeout(WAIT_MS),
           cache: "no-store",
         }),
@@ -180,7 +182,7 @@ export function f3Nation({ key, fetch: send = fetch, base = BASE, retryAfterMs =
       const found: F3Event[] = [];
       for (let index = 0; index < MAX_PAGES; index++) {
         const body = await get("/v1/event-instance", {
-          regionOrgId: String(REGION_ORG_ID),
+          regionOrgId: String(f3.regionOrgId),
           startDate: from,
           startDateTo: to,
           pageSize: String(PAGE_SIZE),

@@ -31,7 +31,7 @@ locals {
   old_domain   = "challenges.f3muletown.com" # the 2026 name; viewer-request.js redirects it
   account_id   = data.aws_caller_identity.me.account_id
   zip          = "${path.module}/../../../out/lambda.zip"
-  public_paths = concat([for f in fileset("${path.module}/../../../public", "*") : "/${f}"], ["/icons/*"])
+  public_paths = ["/region/*"]
   lwa_layer    = "arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:27"
 
   # The published site copy (docs/runbook.md, Site copy). scripts/copy-store.ts
@@ -418,7 +418,7 @@ resource "aws_iam_role_policy" "scheduler" {
   })
 }
 
-# 02:00 UTC, as app/lib/attendance.ts RUNS_AT says.
+# 02:00 UTC, as app/lib/attendance.ts runsAt says.
 resource "aws_scheduler_schedule" "attendance" {
   name                         = "${local.name}-attendance"
   schedule_expression          = "cron(0 2 * * ? *)"

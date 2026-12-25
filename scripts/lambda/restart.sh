@@ -6,7 +6,9 @@
 set -euo pipefail
 env="${1:-}"
 case "$env" in staging|prod) ;; *) echo "usage: restart.sh staging|prod" >&2; exit 2 ;; esac
-export AWS_PROFILE="${AWS_PROFILE:-f3muletown}" AWS_REGION=us-east-1
+export AWS_REGION=us-east-1
+# Never during a deploy: this takes the same lock, unless the caller holds it.
+[ "${REGION_LOCK_HELD:-}" = "ironclad-$env" ] || exec bash "$(dirname "$0")/../region/lock.sh" ironclad "$env" bash "$0" "$env"
 fn="ironclad-$env"
 vars="$(aws lambda get-function-configuration --function-name "$fn" --query Environment.Variables --output json)"
 aws lambda update-function-configuration --function-name "$fn" \

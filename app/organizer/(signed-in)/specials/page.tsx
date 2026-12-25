@@ -11,7 +11,7 @@ import { getDb } from "@/db/client";
 import { focusRing, tapRow, twoColumns } from "../styles";
 
 export const metadata: Metadata = {
-  title: "Specials | Iron Clad 2027",
+  title: "Specials",
   robots: { index: false, follow: false },
 };
 

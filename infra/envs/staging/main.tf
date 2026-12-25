@@ -28,7 +28,7 @@ locals {
   account_id = "141147250900"
   zip        = "${path.module}/../../../out/lambda.zip"
   # Top-level files in public/ are served from S3; icons/ as a folder.
-  public_paths = concat([for f in fileset("${path.module}/../../../public", "*") : "/${f}"], ["/icons/*"])
+  public_paths = ["/region/*"]
   lwa_layer    = "arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:27"
 
   # The published site copy (docs/runbook.md, Site copy). scripts/copy-store.ts

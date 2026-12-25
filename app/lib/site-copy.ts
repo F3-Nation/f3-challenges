@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { region } from "./region";
 
 // The wording people may change without a deploy (docs/runbook.md, Site copy).
-// Each default is what shows when nothing is published. No points, rules or
+// Each default is what shows when nothing is published: the region file's `copy`
+// for a string it names, else the neutral text here. No points, rules or
 // tiers: those come from the scorecard tables. Give a new string a default and
 // keep version 1; files published before it stay valid. Raise the version only
 // when files already published would be wrong for the new code.
@@ -16,6 +18,12 @@ const text = (max: number) =>
     .refine((s) => !/\p{Cc}/u.test(s), "must be one line")
     .refine((s) => !/<[a-z/!]/i.test(s), "must be plain text, with no HTML");
 
+/** The region's own text for a string, by its dotted name, or `neutral`. */
+function own(name: string, neutral: string): string {
+  const [section, key] = name.split(".");
+  return region.copy?.[section]?.[key] ?? neutral;
+}
+
 const heading = text(60);
 const help = text(240);
 
@@ -24,34 +32,34 @@ const SiteCopySchema = z.object({
   /** The opening page, at /. */
   home: z
     .object({
-      group: heading.default("F3 Muletown"),
-      headline: heading.default("Opens January 1"),
-      details: help.default("Runs through March 31, 2027. Logging opens here on day one, with a personal link from an organizer."),
-      footnote: help.default("The 2026 challenge has ended. Watch Slack for the 2027 scorecard."),
+      group: heading.default(own("home.group", region.region)),
+      headline: heading.default(own("home.headline", "Opening soon")),
+      details: help.default(own("home.details", "Logging opens here on day one, with a personal link from an organizer.")),
+      footnote: help.default(own("home.footnote", "Ask an organizer for the dates and the scorecard.")),
     })
     .prefault({}),
   log: z
     .object({
-      beforeOpening: help.default("Come back then and tap once to log your post."),
-      moreWays: heading.default("More ways to earn"),
-      moreWaysList: help.default("Serve, FNG, downrange and more"),
-      goals: heading.default("Season goals"),
+      beforeOpening: help.default(own("log.beforeOpening", "Come back then and tap once to log your post.")),
+      moreWays: heading.default(own("log.moreWays", "More ways to earn")),
+      moreWaysList: help.default(own("log.moreWaysList", "Serve, FNG, downrange and more")),
+      goals: heading.default(own("log.goals", "Season goals")),
     })
     .prefault({}),
   me: z
     .object({
-      goal: heading.default("Your goal"),
-      reminder: heading.default("Add a daily reminder to your calendar"),
-      history: heading.default("Your history"),
-      historyEmpty: help.default("Nothing logged yet."),
+      goal: heading.default(own("me.goal", "Your goal")),
+      reminder: heading.default(own("me.reminder", "Add a daily reminder to your calendar")),
+      history: heading.default(own("me.history", "Your history")),
+      historyEmpty: help.default(own("me.historyEmpty", "Nothing logged yet.")),
     })
     .prefault({}),
   scorecard: z
     .object({
-      intro: help.default("Points for each line. Your own totals are on your page."),
-      core: heading.default("Every day lines"),
-      specials: heading.default("Specials"),
-      podium: heading.default("Podium levels"),
+      intro: help.default(own("scorecard.intro", "Points for each line. Your own totals are on your page.")),
+      core: heading.default(own("scorecard.core", "Every day lines")),
+      specials: heading.default(own("scorecard.specials", "Specials")),
+      podium: heading.default(own("scorecard.podium", "Podium levels")),
     })
     .prefault({}),
 });

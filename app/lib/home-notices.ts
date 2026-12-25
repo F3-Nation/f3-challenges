@@ -3,7 +3,7 @@ import type { Db } from "@/db/client";
 import { activity, activityRule, ao, season } from "@/db/schema";
 import { removalHold, syncStatus } from "./attendance";
 import { GAUNTLET, gauntletListOpen } from "./awards";
-import { CENTRAL, daysBetween, lastLoggableDay, localToday } from "./dates";
+import { daysBetween, lastLoggableDay, localToday } from "./dates";
 import { longDay, shortDay } from "./log-lines";
 import type { RosterRow } from "./organizer-view";
 
@@ -43,7 +43,7 @@ async function attendanceNotice(db: Db, s: Season, now: Date): Promise<Notice | 
   const detail =
     status.none || !status.lastRun
       ? "It has not worked since it was turned on"
-      : `It last ran ${shortDay(localToday(CENTRAL, status.lastRun.at))}`;
+      : `It last ran ${shortDay(localToday(s.timezone, status.lastRun.at))}`;
   return { words: "Attendance sync stopped", detail, href };
 }
 
@@ -61,8 +61,8 @@ async function gauntletNotice(db: Db, s: Season, now: Date): Promise<Notice | nu
     .where(and(eq(ao.inGauntlet, true), eq(ao.active, true)))
     .limit(1);
   if (counted) return null;
-  // The list changes on the first of a month, in Central time.
-  const [year, month] = localToday(CENTRAL, now).split("-").map(Number);
+  // The list changes on the first of a month, in the season's time zone.
+  const [year, month] = localToday(s.timezone, now).split("-").map(Number);
   const nextFirst = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
   const open = gauntletListOpen(now, s);
   // In the last month there is no day left to change it.

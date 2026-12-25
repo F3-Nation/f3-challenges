@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { region } from "@/app/lib/region";
 import { siteOrigin } from "@/app/lib/site";
 import "./globals.css";
 import { PreviewBar } from "./preview-bar";
@@ -14,34 +15,33 @@ const saira = localFont({
   display: "swap",
 });
 
-const DESCRIPTION = "F3 Muletown's Iron Clad 2027 challenge, January 1 to March 31. PAX log with a personal link.";
-
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin()),
-  title: "F3 Iron Clad Challenge 2027",
-  description: DESCRIPTION,
+  // A page names only itself. The template adds the challenge.
+  title: { default: region.title, template: `%s | ${region.challenge}` },
+  description: region.description,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Iron Clad",
+    title: region.shortName,
   },
   icons: {
     icon: "/favicon.ico",
     apple: [
-      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      { url: "/region/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
       {
-        url: "/apple-touch-icon-152x152.png",
+        url: "/region/apple-touch-icon-152x152.png",
         sizes: "152x152",
         type: "image/png",
       },
       {
-        url: "/apple-touch-icon-167x167.png",
+        url: "/region/apple-touch-icon-167x167.png",
         sizes: "167x167",
         type: "image/png",
       },
       {
-        url: "/apple-touch-icon-120x120.png",
+        url: "/region/apple-touch-icon-120x120.png",
         sizes: "120x120",
         type: "image/png",
       },
@@ -50,24 +50,24 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: "/",
-    siteName: "F3 Muletown Iron Clad",
+    siteName: `${region.region} ${region.shortName}`,
     locale: "en_US",
-    title: "F3 Iron Clad Challenge 2027",
-    description: DESCRIPTION,
+    title: region.title,
+    description: region.description,
     images: [
       {
-        url: "/og-image.jpg",
+        url: "/region/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Iron Clad, F3 Muletown",
+        alt: `${region.shortName}, ${region.region}`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "F3 Iron Clad Challenge 2027",
-    description: DESCRIPTION,
-    images: ["/og-image.jpg"],
+    title: region.title,
+    description: region.description,
+    images: ["/region/og-image.jpg"],
   },
 };
 

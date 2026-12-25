@@ -1,13 +1,15 @@
 import { isNull } from "drizzle-orm";
 import { z } from "zod";
-import { findAos, saveAos } from "../db/ao-import";
+import { f3Settings, findAos, saveAos } from "../db/ao-import";
 import { fillMeetingDays, meetingDays, SeriesEvent } from "../db/ao-schedule";
 import { getDb } from "../db/client";
 import { confirmTarget } from "../db/non-prod-guard";
 import { ao } from "../db/schema";
-import { addDays } from "../app/lib/dates";
-import { f3FromEnv, REGION_ORG_ID } from "../app/lib/f3-nation";
+import { addDays, localToday } from "../app/lib/dates";
+import { f3FromEnv } from "../app/lib/f3-nation";
+import { region } from "../app/lib/region";
 import { readFlags } from "./flags";
+import { ownRegion } from "./region/own";
 
 // The workout list is public, but only F3_NATION_API_KEY shows workouts at private
 // AOs. GET only.
@@ -20,22 +22,22 @@ const SeriesPage = z.object({ totalCount: z.number(), events: z.array(SeriesEven
 async function fetchSeries(index: number) {
   const url = new URL("https://api.f3nation.com/v1/event");
   url.search = new URLSearchParams({
-    regionIds: String(REGION_ORG_ID),
+    regionIds: String(f3Settings().regionOrgId),
     statuses: "active",
     pageSize: String(PAGE),
     pageIndex: String(index),
   }).toString();
-  const res = await fetch(url, { headers: { Client: "iron-clad" } });
+  const res = await fetch(url, { headers: { Client: f3Settings().client } });
   if (!res.ok) throw new Error(`F3 Nation answered ${res.status}`);
   return SeriesPage.parse(await res.json());
 }
 
 async function main() {
   readFlags([], "npm run import:aos (it takes no flags)");
+  f3Settings();
+  ownRegion("Importing AOs");
   await confirmTarget();
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Chicago",
-  }).format(new Date());
+  const today = localToday(region.timezone);
   const from = addDays(today, -90);
 
   const found = await findAos(f3FromEnv(), from, today);

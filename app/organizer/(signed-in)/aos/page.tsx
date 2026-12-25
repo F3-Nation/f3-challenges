@@ -13,7 +13,7 @@ import { SheetButton } from "../sheet-button";
 import { choice, field, focusRing, labelClass, tapRow, twoColumns } from "../styles";
 
 export const metadata: Metadata = {
-  title: "AOs | Iron Clad 2027",
+  title: "AOs",
   robots: { index: false, follow: false },
 };
 

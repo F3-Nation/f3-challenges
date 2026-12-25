@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { aosPosted, FNG_SLUG, Q_SLUG, statsOf, type StatRow } from "@/app/lib/pax-stats";
+import { StatsRow } from "@/app/stats-row";
 
 const row = (slug: string, isPost: boolean, aoName: string | null = null): StatRow => ({ slug, isPost, aoName });
 
@@ -40,4 +43,11 @@ describe("aosPosted", () => {
     ];
     expect(aosPosted(rows)).toEqual(["Fake AO East", "Fake AO South"]);
   });
+});
+
+it("the stats row leaves out Qs and FNGs when the season has no such line, and shows 0 when it has", () => {
+  const words = (lines: string[]) =>
+    [...renderToStaticMarkup(createElement(StatsRow, { stats: statsOf([]), lines })).matchAll(/muted">(\w+)</g)].map((m) => m[1]);
+  expect(words(["post"])).toEqual(["posts", "AOs"]);
+  expect(words(["post", Q_SLUG, FNG_SLUG])).toEqual(["posts", "Qs", "AOs", "FNGs"]);
 });

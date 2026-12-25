@@ -1,8 +1,10 @@
 "use client";
 
+import { region } from "@/app/lib/region";
+
 // Shown when a page cannot load, most often because the database is down.
-// The form link is read at build time, so it only appears after a redeploy.
-const FORM = process.env.NEXT_PUBLIC_FALLBACK_FORM_URL;
+// The form link comes from the region file, so a new one shows after a deploy.
+const FORM = region.logging.formUrl;
 
 // `retry` asks the server for the page again. `reset` would only redraw what
 // the browser already has, which is this error, so it never recovers.

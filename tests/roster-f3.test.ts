@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { CENTRAL, localToday } from "@/app/lib/dates";
+import { localToday } from "@/app/lib/dates";
+import { linkMessage } from "@/app/lib/link-message";
+import { region } from "@/app/lib/region";
 import type { F3Api, F3Attendance } from "@/app/lib/f3-nation";
 import { nameNote, readRoster, regionPax, rosterCsv } from "@/app/lib/roster-f3";
 import { getDb } from "@/db/client";
@@ -85,6 +87,13 @@ describe("readRoster", () => {
   });
 });
 
+it("names the region's Slack channel in the message, and says nothing about one when there is none", () => {
+  const link = "https://app.test/p/fake";
+  expect(region.slackChannel).toMatch(/^#/);
+  expect(linkMessage(link)).toBe(`${linkMessage(link, null)} Join ${region.slackChannel} in Slack for challenge news.`);
+  expect(linkMessage(link, null)).toMatch(/open it again in Safari or Chrome\.$/);
+});
+
 describe("scripts/roster.ts", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "roster-"));
   const file = path.join(dir, "roster.csv");
@@ -102,8 +111,15 @@ describe("scripts/roster.ts", () => {
     expect(await run(["add", file, file, "https://app.test"])).toContain("already there");
   }, 30_000);
 
+  it("never reads the real F3 Nation, or writes to another machine's database, with the example region", async () => {
+    const real = { F3_NATION_API_KEY: "fake-key", F3_NATION_API_URL: "", ATTENDANCE_SOURCE: "" };
+    expect(await run(["list", path.join(dir, "real.csv")], real)).toContain("needs the region's own files");
+    const elsewhere = { DATABASE_URL: "postgresql://nobody@db.example.com/none" };
+    expect(await run(["add", file, path.join(dir, "elsewhere.txt"), "https://app.test"], elsewhere)).toContain("needs the region's own files");
+  }, 30_000);
+
   it("lists from F3 Nation into a private file, adds from it with a message each, and skips them the next time", async () => {
-    const state = fixtureState(localToday(CENTRAL));
+    const state = fixtureState(localToday(region.timezone));
     // Everyone at the newest workout was at the one before it too, under ids no other test uses.
     const [a, b] = state.events.filter((e) => e.isActive && e.seriesException !== "closed").slice(-2);
     const people = [881001, 881002].map((userId) => ({ userId, isPlanned: false, attendanceType: "pax", user: { id: userId, f3Name: `Fake Roster ${userId}` } }));
@@ -126,7 +142,7 @@ describe("scripts/roster.ts", () => {
       expect(added).not.toMatch(/Fake Roster|\/p\//);
       const text = readFileSync(messages, "utf8");
       expect(text.match(/https:\/\/app\.test\/p\//g)).toHaveLength(2);
-      expect(text).toContain("#ironclad_2027");
+      expect(text).toContain(`Join ${region.slackChannel} in Slack for challenge news.`);
       expect(statSync(messages).mode & 0o777).toBe(0o600);
       expect(await db.$count(pax, inArray(pax.f3UserId, ids))).toBe(2);
 

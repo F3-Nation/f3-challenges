@@ -7,8 +7,9 @@ import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from 
 import { runAttendanceSync } from "@/app/lib/attendance-run";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
-import { CENTRAL, localToday } from "@/app/lib/dates";
+import { localToday } from "@/app/lib/dates";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
+import { region } from "@/app/lib/region";
 import { addFromF3, NAME_MAX } from "@/app/lib/roster";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
@@ -37,7 +38,13 @@ const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
 const fail = (e: z.ZodError): Failed => ({ ok: false, reason: e.issues[0].message });
-const noKey = (name: Parameters<typeof missingKeyText>[0]): Failed => ({ ok: false, reason: `${missingKeyText(name)} It goes in the server's settings (SSM) as ${name}.` });
+const noKey = (name: Parameters<typeof missingKeyText>[0]): Failed => ({
+  ok: false,
+  reason: name === "f3" ? missingKeyText(name) : `${missingKeyText(name)} It goes in the server's settings (SSM) as ${name}.`,
+});
+
+/** Today in the season's time zone. */
+const today = async () => localToday((await currentSeason(getDb()))?.timezone ?? region.timezone);
 
 /** Postgres error 23505 is a unique index refusing a repeat. */
 function isRepeat(e: unknown) {
@@ -93,7 +100,7 @@ export async function keyTestAction(_: unknown, form: FormData): Promise<KeyTest
   await requireOrganizer();
   const source = attendanceSource();
   if (!source.api) return noKey(source.missing);
-  const range = keyTestRange(localToday(CENTRAL));
+  const range = keyTestRange(await today());
   const result = await keyTest(source.api, range);
   return result.ok ? { ...result, ...range } : result;
 }
@@ -108,7 +115,7 @@ export async function findF3NamesAction(_: unknown, form: FormData): Promise<Fin
   await requireOrganizer();
   const source = attendanceSource();
   if (!source.api) return noKey(source.missing);
-  return unlinkedUsers(getDb(), source.api, syncRange(localToday(CENTRAL)));
+  return unlinkedUsers(getDb(), source.api, syncRange(await today()));
 }
 
 /** Links one PAX to one F3 user, as an organizer confirmed. A PAX already linked is unlinked first. */

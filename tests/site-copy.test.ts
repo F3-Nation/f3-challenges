@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { region } from "@/app/lib/region";
 import { OpeningSoon } from "@/app/opening-soon";
 import { DEFAULT_COPY, readCopy } from "@/app/lib/site-copy";
 
@@ -8,15 +9,10 @@ const file = (over: object) => JSON.stringify({ version: 1, ...over });
 
 describe("the text in the code", () => {
   // Written out again on purpose: a changed default must be changed here too.
-  it("is what the site says when nothing is published", () => {
+  it("is what the site says when nothing is published, with the region file's own words first", () => {
     expect(DEFAULT_COPY).toEqual({
       version: 1,
-      home: {
-        group: "F3 Muletown",
-        headline: "Opens January 1",
-        details: "Runs through March 31, 2027. Logging opens here on day one, with a personal link from an organizer.",
-        footnote: "The 2026 challenge has ended. Watch Slack for the 2027 scorecard.",
-      },
+      home: region.copy!.home,
       log: {
         beforeOpening: "Come back then and tap once to log your post.",
         moreWays: "More ways to earn",

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { REGION_ORG_ID, type F3Api } from "../app/lib/f3-nation";
+import type { F3Api, F3Settings } from "../app/lib/f3-nation";
+import { region } from "../app/lib/region";
 import type { Db } from "./client";
 import { ao } from "./schema";
 
@@ -12,22 +13,30 @@ const Page = z.object({
   eventInstances: z.array(z.object({ orgId: z.number(), aoName: z.string(), startDate: z.string() })),
 });
 
-function kindFor(name: string): "regular" | "black_ops" | "outpost" {
-  if (/black ops|csaup/i.test(name)) return "black_ops";
-  if (/outpost/i.test(name)) return "outpost";
+/** The region file's F3 settings, or one plain line for the person running the import. */
+export function f3Settings(f3 = region.f3): F3Settings {
+  if (f3) return f3;
+  throw new Error("This region has no F3 Nation settings (f3 is null in region.json). Add AOs by hand on the organizers' AOs page.");
+}
+
+/** By the words the region uses in its AO names, in any letter case. */
+export function kindFor(name: string, f3: F3Settings): "regular" | "black_ops" | "outpost" {
+  const has = (words: string[]) => words.some((w) => name.toLowerCase().includes(w.toLowerCase()));
+  if (has(f3.blackOpsNames)) return "black_ops";
+  if (has(f3.outpostNames)) return "outpost";
   return "regular";
 }
 
 async function publicPage(send: typeof fetch, from: string, to: string, index: number) {
   const url = new URL("https://api.f3nation.com/v1/event-instance");
   url.search = new URLSearchParams({
-    regionOrgId: String(REGION_ORG_ID),
+    regionOrgId: String(f3Settings().regionOrgId),
     startDate: from,
     startDateTo: to,
     pageSize: String(PAGE),
     pageIndex: String(index),
   }).toString();
-  const res = await send(url, { headers: { Client: "iron-clad" } });
+  const res = await send(url, { headers: { Client: f3Settings().client } });
   if (!res.ok) throw new Error(`F3 Nation answered ${res.status}`);
   return Page.parse(await res.json());
 }
@@ -85,7 +94,7 @@ export async function saveAos(db: Db, found: Map<number, string>): Promise<{ add
     // No row comes back when the name is linked to another F3 id (ao_name_unq).
     const rows = await db
       .insert(ao)
-      .values({ id: `f3-${orgId}`, name, kind: kindFor(name), f3OrgId: orgId })
+      .values({ id: `f3-${orgId}`, name, kind: kindFor(name, f3Settings()), f3OrgId: orgId })
       .onConflictDoNothing()
       .returning({ name: ao.name });
     added.push(...rows.map((r) => r.name));

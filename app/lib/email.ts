@@ -1,3 +1,5 @@
+import { region } from "./region";
+
 // SendGrid over plain fetch. Only SEND_EMAIL=1 sends; anything else (local runs,
 // staging) prints the code instead, so it needs no key.
 export async function sendCode(to: string, code: string, signal?: AbortSignal): Promise<void> {
@@ -14,8 +16,8 @@ export async function sendCode(to: string, code: string, signal?: AbortSignal): 
     },
     body: JSON.stringify({
       personalizations: [{ to: [{ email: to }] }],
-      from: { email: process.env.SENDGRID_FROM_EMAIL, name: "Iron Clad 2027" },
-      subject: `${code} is your Iron Clad sign-in code`,
+      from: { email: process.env.SENDGRID_FROM_EMAIL, name: region.challenge },
+      subject: `${code} is your ${region.shortName} sign-in code`,
       tracking_settings: {
         click_tracking: { enable: false, enable_text: false },
         open_tracking: { enable: false },
@@ -23,7 +25,7 @@ export async function sendCode(to: string, code: string, signal?: AbortSignal): 
       content: [
         {
           type: "text/plain",
-          value: `Your Iron Clad organizer code is ${code}. It works for 10 minutes. If you did not ask for it, ignore this email.`,
+          value: `Your ${region.shortName} organizer code is ${code}. It works for 10 minutes. If you did not ask for it, ignore this email.`,
         },
       ],
     }),

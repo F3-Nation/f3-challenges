@@ -8,7 +8,7 @@ import { getDb } from "@/db/client";
 import { twoColumns } from "./styles";
 
 export const metadata: Metadata = {
-  title: "Home | Iron Clad 2027",
+  title: "Home",
   robots: { index: false, follow: false },
 };
 

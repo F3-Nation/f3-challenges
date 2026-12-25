@@ -6,6 +6,7 @@ import { activePax, currentPax } from "@/app/lib/pax-session";
 import { loadPaxPage, viewerPoints, type PaxEntry } from "@/app/lib/pax-view";
 import { gapLine, placeOf } from "@/app/lib/place";
 import { isPinned } from "@/app/lib/pins";
+import { lineSlugs, seasonForPax } from "@/app/lib/season";
 import { notesOnlyFor } from "@/app/lib/privacy";
 import { BackLink } from "@/app/back-link";
 import { Frame } from "@/app/frame";
@@ -17,7 +18,7 @@ import { getDb } from "@/db/client";
 
 // The title never names a PAX.
 export const metadata: Metadata = {
-  title: "PAX | Iron Clad 2027",
+  title: "PAX",
   robots: { index: false, follow: false },
 };
 
@@ -36,7 +37,11 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
   const them = await loadPaxPage(db, me.id, id);
   // Missing, hidden and waiting all answer alike, so nobody can tell which.
   if (!them) notFound();
-  const [mine, pinned] = await Promise.all([viewerPoints(db, me.id), isPinned(db, me.id, them.id)]);
+  const [mine, pinned, lines] = await Promise.all([
+    viewerPoints(db, me.id),
+    isPinned(db, me.id, them.id),
+    seasonForPax(db).then((s) => (s ? lineSlugs(db, s.id) : [])),
+  ]);
 
   const byDay = new Map<string, PaxEntry[]>();
   for (const entry of them.entries) byDay.set(entry.day, [...(byDay.get(entry.day) ?? []), entry]);
@@ -72,7 +77,7 @@ export default async function OtherPax({ params }: { params: Promise<{ id: strin
       >
         {logged && (
           <div className="mb-8">
-            <StatsRow stats={them.stats} />
+            <StatsRow stats={them.stats} lines={lines} />
             {them.aoNames.length > 0 && <AoList title="AOs posted at" posted={them.aoNames} toGo={null} />}
           </div>
         )}

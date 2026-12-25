@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import { region } from "@/app/lib/region";
 import { addDays, localToday, weekStart } from "@/app/lib/dates";
 import { monthDay } from "@/app/lib/log-lines";
 import { NOTE_SEEN, SEEN } from "@/app/lib/privacy";
@@ -633,7 +634,7 @@ for (const width of [320, 390, 1280]) {
 test("Scorecard and Install sit under Me, with a way back", async ({ page }) => {
   for (const [link, path] of [
     ["Scorecard", "/scorecard"],
-    ["Put Iron Clad on your home screen", "/install"],
+    [`Put ${region.shortName} on your home screen`, "/install"],
   ]) {
     await page.goto("/me");
     await page.getByRole("link", { name: link }).click();

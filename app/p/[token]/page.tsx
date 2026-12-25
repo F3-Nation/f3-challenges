@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { findPax, signInPhone } from "@/app/lib/pax-session";
 import { SEEN } from "@/app/lib/privacy";
+import { region } from "@/app/lib/region";
 import { getDb } from "@/db/client";
 
 // Slack and iMessage fetch this page to build a preview. Nothing here may
 // write, and the title must not name the PAX.
 export const metadata: Metadata = {
-  title: "Iron Clad 2027",
+  title: { absolute: region.challenge },
   robots: { index: false, follow: false },
 };
 
@@ -37,7 +38,7 @@ export default async function PersonalLink({
   }
   return (
     <main className="mx-auto max-w-md px-4.5 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))] max-[359px]:px-3.5">
-      <h1 className="text-2xl font-bold">Iron Clad 2027</h1>
+      <h1 className="text-2xl font-bold">{region.challenge}</h1>
       <form action={signIn} className="mt-6">
         <button className="w-full rounded-xl bg-accent py-4 text-lg font-semibold text-on-accent">
           Continue as {found.name}

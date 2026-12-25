@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { region } from "./lib/region";
 import { ListNumbers, PlusCircle, User, type Icon } from "@phosphor-icons/react";
 
 /** Sent when the menu link of the page already open is tapped, so that page can start over. */
@@ -30,7 +31,7 @@ export function Bar({ label, items, brand }: { label: string; items: Item[]; bra
     >
       <div className="-mx-3 mb-4 hidden border-b border-plate-edge bg-plate p-4 text-center font-semibold text-on-plate lg:block">
         {brand}
-        <p>Iron Clad 2027</p>
+        <p>{region.challenge}</p>
       </div>
       {items.map((t) => (
         <Link

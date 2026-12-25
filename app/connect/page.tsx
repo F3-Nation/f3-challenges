@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { region } from "@/app/lib/region";
 import { ConnectForm } from "./connect-form";
 
 export const metadata: Metadata = {
-  title: "Iron Clad 2027",
+  title: { absolute: region.challenge },
   robots: { index: false, follow: false },
 };
 
@@ -21,8 +22,7 @@ export default async function Connect({
         </p>
       ) : null}
       <p className="mt-2">
-        Paste your personal link here, or type a code. To get a code, open your personal link in Safari and tap
-        Continue. Then tap Me, Put Iron Clad on your home screen, and Get my code.
+        {`Paste your personal link here, or type a code. To get a code, open your personal link in Safari and tap Continue. Then tap Me, Put ${region.shortName} on your home screen, and Get my code.`}
       </p>
       <ConnectForm />
     </main>

@@ -25,7 +25,7 @@ import { VoidControl } from "../../void-control";
 import { LogForForm } from "./log-for-form";
 
 export const metadata: Metadata = {
-  title: "PAX | Iron Clad 2027",
+  title: "PAX",
   robots: { index: false, follow: false },
 };
 

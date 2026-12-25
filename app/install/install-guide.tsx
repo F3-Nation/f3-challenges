@@ -119,6 +119,25 @@ export function InstallGuide({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+// The region's videos, listed by next.config.ts at build time. A region may have none.
+const VIDEOS = (process.env.INSTALL_VIDEOS ?? "").split(" ");
+
+const VIDEO: Record<Platform, { height: number; label: string }> = {
+  ios: { height: 1710, label: "How to add to the home screen on iPhone" },
+  android: { height: 1744, label: "How to install on Android" },
+};
+
+function Video({ platform }: { platform: Platform }) {
+  if (!VIDEOS.includes(platform)) return null;
+  const { height, label } = VIDEO[platform];
+  // The size holds the space, so Get my code does not move under a finger when the video loads.
+  return (
+    <video width={720} height={height} className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label={label}>
+      <source src={`/region/install-${platform}.mp4`} type="video/mp4" />
+    </video>
+  );
+}
+
 function IosSteps({ signedIn }: { signedIn: boolean }) {
   return (
     <>
@@ -134,10 +153,7 @@ function IosSteps({ signedIn }: { signedIn: boolean }) {
           "Leave Open as Web App on and tap Add in the top right corner.",
         ]}
       />
-      {/* The size holds the space, so Get my code does not move under a finger when the video loads. */}
-      <video width={720} height={1710} className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to add to the home screen on iPhone">
-        <source src="/install-ios-2027.mp4" type="video/mp4" />
-      </video>
+      <Video platform="ios" />
       <CodeBox signedIn={signedIn} />
     </>
   );
@@ -157,9 +173,7 @@ function AndroidSteps() {
           "Tap Install to confirm. If Chrome asks again, tap Add to home screen.",
         ]}
       />
-      <video width={720} height={1744} className="mx-auto mt-4 w-full max-w-72 rounded-xl" controls muted playsInline loop aria-label="How to install on Android">
-        <source src="/install-android-2027.mp4" type="video/mp4" />
-      </video>
+      <Video platform="android" />
     </>
   );
 }
