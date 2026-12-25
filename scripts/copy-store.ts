@@ -2,16 +2,19 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import type { StackFile } from "../app/lib/region-schema";
 import { DEFAULT_COPY, flatCopy, readCopy, type SiteCopy } from "../app/lib/site-copy";
 
 // Reads and writes the published site copy with the AWS CLI. scripts/site-copy.ts
 // is the command line; tests/copy-store.test.ts runs this against a fake CLI.
 
-/** The key Terraform lets the app read (copy_key in infra/envs/<env>/main.tf). */
+/** The key Terraform lets the app read (copy_key in infra/stack/main.tf). */
 export const COPY_KEY = "content/site-copy.json";
 
 export type Env = "staging" | "prod";
 export type Io = {
+  /** The stack file of the region this checkout holds (region/stack.tfvars.json). */
+  stack: () => Promise<Pick<StackFile, "name" | "env" | "account_id">>;
   /** Runs the AWS CLI and returns what it printed. */
   aws: (args: string[]) => Promise<string>;
   print: (line: string) => void;
@@ -31,20 +34,14 @@ const Versions = z.object({
     .default([]),
 });
 
-/** The account this environment's Terraform names, so it is written in one place. */
-export async function accountFor(env: Env): Promise<string> {
-  const tf = await readFile(join(import.meta.dirname, `../infra/envs/${env}/main.tf`), "utf8");
-  const id = /account_ids?\s*=\s*\[?\s*"(\d{12})"/.exec(tf)?.[1];
-  if (!id) throw new Error(`infra/envs/${env}/main.tf names no AWS account`);
-  return id;
-}
-
 /** This environment's bucket, once the signed-in account is the right one. */
-async function openBucket(env: Env, { aws }: Io) {
-  const expected = await accountFor(env);
+async function openBucket(env: Env, { aws, stack }: Io) {
+  const { name, env: files, account_id: expected } = await stack();
+  if (files !== env)
+    throw new Error(`This worktree holds the ${files} files, not ${env}'s. Pull ${env} over a new worktree first: docs/runbook.md, Scripts that need the region's files. Nothing was changed.`);
   const account = (await aws(["sts", "get-caller-identity", "--query", "Account", "--output", "text"])).trim();
   if (account !== expected) throw new Error(`Signed in to AWS account ${account}, not ${expected}. Nothing was changed.`);
-  const bucket = `ironclad-assets-${env}-${account}`;
+  const bucket = `${name}-assets-${env}-${account}`;
   const s3 = (command: string, ...args: string[]) =>
     aws(["s3api", command, "--bucket", bucket, "--expected-bucket-owner", account, "--output", "json", ...args]);
   return { bucket, s3 };

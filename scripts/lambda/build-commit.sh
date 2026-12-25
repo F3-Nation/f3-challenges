@@ -2,10 +2,11 @@
 # Builds out/ from the committed HEAD and an environment's region files, in a
 # clean worktree, so no local .env file, uncommitted change or local database URL
 # reaches a deploy. Usage: build-commit.sh staging|prod
-# Build and ship are one command under the lock, so no file changes in between:
-#   bash scripts/region/lock.sh ironclad staging \
+# For staging code with no Terraform. Build and ship are one command under the
+# lock, so no file changes in between:
+#   bash scripts/region/lock.sh <name> staging \
 #     bash -c 'bash scripts/lambda/build-commit.sh staging && bash scripts/lambda/ship.sh staging'
-# Prod does not use this: infra/envs/prod/deploy.sh builds origin/main itself.
+# scripts/deploy.sh does not use this: it builds its own pinned commit.
 set -euo pipefail
 env="${1:-}"
 case "$env" in staging|prod) ;; *) echo "usage: build-commit.sh staging|prod" >&2; exit 2 ;; esac

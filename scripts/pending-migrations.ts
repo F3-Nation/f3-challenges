@@ -1,7 +1,7 @@
 // Lists the migrations in db/migrations that the database at
 // DATABASE_URL_UNPOOLED has not applied. Reads only. Exit 0: none pending.
 // Exit 1: some pending (names printed). Exit 2: could not tell.
-// infra/envs/prod/deploy.sh runs it against prod before every deploy; a person
+// scripts/deploy.sh runs it against prod before every deploy; a person
 // applies pending migrations with npm run db:migrate (docs/runbook.md).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";

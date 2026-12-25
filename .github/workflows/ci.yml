@@ -75,8 +75,6 @@ jobs:
           terraform_version: 1.15.8
           terraform_wrapper: false
       - run: terraform fmt -check -recursive infra
-      - run: terraform -chdir=infra/envs/prod init -backend=false -input=false
-      - run: terraform -chdir=infra/envs/prod validate
-      - run: terraform -chdir=infra/envs/staging init -backend=false -input=false
-      - run: terraform -chdir=infra/envs/staging validate
-      - run: for f in infra/envs/*/deploy.sh scripts/lambda/*.sh; do bash -n "$f"; done
+      - run: terraform -chdir=infra/stack init -backend=false -input=false
+      - run: terraform -chdir=infra/stack validate
+      - run: for f in scripts/deploy.sh scripts/lambda/*.sh scripts/region/*.sh; do bash -n "$f"; done

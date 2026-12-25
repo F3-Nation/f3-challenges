@@ -105,14 +105,14 @@ const domain = z
 
 export const StackFile = z
   .strictObject({
-    name: z.string({ error: REQUIRED }).regex(/^[a-z][a-z0-9]{1,19}$/, "must be 2 to 20 lowercase letters and digits, starting with a letter"),
+    name: z.string({ error: REQUIRED }).regex(/^[a-z][a-z0-9-]{1,18}[a-z0-9]$/, "must be 3 to 20 lowercase letters, digits and dashes, starting with a letter and not ending with a dash"),
     env: z.enum(["staging", "prod"], "must be staging or prod"),
     production: z.boolean({ error: "must be true or false" }),
     account_id: z.string({ error: REQUIRED }).regex(/^\d{12}$/, "must be the 12-digit AWS account number"),
     domain,
     zone_name: domain,
     redirect_domains: z.array(domain),
-    attendance_source: z.enum(["bigquery", ""], 'must be "bigquery" or "" (none)'),
+    attendance_source: z.enum(["bigquery", "api", ""], 'must be "bigquery", "api" or "" (none)'),
     send_email: z.boolean({ error: "must be true or false" }),
     budget: z
       .strictObject({

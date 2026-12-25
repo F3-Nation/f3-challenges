@@ -4,28 +4,25 @@
 # then a CloudFront invalidation. The pin names the exact region files, saved
 # under config/<env>/pins/ for a later deploy.sh --config. Needs no Terraform
 # state. Usage: ship.sh staging|prod
-# (prod: only through infra/envs/prod/deploy.sh; staging: after build-commit.sh)
+# (prod: only through scripts/deploy.sh; staging: that, or after build-commit.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 env="${1:-}"
 case "$env" in staging|prod) ;; *) echo "usage: ship.sh staging|prod" >&2; exit 2 ;; esac
-[ "${REGION_LOCK_HELD:-}" = "ironclad-$env" ] || exec bash scripts/region/lock.sh ironclad "$env" bash scripts/lambda/ship.sh "$env"
-export AWS_REGION=us-east-1
 for f in lambda.zip assets commit.txt config.txt versions.json stack.tfvars.json; do
   [ -e "out/$f" ] || { echo "out/$f is missing. Build first: scripts/lambda/build-commit.sh $env" >&2; exit 1; }
 done
+# out/ holds the pulled files this build was made from.
+. scripts/region/env.sh out "$env"
+fn="$REGION_NAME-$env"
+[ "${REGION_LOCK_HELD:-}" = "$fn" ] || exec bash scripts/region/lock.sh "$REGION_NAME" "$env" bash scripts/lambda/ship.sh "$env"
 commit="$(cat out/commit.txt)"
 pin="$(cat out/config.txt)"
-built_for="$(jq -r '.["env"]' out/stack.tfvars.json)"
-[ "$built_for" = "$env" ] || { echo "out/ was built with the files of $built_for, not $env. Nothing was shipped." >&2; exit 1; }
-domain="$(jq -r .domain out/stack.tfvars.json)"
 
-account="$(aws sts get-caller-identity --query Account --output text)"
-fn="ironclad-$env"
-bucket="ironclad-assets-$env-$account"
+bucket="$REGION_NAME-assets-$env-$REGION_ACCOUNT"
 dist="$(aws cloudfront list-distributions \
-  --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '$domain')].Id | [0]" --output text)"
-[ -n "$dist" ] && [ "$dist" != "None" ] || { echo "No distribution for $domain." >&2; exit 1; }
+  --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '$REGION_DOMAIN')].Id | [0]" --output text)"
+[ -n "$dist" ] && [ "$dist" != "None" ] || { echo "No distribution for $REGION_DOMAIN." >&2; exit 1; }
 
 # The pin goes up before the code, so a version never names one that is not there.
 config="${REGION_CONFIG#s3://}"

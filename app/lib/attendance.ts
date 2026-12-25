@@ -406,7 +406,7 @@ export const keyTestRange = (today: string) => ({ from: addDays(today, 1 - KEY_T
 
 /** A daily job is late after this many hours. An EventBridge schedule runs it once a day. */
 const STALE_HOURS = 26;
-/** When the daily run happens there, in words. The EventBridge schedule in infra/envs/prod/main.tf says 02:00 UTC. */
+/** When the daily run happens there, in words. The EventBridge schedule in infra/stack/main.tf says 02:00 UTC. */
 export function runsAt(timezone: string, year = new Date().getUTCFullYear()): string {
   // January and July: one of them is daylight time wherever clocks change, and it is the later hour.
   const [standard, daylight] = [0, 6]
