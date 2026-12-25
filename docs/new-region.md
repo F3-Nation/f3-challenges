@@ -33,7 +33,8 @@ Fork the repo on GitHub and clone your fork at a release tag, so you start from 
 ```bash
 git clone https://github.com/<you>/f3-challenges.git
 cd f3-challenges
-git checkout -b main v1.0.0     # or the newest release tag
+git checkout -B main v1.0.0     # or the newest release tag
+git push --force origin main     # only on a fork you just made
 ```
 
 `CHANGE.md` names the two people who approve changes to this repo. It is about the project, not a region. Replace it with your own policy, or delete it and `.github` rules you do not use.
