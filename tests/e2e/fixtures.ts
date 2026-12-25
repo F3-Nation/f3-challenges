@@ -3,7 +3,8 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
-import { CENTRAL, localToday } from "@/app/lib/dates";
+import { localToday } from "@/app/lib/dates";
+import { SEASON_2027 } from "@/db/scorecard-2027";
 import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
 import { dbUrl, MAIN } from "./db";
 
@@ -34,7 +35,7 @@ export const LONG_F3_NAME = `Fake${"verylongnamewithoutanyspaces".repeat(3)}`;
  * a long name. Served on a local port: the real F3 Nation API is never called.
  */
 async function fakeF3Api() {
-  const state = fixtureState(localToday(CENTRAL));
+  const state = fixtureState(localToday(SEASON_2027.timezone));
   const [newest] = state.events.slice(-1);
   state.attendance[newest.id] = [
     ...state.attendance[newest.id],

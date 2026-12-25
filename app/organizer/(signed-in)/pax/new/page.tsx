@@ -4,7 +4,7 @@ import { requireOrganizer } from "@/app/lib/auth";
 import { RosterImport } from "./roster-import";
 
 export const metadata: Metadata = {
-  title: "Add PAX | Iron Clad 2027",
+  title: "Add PAX",
   robots: { index: false, follow: false },
 };
 

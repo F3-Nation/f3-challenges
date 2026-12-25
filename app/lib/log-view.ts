@@ -2,10 +2,11 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
-import { CENTRAL, editableWindow, lastLoggableDay, localToday, seasonPhase, type SeasonPhase } from "./dates";
+import { editableWindow, lastLoggableDay, localToday, seasonPhase, type SeasonPhase } from "./dates";
 import { newestFirst, notVoided, totals } from "./ledger";
 import { wingFill } from "./path";
 import { awardTakenBy } from "./progress";
+import { region } from "./region";
 import {
   amountWithUnit,
   dayChoices,
@@ -25,7 +26,7 @@ import { currentSeason, latestStartedSeason, seasonForPax } from "./season";
  */
 export async function seasonToday(db: Db, now = new Date()): Promise<string> {
   const s = await currentSeason(db, now);
-  return localToday(s?.timezone ?? CENTRAL, now);
+  return localToday(s?.timezone ?? region.timezone, now);
 }
 
 /** The rail's crest, for a page that shows no total of its own. Null with no season. */
@@ -77,8 +78,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       state: "closed",
       message: "No challenge is open right now.",
       upcoming: false,
-      today: localToday(CENTRAL, now),
-      timezone: CENTRAL,
+      today: localToday(region.timezone, now),
+      timezone: region.timezone,
     };
   const today = localToday(s.timezone, now);
   const window = editableWindow(s, today);

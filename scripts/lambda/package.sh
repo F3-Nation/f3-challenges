@@ -12,7 +12,12 @@ if [ "${REGION_BUILD:-}" = deploy ]; then
 fi
 npm run build
 rm -rf out/lambda out/assets out/lambda.zip out/config.txt
-if [ -n "$pin_id" ]; then mkdir -p out && echo "$pin_id" > out/config.txt; fi
+rm -f out/versions.json out/stack.tfvars.json
+if [ -n "$pin_id" ]; then
+  mkdir -p out
+  echo "$pin_id" > out/config.txt
+  cp region/versions.json region/stack.tfvars.json out/
+fi
 mkdir -p out/lambda out/assets/_next
 cp -R .next/standalone/. out/lambda/
 find out/lambda -maxdepth 1 -name '.env*' -delete

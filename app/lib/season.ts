@@ -1,6 +1,6 @@
-import { asc, desc } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { season } from "@/db/schema";
+import { activity, season } from "@/db/schema";
 import { lastLoggableDay, localToday } from "./dates";
 
 /** The earliest-starting season whose last loggable day has not passed. */
@@ -30,4 +30,10 @@ export async function seasonForPax(db: Db, now = new Date()) {
   const current = await currentSeason(db, now);
   if (current && current.startsOn <= localToday(current.timezone, now)) return current;
   return (await latestStartedSeason(db, now)) ?? current;
+}
+
+/** The slugs of a season's lines, hidden ones too. */
+export async function lineSlugs(db: Db, seasonId: string): Promise<string[]> {
+  const rows = await db.select({ slug: activity.slug }).from(activity).where(eq(activity.seasonId, seasonId));
+  return rows.map((r) => r.slug);
 }

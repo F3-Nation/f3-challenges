@@ -183,6 +183,8 @@ To undo it, restore the backup from step 1 (see "Restore after data loss"). That
 
 Before a season, the roster comes from F3 Nation: everyone with 2 or more posts in the region in the last 90 days. A person reviews the list before anyone is added. Both files hold PAX names, and the second holds sign-in links, so keep them outside this repo, off Slack, and delete them after.
 
+Run it from a worktree that holds the region's files (see "Scripts that need the region's files").
+
 1. Make the list. It reads BigQuery and changes nothing:
 
    ```bash
@@ -207,7 +209,7 @@ Anyone already on the roster is skipped and keeps the link he has. If a message 
 
 If logging moves to the Google Form (the app is down, or the fallback is used), the rows are imported later so no points are lost.
 
-To send PAX to the form, set `LOGGING_MODE` to `"form"` in `app/lib/launch.ts` in a PR, then deploy with `NEXT_PUBLIC_FALLBACK_FORM_URL` set.
+To send PAX to the form, set `logging.mode` to `"form"` in the region file, with the form's link in `logging.formUrl` (see "The region's files"), then deploy. No code changes.
 
 1. Download the form's Sheet as CSV to a folder outside this repo. The script refuses a path inside it.
 2. With the right database URL loaded, run `npm run import:form -- /path/to/rows.csv`. A host other than localhost is printed and must be typed back.
@@ -278,27 +280,59 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 Conner owns prod deploys and Patrick is the backup. One person operates a deploy from start to the final health line, and tells the other before and after.
 
 ```bash
-aws sso login --profile f3muletown
-export NEXT_PUBLIC_FALLBACK_FORM_URL="<form link>"   # export it empty only before launch
+export AWS_PROFILE=f3muletown REGION_CONFIG=s3://f3muletown-tfstate-141147250900/config
+aws sso login
 bash infra/envs/prod/deploy.sh                       # full: new code and infrastructure
 bash infra/envs/prod/deploy.sh infra                 # infra: terraform apply only, no new code
 ```
 
-It deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. In order, it:
+Keep the `export` line in a file outside the repo, such as `~/.config/f3-challenges/deploy.sh`: the deploy scripts need both, and neither has a default.
+
+It deploys only the merged `origin/main`, from a clean worktree pinned to that commit, so nothing uncommitted reaches prod. It holds the lock `locks/ironclad-prod` from start to the health check, so two deploys, or a deploy and a restart, cannot overlap. If someone else holds it, it says who and runs nothing. In order, it:
 
 1. Checks you are signed in to account 141147250900.
-2. Full mode: installs packages, refuses while prod has pending migrations (see "Migrations"), and builds.
-3. Runs `terraform apply`, which shows the plan and waits for a typed yes. Read it before typing.
-4. Full mode: uploads static files, then the code, publishes a Lambda version described by the commit, and invalidates CloudFront.
-5. Prints the URL, the `/api/health` answer and the deployed commit.
+2. Full mode: installs packages, pulls the region files from `config/prod/`, refuses while prod has pending migrations (see "Migrations"), and builds with those files.
+3. Copies the Terraform state, plans, stops if the plan deletes or replaces anything, and waits for a typed yes. Read the plan before typing.
+4. Full mode: uploads static files, then the code, publishes a Lambda version described by the commit and the config pin, and invalidates CloudFront.
+5. Prints the URL, waits for `/api/health` to reach the database, and prints the deployed commit.
 
-What reached prod is deploy.sh's last line and the version list, where each version's description is its commit:
+What reached prod is deploy.sh's last line and the version list, where each version's description is its commit and config pin:
 
 ```bash
 aws lambda list-versions-by-function --function-name ironclad-prod --query 'Versions[].[Version,Description]' --output text
 ```
 
-A branch goes only to staging: `bash scripts/lambda/build-commit.sh && bash scripts/lambda/ship.sh staging`. Migrate its database first if the branch adds a migration. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+A branch goes only to staging, built with the files in `config/staging/`:
+
+```bash
+bash scripts/region/lock.sh ironclad staging \
+  bash -c 'bash scripts/lambda/build-commit.sh staging && bash scripts/lambda/ship.sh staging'
+```
+
+Migrate its database first if the branch adds a migration. Staging infrastructure changes wait for whoever holds the staging Terraform state.
+
+## The region's files
+
+Names, words, pictures, F3 ids and the backup form link are not in this repo. `region/` and `public/region/` here are a made-up example. The real files are in S3 under `config/staging/` and `config/prod/`, and a deploy builds them in. To change one, pull, edit, push to staging, deploy staging and look, then do the same for prod:
+
+```bash
+npx tsx scripts/region/config.ts pull prod ~/region-prod     # a new folder outside the repo
+npx tsx scripts/region/config.ts push prod ~/region-prod     # checks it and shows each change
+```
+
+Nothing changes on the site until the next deploy.
+
+### Scripts that need the region's files
+
+`scripts/roster.ts`, `npm run import:aos` and the `copy:` commands stop in a plain checkout, because it holds the example. Run them from a throwaway worktree with the region's files over it:
+
+```bash
+git fetch origin
+w="$(mktemp -d)" && git worktree add --detach "$w/src" origin/main && cd "$w/src" && npm ci --silent
+npx tsx scripts/region/config.ts pull prod "$w/region" && bash scripts/region/overlay.sh "$w/region"
+# run the script here, then:
+cd - && git worktree remove --force "$w/src"
+```
 
 ## Feature flags
 
@@ -325,14 +359,14 @@ A flag hides unfinished work, so it can merge and reach prod switched off. Every
 
 ## Site copy
 
-The opening page, and the headings and help text on /log, /me and /scorecard, can change without a deploy. The app reads one JSON file, `content/site-copy.json` in its own environment's assets bucket, at most once a minute. `app/lib/site-copy.ts` lists the strings, their limits and their built-in text. Points, rules and tiers are not among them.
+The opening page, and the headings and help text on /log, /me and /scorecard, can change without a deploy. The app reads one JSON file, `content/site-copy.json` in its own environment's assets bucket, at most once a minute. `app/lib/site-copy.ts` lists the strings, their limits and their built-in text. The region file's `copy` replaces the built-in text for the strings it names. Points, rules and tiers are not among them.
 
 - A string the file leaves out shows its built-in text. A published string wins over the code.
 - If the file is missing, slow or invalid, pages keep the last good copy, or the built-in text. `Site copy not refreshed` in the app log says why. Before the first publish it says 403, which is expected.
 - Deploys never touch the file. The bucket keeps earlier versions; the script refuses to write until Terraform has turned that on.
 - The file is public text: no PAX data.
 
-Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back.
+Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back. Run these from a worktree that holds the region's files (see "Scripts that need the region's files").
 
 ```bash
 aws sso login --profile f3muletown
@@ -412,7 +446,11 @@ aws lambda wait function-updated --function-name ironclad-prod
 aws lambda publish-version --function-name ironclad-prod --description "rollback to <version>"
 ```
 
-Old static chunks are still in S3. Then revert the bad change on `main` by PR before the next deploy.
+Run these with the deploy lock, so no deploy starts in between: save them as a file outside the repo, with the version filled in, then `bash scripts/region/lock.sh ironclad prod bash -e <that file>`. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
+
+If only a region file is bad, deploy the earlier files with the same code: `bash infra/envs/prod/deploy.sh --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
+
+After a bad code change, revert it on `main` by PR before the next deploy.
 
 ## challenges.f3muletown.com
 

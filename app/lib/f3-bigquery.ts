@@ -1,10 +1,11 @@
 import { createSign } from "node:crypto";
 import { z } from "zod";
-import { F3Error, f3FromEnv, REGION_ORG_ID, type F3Api, type F3Attendance, type F3Event } from "./f3-nation";
+import { F3Error, f3FromEnv, type F3Api, type F3Attendance, type F3Event, type F3Settings } from "./f3-nation";
+import { region } from "./region";
 
 // F3 Nation's attendance, read from its BigQuery analytics views instead of its
 // API. The API key can also edit; this access cannot. The views hold every
-// region, so the query keeps to Muletown and to the columns used here.
+// region, so the query keeps to this one and to the columns used here.
 // Facts from the views (12.23.26): attendance_info has no sign-ups, and
 // event_info leaves out workouts with no PAX count. That covers closed ones:
 // all 27 closed in 2026 had none.
@@ -41,13 +42,13 @@ const Answer = z.object({ jobComplete: z.literal(true), pageToken: z.undefined()
 const CHECK = "Check that GOOGLE_SA_JSON in the server's settings (SSM) is right, and that F3 Nation still shares its data with that account.";
 const UNREADABLE = "F3 Nation's BigQuery sent an answer this app cannot read.";
 
-type Options = { account: string; fetch?: typeof fetch; retryAfterMs?: number; now?: () => number };
+type Options = { account: string; f3: F3Settings; fetch?: typeof fetch; retryAfterMs?: number; now?: () => number };
 
 /**
  * One query reads the workouts and their attendance together, so the two always
  * agree. `events` runs it, and `attendance` answers from what it read.
  */
-export function f3BigQuery({ account, fetch: send = fetch, retryAfterMs = RETRY_AFTER_MS, now = Date.now }: Options): F3Api {
+export function f3BigQuery({ account, f3, fetch: send = fetch, retryAfterMs = RETRY_AFTER_MS, now = Date.now }: Options): F3Api {
   const read = new Map<number, F3Attendance[]>();
 
   /** One retry after a 429 or a 5xx. No message holds the key, the token or a row. */
@@ -108,7 +109,7 @@ export function f3BigQuery({ account, fetch: send = fetch, retryAfterMs = RETRY_
             maxResults: MAX_ROWS,
             timeoutMs: WAIT_MS - 2_000,
             parameterMode: "NAMED",
-            queryParameters: [param("region", "INT64", String(REGION_ORG_ID)), param("from", "DATE", from), param("to", "DATE", to)],
+            queryParameters: [param("region", "INT64", String(f3.regionOrgId)), param("from", "DATE", from), param("to", "DATE", to)],
           }),
         },
         Answer,
@@ -139,21 +140,28 @@ export function f3BigQuery({ account, fetch: send = fetch, retryAfterMs = RETRY_
   };
 }
 
-export type AttendanceSource = { api: F3Api } | { api: null; missing: "F3_NATION_API_KEY" | "GOOGLE_SA_JSON" };
+/** What attendance waits for: a key, or the region file's F3 settings. */
+type Missing = "F3_NATION_API_KEY" | "GOOGLE_SA_JSON" | "f3";
+export type AttendanceSource = { api: F3Api } | { api: null; missing: Missing };
 
 /** What is missing, in plain words. */
-export const missingKeyText = (missing: "F3_NATION_API_KEY" | "GOOGLE_SA_JSON") =>
-  missing === "GOOGLE_SA_JSON" ? "No Google key for F3 Nation's BigQuery is set yet." : "No F3 Nation key is set yet.";
+export const missingKeyText = (missing: Missing) =>
+  ({
+    f3: "Attendance from F3 Nation is not set up for this region.",
+    GOOGLE_SA_JSON: "No Google key for F3 Nation's BigQuery is set yet.",
+    F3_NATION_API_KEY: "No F3 Nation key is set yet.",
+  })[missing];
 
 /**
  * Where attendance is read from. ATTENDANCE_SOURCE=bigquery picks BigQuery, and
  * anything else F3 Nation's API. Neither ever falls back to the other.
  */
-export function attendanceSource(env: Record<string, string | undefined> = process.env): AttendanceSource {
+export function attendanceSource(env: Record<string, string | undefined> = process.env, f3 = region.f3): AttendanceSource {
+  if (!f3) return { api: null, missing: "f3" };
   if (env.ATTENDANCE_SOURCE === "bigquery") {
     const account = env.GOOGLE_SA_JSON?.trim();
-    return account ? { api: f3BigQuery({ account }) } : { api: null, missing: "GOOGLE_SA_JSON" };
+    return account ? { api: f3BigQuery({ account, f3 }) } : { api: null, missing: "GOOGLE_SA_JSON" };
   }
-  const api = f3FromEnv(env);
+  const api = f3FromEnv(env, f3);
   return api ? { api } : { api: null, missing: "F3_NATION_API_KEY" };
 }

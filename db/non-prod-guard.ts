@@ -2,7 +2,8 @@ import { createInterface } from "node:readline/promises";
 import { databaseUrl } from "./url";
 
 const host = () => new URL(databaseUrl()).hostname;
-const isLocal = () => ["localhost", "127.0.0.1"].includes(host());
+/** The database is on this machine. */
+export const isLocal = () => ["localhost", "127.0.0.1"].includes(host());
 
 /** A person at a terminal types `expected`, or this throws. */
 export async function typeBack(question: string, expected: string): Promise<void> {

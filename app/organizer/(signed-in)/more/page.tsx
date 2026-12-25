@@ -11,7 +11,7 @@ import { SignOut } from "../sign-out";
 import { tapRow } from "../styles";
 
 export const metadata: Metadata = {
-  title: "More | Iron Clad 2027",
+  title: "More",
   robots: { index: false, follow: false },
 };
 

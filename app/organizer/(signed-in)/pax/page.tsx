@@ -9,7 +9,7 @@ import { getDb } from "@/db/client";
 import { PaxList } from "./pax-list";
 
 export const metadata: Metadata = {
-  title: "PAX | Iron Clad 2027",
+  title: "PAX",
   robots: { index: false, follow: false },
 };
 

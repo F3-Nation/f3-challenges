@@ -406,8 +406,28 @@ export const keyTestRange = (today: string) => ({ from: addDays(today, 1 - KEY_T
 
 /** A daily job is late after this many hours. An EventBridge schedule runs it once a day. */
 const STALE_HOURS = 26;
-/** When the daily run happens. The EventBridge schedule in infra/envs/prod/main.tf says 02:00 UTC. */
-export const RUNS_AT = "about 8 pm Central, 9 pm in daylight time";
+/** When the daily run happens there, in words. The EventBridge schedule in infra/envs/prod/main.tf says 02:00 UTC. */
+export function runsAt(timezone: string, year = new Date().getUTCFullYear()): string {
+  // January and July: one of them is daylight time wherever clocks change, and it is the later hour.
+  const [standard, daylight] = [0, 6]
+    .map((month) => localClock(new Date(Date.UTC(year, month, 15, 2)), timezone))
+    .sort((a, b) => a.minutes - b.minutes);
+  const zone = new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "longGeneric" })
+    .formatToParts(new Date())
+    .find((p) => p.type === "timeZoneName")!
+    .value.replace(/( Standard)? Time$/, "");
+  return `about ${standard.text} ${zone}${standard.text === daylight.text ? "" : `, ${daylight.text} in daylight time`}`;
+}
+
+/** The time of day there, such as "8 pm", and its minutes since midnight. */
+function localClock(at: Date, timezone: string) {
+  const text = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(at);
+  const [, hour, minute, half] = /^(\d+):(\d+)\s([AP]M)$/.exec(text)!;
+  return {
+    text: `${hour}${minute === "00" ? "" : `:${minute}`} ${half.toLowerCase()}`,
+    minutes: (Number(hour) % 12) * 60 + Number(minute) + (half === "PM" ? 720 : 0),
+  };
+}
 
 type Mode = "off" | "shadow" | "on";
 type Beat = { at: Date; detail: string | null };
@@ -476,7 +496,7 @@ export function syncShort(s: SyncStatus): string {
  * happened did not. Null is no season, which has nothing to sync. A good run
  * from before the last switch is not denied: the page still shows it.
  */
-export function syncBanner(s: SyncStatus | "unreadable" | null): { text: string; red: boolean } {
+export function syncBanner(s: SyncStatus | "unreadable" | null, timezone: string): { text: string; red: boolean } {
   if (s === "unreadable") return { text: "The attendance sync status could not be read.", red: true };
   if (!s || s.mode === "off") return { text: "Attendance sync is off.", red: false };
   if (s.none && s.stale)
@@ -485,8 +505,8 @@ export function syncBanner(s: SyncStatus | "unreadable" | null): { text: string;
       red: true,
     };
   if (s.none && s.lastRun)
-    return { text: `Attendance sync was switched ${SWITCHED[s.mode]} ${localTime(s.since)}. The next run is ${RUNS_AT}.`, red: false };
-  if (s.none) return { text: `No attendance sync has run yet. It runs once a day, ${RUNS_AT}.`, red: false };
+    return { text: `Attendance sync was switched ${SWITCHED[s.mode]} ${localTime(s.since, timezone)}. The next run is ${runsAt(timezone)}.`, red: false };
+  if (s.none) return { text: `No attendance sync has run yet. It runs once a day, ${runsAt(timezone)}.`, red: false };
   const ago = `${hoursText(s.quietHours)} ago`;
   return s.stale
     ? { text: `Last attendance sync: ${ago}. Check the attendance page.`, red: true }

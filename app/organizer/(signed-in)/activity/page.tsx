@@ -3,17 +3,20 @@ import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { localTime } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
-import { loadLatestRows } from "@/app/lib/organizer-view";
+import { loadLatestRows, organizerSeason } from "@/app/lib/organizer-view";
+import { region } from "@/app/lib/region";
 import { getDb } from "@/db/client";
 
 export const metadata: Metadata = {
-  title: "Activity | Iron Clad 2027",
+  title: "Activity",
   robots: { index: false, follow: false },
 };
 
 export default async function Activity() {
   await requireOrganizer();
-  const rows = await loadLatestRows(getDb(), 200);
+  const db = getDb();
+  const [rows, s] = await Promise.all([loadLatestRows(db, 200), organizerSeason(db)]);
+  const timezone = s?.timezone ?? region.timezone;
   return (
     <main>
       <BackLink href="/organizer/more">More</BackLink>
@@ -31,7 +34,7 @@ export default async function Activity() {
               </span>
             </p>
             <p className="text-sm text-ink-muted">
-              For {shortDay(r.day)}. By {r.who}, {localTime(r.createdAt)}.
+              For {shortDay(r.day)}. By {r.who}, {localTime(r.createdAt, timezone)}.
             </p>
             {r.note && <p className="text-sm text-ink-muted">Note: {r.note}</p>}
           </li>

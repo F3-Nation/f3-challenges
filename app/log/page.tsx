@@ -13,7 +13,7 @@ import { LogForm } from "./log-form";
 import { NewDayCheck } from "./new-day-check";
 
 export const metadata: Metadata = {
-  title: "Log | Iron Clad 2027",
+  title: "Log",
   robots: { index: false, follow: false },
 };
 

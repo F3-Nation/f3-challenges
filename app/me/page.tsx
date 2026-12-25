@@ -14,6 +14,8 @@ import { aosPosted, statsOf } from "@/app/lib/pax-stats";
 import { currentPax } from "@/app/lib/pax-session";
 import { LIST_SEEN } from "@/app/lib/privacy";
 import { googleReminderUrl, reminderOpen } from "@/app/lib/reminder";
+import { region } from "@/app/lib/region";
+import { lineSlugs } from "@/app/lib/season";
 import { siteOrigin } from "@/app/lib/site";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
@@ -25,7 +27,7 @@ import { Goal } from "./goal";
 import { History, HistoryUndo } from "./history";
 
 export const metadata: Metadata = {
-  title: "Me | Iron Clad 2027",
+  title: "Me",
   robots: { index: false, follow: false },
 };
 
@@ -55,6 +57,7 @@ export default async function Me() {
   const older = days.slice(RECENT_SHOWN);
   const live = shown.filter((r) => r.kind === "credit" && !r.voidedBy);
   const stats = statsOf(live);
+  const lines = history ? await lineSlugs(db, history.seasonId) : [];
   const posted = aosPosted(live);
   const toGo = history && posted.length > 0 ? await gauntletToGo(db, who.id, history.seasonId) : null;
   const fill = history ? wingFill(history.total, history.tiers) : await loadWing(db, who.id);
@@ -89,7 +92,7 @@ export default async function Me() {
           </li>
         )}
         <li className="border-b border-line">
-          <MoreLink href="/install" name="Put Iron Clad on your home screen" />
+          <MoreLink href="/install" name={`Put ${region.shortName} on your home screen`} />
         </li>
       </ul>
     </section>
@@ -125,7 +128,7 @@ export default async function Me() {
           >
             {live.length > 0 && (
               <div className="mb-8">
-                <StatsRow stats={stats} />
+                <StatsRow stats={stats} lines={lines} />
                 {posted.length > 0 && <AoList posted={posted} toGo={toGo} />}
               </div>
             )}

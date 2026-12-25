@@ -1,13 +1,16 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CENTRAL, addDays, localToday } from "../app/lib/dates";
+import { addDays, localToday } from "../app/lib/dates";
 import { attendanceSource, missingKeyText } from "../app/lib/f3-bigquery";
+import { apiBase } from "../app/lib/f3-nation";
 import { linkMessage } from "../app/lib/link-message";
+import { region } from "../app/lib/region";
 import { addFromF3, ROSTER_MAX } from "../app/lib/roster";
 import { readRoster, regionPax, rosterCsv } from "../app/lib/roster-f3";
 import { getDb } from "../db/client";
-import { confirmTarget, namedTarget } from "../db/non-prod-guard";
+import { confirmTarget, isLocal, namedTarget } from "../db/non-prod-guard";
+import { ownRegion } from "./region/own";
 
 // Builds the season's roster from F3 Nation's attendance (docs/runbook.md,
 // Building the roster). Both files hold PAX names and the second holds sign-in
@@ -35,7 +38,9 @@ function create(file: string, text: string): string {
 async function list(file: string) {
   const source = attendanceSource();
   if (!source.api) throw new Error(missingKeyText(source.missing));
-  const today = localToday(CENTRAL);
+  // A fake API on this machine is a test. The real one needs the region's own id.
+  if (process.env.ATTENDANCE_SOURCE === "bigquery" || apiBase().startsWith("https:")) ownRegion("The roster");
+  const today = localToday(region.timezone);
   const found = await regionPax(source.api, { from: addDays(today, 1 - DAYS), to: today }, MIN_POSTS);
   if (!found.length) throw new Error("F3 Nation listed nobody. Nothing was written.");
   const real = create(file, rosterCsv(found));
@@ -48,6 +53,7 @@ async function add(file: string, messages: string, address: string) {
   const site = new URL(address);
   if (site.protocol !== "https:" && site.hostname !== "localhost") throw new Error("The site address must start with https://");
   namedTarget();
+  if (!isLocal()) ownRegion("The roster");
   const roster = readRoster(readFileSync(outsideRepo(file), "utf8"));
   await confirmTarget();
   const real = create(messages, "");

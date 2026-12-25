@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { region } from "@/app/lib/region";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, paxToken, season } from "@/db/schema";
 import { fakeF3, fixtureState, type FakeAttendance, type FakeState } from "./helpers/fake-f3";
@@ -32,7 +33,7 @@ vi.mock("@/app/lib/awards", async (load) => {
 });
 
 const { requireOrganizer } = await import("@/app/lib/auth");
-const { compare, keyTest, MAX_REMOVALS, removalHold, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
+const { compare, keyTest, MAX_REMOVALS, removalHold, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
 const { findPax } = await import("@/app/lib/pax-session");
@@ -54,7 +55,7 @@ const CROWD = Array.from({ length: MAX_REMOVALS + 1 }, (_, i) => ({ id: `att-cro
 
 const api = (state: FakeState, override?: Parameters<typeof fakeF3>[1]) => {
   const fake = fakeF3(state, override);
-  return { fake, client: f3Nation({ key: KEY, fetch: fake.fetch, retryAfterMs: 1 }) };
+  return { fake, client: f3Nation({ key: KEY, f3: region.f3!, fetch: fake.fetch, retryAfterMs: 1 }) };
 };
 const sync = (state: FakeState, override?: Parameters<typeof fakeF3>[1]) => {
   const { fake, client } = api(state, override);
@@ -537,6 +538,12 @@ describe("GET /api/cron/attendance", () => {
   });
 });
 
+it.each([
+  ["America/Chicago", "about 8 pm Central, 9 pm in daylight time"],
+  ["America/New_York", "about 9 pm Eastern, 10 pm in daylight time"],
+  ["America/Phoenix", "about 7 pm Mountain"], // no daylight time
+])("the daily run, 02:00 UTC, in %s is %s", (timezone, words) => expect(runsAt(timezone, 2027)).toBe(words));
+
 describe("the organizer banner line", () => {
   const now = new Date("2033-02-12T12:00:00Z");
   const ago = (h: number) => new Date(now.getTime() - h * 3_600_000);
@@ -569,12 +576,12 @@ describe("the organizer banner line", () => {
       { run: run === null ? undefined : { at: ago(run), detail: null } },
       now,
     );
-    expect(syncBanner(status)).toEqual({ text, red });
+    expect(syncBanner(status, "America/Chicago")).toEqual({ text, red });
   });
 
   it("is grey and off with no season, and red when the status cannot be read", () => {
-    expect(syncBanner(null)).toEqual({ text: "Attendance sync is off.", red: false });
-    expect(syncBanner("unreadable")).toMatchObject({ red: true });
+    expect(syncBanner(null, "America/Chicago")).toEqual({ text: "Attendance sync is off.", red: false });
+    expect(syncBanner("unreadable", "America/Chicago")).toMatchObject({ red: true });
   });
 
   it("shows a failure only when it came after the last good run", () => {

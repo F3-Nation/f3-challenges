@@ -27,10 +27,10 @@ describe("localToday", () => {
 });
 
 describe("localTime", () => {
-  it("shows a moment in Central time, not UTC, standard and daylight", () => {
+  it("shows a moment in the zone asked for, not UTC, standard and daylight", () => {
     // ICU may put a narrow no-break space before PM, which \s matches.
-    expect(localTime(new Date("2026-12-17T22:38:00Z"))).toMatch(/^Dec 17, 4:38\sPM CST$/);
-    expect(localTime(new Date("2027-03-15T04:05:00Z"))).toMatch(/^Mar 14, 11:05\sPM CDT$/);
+    expect(localTime(new Date("2026-12-17T22:38:00Z"), "America/Chicago")).toMatch(/^Dec 17, 4:38\sPM CST$/);
+    expect(localTime(new Date("2027-03-15T04:05:00Z"), "America/Chicago")).toMatch(/^Mar 14, 11:05\sPM CDT$/);
   });
 });
 

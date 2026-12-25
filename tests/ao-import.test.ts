@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { like } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
+import { region } from "@/app/lib/region";
 import { f3Nation } from "@/app/lib/f3-nation";
 import { findAos, saveAos } from "@/db/ao-import";
 import { getDb } from "@/db/client";
@@ -23,7 +24,7 @@ describe("findAos", () => {
   it("finds private AOs with a key", async () => {
     const fake = fakeF3(withPrivate());
     const noPublicCall = () => Promise.reject(new Error("the public list was read"));
-    const found = await findAos(f3Nation({ key: "fake", fetch: fake.fetch }), FROM, TO, noPublicCall);
+    const found = await findAos(f3Nation({ key: "fake", f3: region.f3!, fetch: fake.fetch }), FROM, TO, noPublicCall);
     expect([...found.keys()].sort()).toEqual([...PUBLIC, PRIVATE]);
     expect(found.get(PRIVATE)).toBe("Fake AO Private");
   });
@@ -86,7 +87,7 @@ describe("saveAos", () => {
     const current = { ...first, id: 840002, orgId: 940022, aoName: name, startDate: "2033-02-10" };
     state.events = newFirst ? [current, old] : [old, current];
     const { fetch } = fakeF3(state);
-    const found = await findAos(keyed ? f3Nation({ key: "fake", fetch }) : null, FROM, TO, fetch);
+    const found = await findAos(keyed ? f3Nation({ key: "fake", f3: region.f3!, fetch }) : null, FROM, TO, fetch);
     expect(await saveAos(db, found)).toEqual({ added: [], linked: [name], conflicts: [{ orgId: 940021, name }] });
     expect(await rows()).toEqual([{ id: `hand-${tag}`, name, f3OrgId: 940022 }]);
   });

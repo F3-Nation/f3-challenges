@@ -1,12 +1,13 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { compare, removalHold, RUNS_AT, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
+import { compare, removalHold, runsAt, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
 import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
 import { localTime, localToday } from "@/app/lib/dates";
 import { shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
+import { region } from "@/app/lib/region";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
@@ -14,7 +15,7 @@ import { twoColumns } from "../styles";
 import { AcceptRemovals, KeyTestForm, LinkedList, LinkFinder, ModeForm, RunNow } from "./attendance-forms";
 
 export const metadata: Metadata = {
-  title: "Attendance | Iron Clad 2027",
+  title: "Attendance",
   robots: { index: false, follow: false },
 };
 
@@ -47,7 +48,7 @@ export default async function Attendance() {
   }
 
   const status = await syncStatus(db, s);
-  const line = syncBanner(status);
+  const line = syncBanner(status, s.timezone);
   const hold = await removalHold(db);
   const today = localToday(s.timezone);
   const window = syncRange(today);
@@ -76,22 +77,22 @@ export default async function Attendance() {
             <RunNow off={off} />
           </div>
           <p className="mt-3 text-ink-muted">
-            Once a day, {RUNS_AT}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
+            Once a day, {runsAt(s.timezone)}, the app reads the last 14 days of backblasts from F3 Nation. In shadow mode it
             only records who was at each workout, for linked PAX. No points change.
           </p>
           {noKey && (
             <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
-              {noKey} The sync, the key test and Find F3 names wait for it.
+              {region.f3 ? <>{noKey} The sync, the key test and Find F3 names wait for it.</> : noKey}
             </p>
           )}
           {status.failed && (
             <p className="mt-2 text-sm font-semibold text-danger-ink">
-              Last run failed: {localTime(status.failed.at)}. {status.failed.detail}
+              Last run failed: {localTime(status.failed.at, s.timezone)}. {status.failed.detail}
             </p>
           )}
           {status.lastRun && (
             <p className="mt-2 text-sm text-ink-muted">
-              {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at)}. {status.lastRun.detail}
+              {status.failed ? "Last good run" : "Last run"}: {localTime(status.lastRun.at, s.timezone)}. {status.lastRun.detail}
             </p>
           )}
         </section>
@@ -100,7 +101,7 @@ export default async function Attendance() {
           <section>
             <h2 className="text-lg font-bold">Removals waiting</h2>
             <p className="mt-1 text-sm text-ink-muted">
-              On {localTime(hold.heldAt)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
+              On {localTime(hold.heldAt, s.timezone)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
               once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
               these workouts on F3 Nation:
             </p>

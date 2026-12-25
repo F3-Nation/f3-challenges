@@ -2,7 +2,7 @@
 // correctly as strings. Never build one from a UTC timestamp.
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** With no season to say otherwise, the challenge runs on Central time. */
+/** The time zone app/lib/awards.ts runs on. Everything else uses the season's, or the region's with no season. */
 export const CENTRAL = "America/Chicago";
 
 export function localToday(timezone: string, now = new Date()): string {
@@ -11,9 +11,9 @@ export function localToday(timezone: string, now = new Date()): string {
 }
 
 /** A moment as an organizer reads it, such as "Dec 17, 4:38 PM CST". Never UTC. */
-export function localTime(at: Date): string {
+export function localTime(at: Date, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", {
-    timeZone: CENTRAL,
+    timeZone: timezone,
     month: "short",
     day: "numeric",
     hour: "numeric",

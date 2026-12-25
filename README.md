@@ -15,9 +15,10 @@ npm ci
 npm run db:local:up      # Postgres 18 on localhost:5432, from docker-compose.yml
 npm run db:migrate       # apply db/migrations
 npm run seed:scorecard   # the 2027 season, scorecard lines and rules
-npm run import:aos       # AO names and meeting days from F3 Nation's public lists
 npm run dev
 ```
+
+The checkout shows a made-up region, F3 Trailhead, from `region/` and `public/region/`. A region keeps its own files in S3, and a deploy builds them in (`docs/runbook.md`, The region's files).
 
 Local work needs no settings file: `db/url.ts` falls back to the Docker database whenever `NODE_ENV` is not production. `.env.example` lists every variable the app will use. Real values live in SSM Parameter Store (see `docs/runbook.md`, Secrets), never in this repo.
 
@@ -43,7 +44,7 @@ DATABASE_URL=$FAKE npm run dev
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Prod migrations are run by a person before a deploy; see `docs/runbook.md`, Migrations. |
 | `npm run seed:scorecard` | Load the scorecard. Skips anything that exists. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads a hidden pilot season. |
-| `npm run import:aos` | Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set. No key is needed, but private AOs are found only when `F3_NATION_API_KEY` is set, and an organizer sets their days. An AO added by hand under the same name gets its F3 id, so its attendance counts. Run it again any time: it never changes days an organizer set. |
+| `npm run import:aos` | Needs the region's own files (`docs/runbook.md`, Scripts that need the region's files). Add AOs from the public workout list, then fill each AO's meeting days from the public event list, only where none are set. No key is needed, but private AOs are found only when `F3_NATION_API_KEY` is set, and an organizer sets their days. An AO added by hand under the same name gets its F3 id, so its attendance counts. Run it again any time: it never changes days an organizer set. |
 | `npm run organizer:add` | Add an organizer to the sign-in list. It asks for a name and an email on the keyboard, so the address stays out of shell history. A person runs it, and it asks for the host before writing to anything but localhost. |
 | `npm run import:form -- /path/to/rows.csv` | Credit the rows of a Google Form export as source `form`. The file must be outside the repo. A second run adds nothing, and rows it cannot match are printed. See `docs/runbook.md`. |
 | `npm run seed:fake` | 12 invented PAX with recent logs, in a fake-only database (see Fake data). `-- --starts 2026-12-28` makes a fake season that opens that day. |

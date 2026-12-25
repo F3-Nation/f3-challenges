@@ -210,18 +210,24 @@ it("the command line stops with one line and a failing exit code", async () => {
   expect(stderr).toMatch(/^.*draft\.json: not valid JSON\. Nothing was changed\.\n$/);
 });
 
+it("never touches a real site's copy from a checkout that holds the example region", async () => {
+  const [code, stderr] = await new Promise<[unknown, string]>((done) => {
+    execFile("npx", ["tsx", "scripts/site-copy.ts", "publish", "prod", draft(saying("New"))], (e, _, err) => done([e?.code, err]));
+  });
+  expect(code).toBe(1);
+  expect(stderr).toContain("Site copy needs the region's own files");
+});
+
 describe("a deploy", () => {
-  it.each(["scripts/lambda/ship.sh", "infra/envs/staging/deploy.sh"])(
-    "%s cannot write or delete published copy",
-    (script) => {
-      const syncs = readFileSync(script, "utf8").match(/^aws s3 .*$/gm) ?? [];
-      expect(syncs).toHaveLength(2);
-      for (const line of syncs) {
-        expect(line).not.toContain("--delete");
-        expect(line).toMatch(/"s3:\/\/\$bucket\/_next\/static"|--exclude 'content\/\*'/);
-      }
-    },
-  );
+  it("cannot write or delete published copy, and ship.sh is the only script that uploads to the site", () => {
+    const syncs = readFileSync("scripts/lambda/ship.sh", "utf8").match(/^aws s3 .*$/gm) ?? [];
+    expect(syncs).toHaveLength(2);
+    for (const line of syncs) {
+      expect(line).not.toContain("--delete");
+      expect(line).toMatch(/"s3:\/\/\$bucket\/_next\/static"|--exclude 'content\/\*'/);
+    }
+    for (const env of ["staging", "prod"]) expect(readFileSync(`infra/envs/${env}/deploy.sh`, "utf8")).not.toMatch(/aws s3 /);
+  });
 
   it.each(["staging", "prod"])("%s Terraform lets the app read exactly the key the script writes", (env) => {
     expect(readFileSync(`infra/envs/${env}/main.tf`, "utf8")).toContain(`copy_key = "${COPY_KEY}"`);

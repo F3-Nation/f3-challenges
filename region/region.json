@@ -9,7 +9,12 @@
   "description": "F3 Trailhead's Winter Grind challenge, January 4 to March 28. PAX log with a personal link.",
   "timezone": "America/New_York",
   "logging": { "mode": "app", "formUrl": null },
-  "f3": null,
+  "f3": {
+    "regionOrgId": 99999999,
+    "client": "winter-grind",
+    "blackOpsNames": ["black ops", "csaup"],
+    "outpostNames": ["outpost"]
+  },
   "slackChannel": "#winter_grind",
   "prize": "Winter Grind patch",
   "logo": { "viewBox": "0 0 200 300", "withWing": { "viewBox": "0 0 320 300", "x": 190, "y": 90, "scale": 0.6 } },

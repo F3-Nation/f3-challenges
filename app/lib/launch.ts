@@ -1,10 +1,13 @@
-/** "form" sends PAX to the backup form instead of /log. A person changes it, in a PR. */
-export const LOGGING_MODE: "app" | "form" = "app";
+import { region } from "./region";
 
-/** The backup form's address when PAX should use it, else null. The parameters are for the tests. */
+/**
+ * The backup form's address when PAX should use it, else null. The region file's
+ * logging.mode decides: "form" sends PAX there instead of to /log. The parameters
+ * are for the tests.
+ */
 export function fallbackForm(
-  mode: "app" | "form" = LOGGING_MODE,
-  url: string | undefined = process.env.NEXT_PUBLIC_FALLBACK_FORM_URL,
+  mode: "app" | "form" = region.logging.mode,
+  url: string | null | undefined = region.logging.formUrl,
 ): string | null {
   return mode === "form" && url ? url : null;
 }

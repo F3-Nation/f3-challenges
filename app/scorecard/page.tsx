@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { countText, lineHint, rulesOn, scorecardDay } from "@/app/lib/log-lines";
 import { loadCopy } from "@/app/lib/load-copy";
 import { localToday } from "@/app/lib/dates";
+import { region } from "@/app/lib/region";
 import { seasonForPax } from "@/app/lib/season";
 import { loadWing } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
@@ -12,7 +13,7 @@ import { BackToMe } from "@/app/back-link";
 import { getDb } from "@/db/client";
 import { activity, activityRule } from "@/db/schema";
 
-export const metadata: Metadata = { title: "Scorecard | Iron Clad 2027" };
+export const metadata: Metadata = { title: "Scorecard" };
 // Reads the database, so it must not be built ahead of time.
 export const dynamic = "force-dynamic";
 
@@ -97,10 +98,12 @@ export default async function Scorecard() {
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-sm leading-relaxed text-ink">
-          PAX reaching a podium level can purchase an exclusive <strong>IRON CLAD F3MT shirt</strong> in their podium
-          color.
-        </p>
+        {region.prize && (
+          <p className="mt-4 text-sm leading-relaxed text-ink">
+            PAX reaching a podium level can purchase an exclusive <strong>{region.prize}</strong> in their podium
+            color.
+          </p>
+        )}
       </section>
     </Frame>
   );

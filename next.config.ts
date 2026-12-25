@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { NextConfig } from "next";
 
 // Pages that hold a PAX's link, code or session must not be cached, indexed or
@@ -12,6 +13,10 @@ const PRIVATE_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // The install videos this region has (public/region/). The install page shows no player for a missing one.
+  env: {
+    INSTALL_VIDEOS: ["ios", "android"].filter((p) => existsSync(`public/region/install-${p}.mp4`)).join(" "),
+  },
   // A self-contained server.js for AWS Lambda (scripts/lambda/package.sh).
   output: "standalone",
   outputFileTracingRoot: process.cwd(),

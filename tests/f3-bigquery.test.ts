@@ -1,6 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { attendanceSource, f3BigQuery } from "@/app/lib/f3-bigquery";
+import { region } from "@/app/lib/region";
+import { attendanceSource, f3BigQuery, missingKeyText } from "@/app/lib/f3-bigquery";
 import { F3Error, f3Nation } from "@/app/lib/f3-nation";
 import { fakeF3, fixtureState } from "./helpers/fake-f3";
 
@@ -32,13 +33,13 @@ function fake(answer: (call: number) => Response) {
     calls.push({ url, init });
     return Promise.resolve(url.includes("oauth2") ? Response.json({ access_token: "fake-token" }) : answer(++queries));
   }) as unknown as typeof fetch;
-  return { calls, client: f3BigQuery({ account: ACCOUNT, fetch: send, retryAfterMs: 1, now: () => NOW }) };
+  return { calls, client: f3BigQuery({ account: ACCOUNT, f3: region.f3!, fetch: send, retryAfterMs: 1, now: () => NOW }) };
 }
 
 describe("F3 Nation's BigQuery", () => {
   it("gives the same workouts and attendance as the API does", async () => {
     const state = fixtureState();
-    const api = f3Nation({ key: "fake", fetch: fakeF3(state).fetch });
+    const api = f3Nation({ key: "fake", f3: region.f3!, fetch: fakeF3(state).fetch });
     // As event_info does: only active workouts that have a PAX count.
     const expected = (await api.events(FROM, TO)).filter((e) => e.isActive && e.seriesException !== "closed" && e.paxCount !== null);
     expect(expected.length).toBeGreaterThan(1);
@@ -71,7 +72,7 @@ describe("F3 Nation's BigQuery", () => {
     await expect(client.attendance(3)).rejects.toMatchObject({ name: "F3Error" });
   });
 
-  it("asks for Muletown and the given days only, with a spending limit and a read-only sign-in", async () => {
+  it("asks for this region and the given days only, with a spending limit and a read-only sign-in", async () => {
     const { client, calls } = fake(() => ok(undefined));
     expect(await client.events(FROM, TO)).toEqual([]);
     const [head, claims, signature] = (calls[0].init.body as URLSearchParams).get("assertion")!.split(".");
@@ -83,7 +84,7 @@ describe("F3 Nation's BigQuery", () => {
     expect(body.query).toContain("e.region_org_id = @region and e.start_date between @from and @to");
     expect(body.query.trim()).toMatch(/^select /);
     expect(body.queryParameters.map((p) => [p.name, p.parameterValue.value])).toEqual([
-      ["region", "35838"], ["from", FROM], ["to", TO],
+      ["region", String(region.f3!.regionOrgId)], ["from", FROM], ["to", TO],
     ]);
     expect(Number(body.maximumBytesBilled)).toBeLessThanOrEqual(5e9);
   });
@@ -117,7 +118,7 @@ describe("F3 Nation's BigQuery", () => {
     expect(refused).toMatchObject({ message: "F3 Nation's BigQuery refused the request.", detail: "BigQuery answered 403" });
     expect(refused.next).toContain("GOOGLE_SA_JSON");
 
-    const broken = await failure(f3BigQuery({ account: '{"private_key":"fake-secret"' }).events(FROM, TO));
+    const broken = await failure(f3BigQuery({ account: '{"private_key":"fake-secret"', f3: region.f3! }).events(FROM, TO));
     expect(JSON.stringify([broken.message, broken.detail, broken.next])).not.toContain("fake-secret");
   });
 });
@@ -128,5 +129,9 @@ describe("where attendance is read from", () => {
     expect(attendanceSource(keys).api).not.toBeNull();
     expect(attendanceSource({ F3_NATION_API_KEY: "fake", ATTENDANCE_SOURCE: "bigquery" })).toEqual({ api: null, missing: "GOOGLE_SA_JSON" });
     expect(attendanceSource({ GOOGLE_SA_JSON: ACCOUNT })).toEqual({ api: null, missing: "F3_NATION_API_KEY" });
+    // No F3 settings in the region file: whatever keys there are, it is not set up.
+    for (const env of [{}, { F3_NATION_API_KEY: "fake" }, { GOOGLE_SA_JSON: ACCOUNT, ATTENDANCE_SOURCE: "bigquery" }])
+      expect(attendanceSource(env, null)).toEqual({ api: null, missing: "f3" });
+    expect(missingKeyText("f3")).toBe("Attendance from F3 Nation is not set up for this region.");
   });
 });

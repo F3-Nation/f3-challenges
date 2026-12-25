@@ -19,7 +19,7 @@ import { getDb, type Db } from "@/db/client";
 import { activity, ledgerEntry } from "@/db/schema";
 
 export const metadata: Metadata = {
-  title: "Board | Iron Clad 2027",
+  title: "Board",
   robots: { index: false, follow: false },
 };
 

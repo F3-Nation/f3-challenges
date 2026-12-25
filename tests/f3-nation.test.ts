@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { region } from "@/app/lib/region";
 import * as f3 from "@/app/lib/f3-nation";
 import { apiBase, F3Error, f3FromEnv, f3Nation } from "@/app/lib/f3-nation";
 import { fakeF3, fixtureState, type FakeState } from "./helpers/fake-f3";
@@ -10,7 +11,7 @@ const FROM = "2033-02-01";
 const TO = "2033-02-14";
 
 const api = (fake: ReturnType<typeof fakeF3>, retryAfterMs = 1) =>
-  f3Nation({ key: KEY, fetch: fake.fetch, retryAfterMs });
+  f3Nation({ key: KEY, f3: region.f3!, fetch: fake.fetch, retryAfterMs });
 
 describe("the F3 Nation client", () => {
   it("has no write method: it exports no way to send anything but GET, and sends only GET", async () => {
@@ -19,9 +20,9 @@ describe("the F3 Nation client", () => {
     expect(source.match(/method:/g)).toEqual(["method:"]);
     expect(source).toMatch(/method: "GET"/);
     // The client offers two reads and nothing else.
-    const client = f3Nation({ key: KEY, fetch: fakeF3(fixtureState()).fetch });
+    const client = f3Nation({ key: KEY, f3: region.f3!, fetch: fakeF3(fixtureState()).fetch });
     expect(Object.keys(client).sort()).toEqual(["attendance", "events"]);
-    expect(Object.keys(f3).sort()).toEqual(["F3Error", "REGION_ORG_ID", "apiBase", "f3FromEnv", "f3Nation"]);
+    expect(Object.keys(f3).sort()).toEqual(["F3Error", "apiBase", "f3FromEnv", "f3Nation"]);
 
     const fake = fakeF3(fixtureState());
     await api(fake).events(FROM, TO);
@@ -37,13 +38,13 @@ describe("the F3 Nation client", () => {
     const [list, rows] = fake.calls;
     expect(list.url.origin + list.url.pathname).toBe("https://api.f3nation.com/v1/event-instance");
     expect(Object.fromEntries(list.url.searchParams)).toEqual({
-      regionOrgId: "35838", startDate: FROM, startDateTo: TO, pageSize: "100", pageIndex: "0",
+      regionOrgId: String(region.f3!.regionOrgId), startDate: FROM, startDateTo: TO, pageSize: "100", pageIndex: "0",
     });
     expect(rows.url.pathname).toBe("/v1/attendance/event-instance/820001");
     expect(rows.url.searchParams.get("isPlanned")).toBe("false");
     for (const c of fake.calls) {
       expect(c.headers.get("authorization")).toBe(`Bearer ${KEY}`);
-      expect(c.headers.get("client")).toBe("iron-clad");
+      expect(c.headers.get("client")).toBe(region.f3!.client);
     }
   });
 
@@ -67,7 +68,7 @@ describe("the F3 Nation client", () => {
       open--;
       return fake.fetch(input, init);
     };
-    const client = f3Nation({ key: KEY, fetch: slow });
+    const client = f3Nation({ key: KEY, f3: region.f3!, fetch: slow });
     await Promise.all(Array.from({ length: 17 }, () => client.attendance(820001)));
     expect(most).toBe(5);
     expect(fake.calls).toHaveLength(17);
@@ -95,7 +96,7 @@ describe("the F3 Nation client", () => {
     expect(String(error)).not.toContain(KEY);
     expect(fake.calls).toHaveLength(1);
 
-    const down = f3Nation({ key: KEY, fetch: () => Promise.reject(new Error(`boom ${KEY}`)), retryAfterMs: 1 });
+    const down = f3Nation({ key: KEY, f3: region.f3!, fetch: () => Promise.reject(new Error(`boom ${KEY}`)), retryAfterMs: 1 });
     const failed = (await down.events(FROM, TO).catch((e: unknown) => e)) as F3Error;
     expect(failed).toMatchObject({ message: "F3 Nation did not answer.", next: null });
     expect(failed.detail).toMatch(/^F3 Nation did not answer \/v1\/event-instance/);
@@ -154,5 +155,7 @@ describe("the F3 Nation client", () => {
     expect(f3FromEnv({})).toBeNull();
     expect(f3FromEnv({ F3_NATION_API_KEY: "  " })).toBeNull();
     expect(f3FromEnv({ F3_NATION_API_KEY: KEY })).not.toBeNull();
+    // A region with no F3 settings reads nothing, even with a key.
+    expect(f3FromEnv({ F3_NATION_API_KEY: KEY }, null)).toBeNull();
   });
 });

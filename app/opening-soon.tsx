@@ -1,4 +1,5 @@
 import { FormLink } from "./form-link";
+import { region } from "./lib/region";
 import type { SiteCopy } from "./lib/site-copy";
 
 export function OpeningSoon({ copy, formUrl }: { copy: SiteCopy["home"]; formUrl?: string | null }) {
@@ -10,10 +11,10 @@ export function OpeningSoon({ copy, formUrl }: { copy: SiteCopy["home"]; formUrl
           {/* The art carries the name and year; alt text keeps the heading for screen readers. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/iron-clad-2027.jpg"
-            alt="Iron Clad 2027"
-            width={1024}
-            height={1536}
+            src="/region/opening.jpg"
+            alt={region.challenge}
+            width={region.opening.width}
+            height={region.opening.height}
             className="mx-auto w-full max-w-xs"
           />
         </h1>
