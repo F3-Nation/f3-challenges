@@ -6,14 +6,14 @@ describe("wanted", () => {
   it("puts SSM_NAMES under the prefix and keeps SSM_EXTRA paths as given", () => {
     expect(
       wanted({
-        SSM_PREFIX: "/ironclad/staging/",
+        SSM_PREFIX: "/trailhead/staging/",
         SSM_NAMES: "DATABASE_URL BETTER_AUTH_SECRET",
-        SSM_EXTRA: "/ironclad/prod/DATABASE_URL",
+        SSM_EXTRA: "/trailhead/prod/DATABASE_URL",
       }),
     ).toEqual({
-      prefix: "/ironclad/staging/",
-      names: ["/ironclad/staging/DATABASE_URL", "/ironclad/staging/BETTER_AUTH_SECRET"],
-      extra: ["/ironclad/prod/DATABASE_URL"],
+      prefix: "/trailhead/staging/",
+      names: ["/trailhead/staging/DATABASE_URL", "/trailhead/staging/BETTER_AUTH_SECRET"],
+      extra: ["/trailhead/prod/DATABASE_URL"],
       everything: false,
     });
   });
@@ -35,14 +35,14 @@ describe("wanted", () => {
 describe("fill", () => {
   it("keys each value by the last path segment", () => {
     const found: Record<string, string> = {};
-    fill(found, [{ Name: "/ironclad/prod/OPS_SECRET", Value: "ops" }]);
+    fill(found, [{ Name: "/trailhead/prod/OPS_SECRET", Value: "ops" }]);
     expect(found).toEqual({ OPS_SECRET: "ops" });
   });
 
   it("uses an extra value only for a name the prefix did not supply", () => {
-    const extra = [{ Name: "/ironclad/prod/DATABASE_URL", Value: "prod" }];
+    const extra = [{ Name: "/trailhead/prod/DATABASE_URL", Value: "prod" }];
     const own: Record<string, string> = {};
-    fill(own, [{ Name: "/ironclad/staging/DATABASE_URL", Value: "staging" }]);
+    fill(own, [{ Name: "/trailhead/staging/DATABASE_URL", Value: "staging" }]);
     fill(own, extra);
     expect(own).toEqual({ DATABASE_URL: "staging" });
 

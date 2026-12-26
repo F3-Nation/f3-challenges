@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(fake, { recursive: true }));
 
-const held = () => existsSync(join(fake, "store/locks_ironclad-staging"));
+const held = () => existsSync(join(fake, "store/locks_trailhead-staging"));
 const calls = () => (existsSync(join(fake, "calls")) ? readFileSync(join(fake, "calls"), "utf8") : "");
 
 async function lock(command: string[], extra: Record<string, string> = {}) {
@@ -51,7 +51,7 @@ async function lock(command: string[], extra: Record<string, string> = {}) {
     REGION_CONFIG: "s3://state-bucket/config",
     ...extra,
   };
-  return exec("bash", [LOCK, "ironclad", "staging", ...command], { env }).then(
+  return exec("bash", [LOCK, "trailhead", "staging", ...command], { env }).then(
     (r) => ({ code: 0, out: r.stdout, err: r.stderr }),
     (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, out: e.stdout, err: e.stderr }),
   );
@@ -62,14 +62,14 @@ describe("region lock", () => {
     const seen = join(fake, "seen");
     const r = await lock(["bash", "-c", `ls ${fake}/store > ${seen}; echo ran`]);
     expect(r).toMatchObject({ code: 0, out: "ran\n" });
-    expect(readFileSync(seen, "utf8")).toContain("locks_ironclad-staging");
+    expect(readFileSync(seen, "utf8")).toContain("locks_trailhead-staging");
     expect(held()).toBe(false);
     expect(calls()).toContain("--if-none-match *");
   });
 
   it("records who, when and the commit in the lock", async () => {
     const copy = join(fake, "copy");
-    await lock(["bash", "-c", `cp ${fake}/store/locks_ironclad-staging ${copy}`]);
+    await lock(["bash", "-c", `cp ${fake}/store/locks_trailhead-staging ${copy}`]);
     const text = readFileSync(copy, "utf8");
     expect(text).toMatch(/^who: arn:aws:iam::000000000000:user\/tester$/m);
     expect(text).toMatch(/^when: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/m);
@@ -78,13 +78,13 @@ describe("region lock", () => {
 
   it("refuses a second taker, shows who holds it and runs nothing", async () => {
     mkdirSync(join(fake, "store"));
-    writeFileSync(join(fake, "store/locks_ironclad-staging"), "who: somebody else\n");
+    writeFileSync(join(fake, "store/locks_trailhead-staging"), "who: somebody else\n");
     const ran = join(fake, "ran");
     const r = await lock(["touch", ran]);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("ironclad-staging is locked");
+    expect(r.err).toContain("trailhead-staging is locked");
     expect(r.err).toContain("who: somebody else");
-    expect(r.err).toContain("aws s3api delete-object --bucket state-bucket --key locks/ironclad-staging --version-id ver-held");
+    expect(r.err).toContain("aws s3api delete-object --bucket state-bucket --key locks/trailhead-staging --version-id ver-held");
     expect(existsSync(ran)).toBe(false);
     expect(held()).toBe(true); // the other holder's lock is untouched
   });
@@ -96,7 +96,7 @@ describe("region lock", () => {
   });
 
   it("does not take the lock again inside itself", async () => {
-    const r = await lock(["echo", "inner"], { REGION_LOCK_HELD: "ironclad-staging" });
+    const r = await lock(["echo", "inner"], { REGION_LOCK_HELD: "trailhead-staging" });
     expect(r).toMatchObject({ code: 0, out: "inner\n" });
     expect(calls()).toBe("");
   });

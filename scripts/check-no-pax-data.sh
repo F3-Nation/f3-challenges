@@ -15,5 +15,5 @@ check "F3 Nation key" 'f3_[0-9a-f]{40,}'
 check "SendGrid key" 'SG\.[A-Za-z0-9_-]{16,}\.'
 check "Personal link" '/p/[A-Za-z0-9_-]{22}([^A-Za-z0-9_-]|$)'
 check "Database password" 'postgres(ql)?://[^:/ ]+:[^@ ]+@[^/ ]*neon\.tech'
-check "Email address" '[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail|icloud|me|shirepathsolutions)\.(com|net)'
+check "Email address" '[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail|icloud|me)\.(com|net)'
 exit "$bad"

@@ -2,9 +2,9 @@
 -- reader-grants.sql as ONE transaction, so any error leaves the old data.
 SET LOCAL lock_timeout = '15s';
 SET LOCAL client_min_messages = warning;
-SELECT set_config('ironclad.rows', :'rows', true) \g /dev/null
+SELECT set_config('app.rows', :'rows', true) \g /dev/null
 DO $$
-DECLARE saved text := current_setting('ironclad.rows'); now_rows bigint;
+DECLARE saved text := current_setting('app.rows'); now_rows bigint;
 BEGIN
   IF saved = 'missing' THEN RETURN; END IF;
   LOCK TABLE public.ledger_entry IN ACCESS EXCLUSIVE MODE;

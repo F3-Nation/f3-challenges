@@ -148,7 +148,7 @@ describe("the F3 Nation client", () => {
     expect(apiBase({})).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010/x" })).toBe("http://localhost:4010");
     expect(apiBase({ F3_NATION_API_URL: "http://127.0.0.1:4010" })).toBe("http://127.0.0.1:4010");
-    expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010", AWS_LAMBDA_FUNCTION_NAME: "ironclad-prod" })).toBe("https://api.f3nation.com");
+    expect(apiBase({ F3_NATION_API_URL: "http://localhost:4010", AWS_LAMBDA_FUNCTION_NAME: "trailhead-prod" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "https://evil.example.com" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "http://localhost.example.com" })).toBe("https://api.f3nation.com");
     expect(apiBase({ F3_NATION_API_URL: "not a url" })).toBe("https://api.f3nation.com");

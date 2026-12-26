@@ -7,7 +7,7 @@
 set -euo pipefail
 if [ "$#" -ne 1 ]; then echo "usage: bootstrap.sh <bucket>" >&2; exit 2; fi
 bucket="$1"
-[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=f3muletown" >&2; exit 2; }
+[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=my-region" >&2; exit 2; }
 export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
 
 account="$(aws sts get-caller-identity --query Account --output text)" || {

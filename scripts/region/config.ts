@@ -246,7 +246,7 @@ const isEnv = (s: string | undefined): s is Env => s === "staging" || s === "pro
 function where(io: Io) {
   const url = io.env.REGION_CONFIG;
   const m = url ? /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/([A-Za-z0-9._/-]+?)\/?$/.exec(url) : null;
-  if (!io.env.AWS_PROFILE) throw new Error("Set AWS_PROFILE to the profile for the region's AWS account, such as: export AWS_PROFILE=f3muletown. Nothing was changed.");
+  if (!io.env.AWS_PROFILE) throw new Error("Set AWS_PROFILE to the profile for the region's AWS account, such as: export AWS_PROFILE=my-region. Nothing was changed.");
   if (!m) throw new Error("Set REGION_CONFIG to where the region files live, such as: export REGION_CONFIG=s3://<state bucket>/config. Nothing was changed.");
   return { bucket: m[1], prefix: m[2] };
 }

@@ -21,7 +21,7 @@ const RUN = Date.now().toString(36);
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const mode = chooseMode();
-const tools = new Tools(mode, realpathSync(mkdtempSync(path.join(tmpdir(), "ironclad-backup-"))));
+const tools = new Tools(mode, realpathSync(mkdtempSync(path.join(tmpdir(), "backup-test-"))));
 
 // The scripts see the server at localhost. In the image that is always 5432.
 const port = mode === "local" ? BASE.port || "5432" : "5432";

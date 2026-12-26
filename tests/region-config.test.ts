@@ -41,11 +41,9 @@ describe("the example region", () => {
     expect(await checkFolder(join(REPO, "region"))).toEqual([]);
   });
 
-  it("is marked as the example, and tracks no Muletown values", () => {
+  it("is marked as the example", () => {
     expect(example("region.json").example).toBe(true);
     expect(example("season.json").example).toBe(true);
-    const all = ["region.json", "season.json", "stack.tfvars.json"].map((n) => readFileSync(join(REPO, "region", n), "utf8")).join("\n");
-    expect(all).not.toMatch(/muletown|iron ?clad|ironclad|141147250900/i);
     expect(example("stack.tfvars.json")).toMatchObject({ account_id: "000000000000" });
   });
 

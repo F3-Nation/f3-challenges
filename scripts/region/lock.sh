@@ -11,7 +11,7 @@ name="$1"; env="$2"; shift 2
 held="$name-$env"
 if [ "${REGION_LOCK_HELD:-}" = "$held" ]; then exec "$@"; fi
 
-[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=f3muletown" >&2; exit 2; }
+[ -n "${AWS_PROFILE:-}" ] || { echo "Set AWS_PROFILE to the region's AWS profile, such as: export AWS_PROFILE=my-region" >&2; exit 2; }
 case "${REGION_CONFIG:-}" in
   s3://*/*) bucket="${REGION_CONFIG#s3://}"; bucket="${bucket%%/*}" ;;
   *) echo "Set REGION_CONFIG to where the region files live, such as: export REGION_CONFIG=s3://<state bucket>/config" >&2; exit 2 ;;
