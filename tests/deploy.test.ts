@@ -23,7 +23,7 @@ const FAKES: Record<string, string> = {
   esac`,
   terraform: `case "$2" in
     plan) for a in "$@"; do case "$a" in -var-file=*) cp "\${a#-var-file=}" "$FAKE/planned" ;; esac; done ;;
-    show) echo "\${FAKE_PLAN:-{\\"resource_changes\\":[]\\}}" ;;
+    show) echo "$FAKE_PLAN" ;;
   esac`,
   curl: `echo '{"database":true}'`,
 };
@@ -52,6 +52,7 @@ async function deploy(extra: Record<string, string> = {}) {
     REGION_CONFIG: "s3://state-bucket/config",
     REGION_LOCK_HELD: "trailhead-staging",
     DEPLOY_PINNED: "abc123",
+    FAKE_PLAN: '{"resource_changes":[]}',
     ...extra,
   };
   return exec("bash", [join(fake, "src/scripts/deploy.sh"), "staging", "infra", "--yes"], { env }).then(

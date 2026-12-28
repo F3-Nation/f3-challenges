@@ -147,8 +147,9 @@ test("an AO that does not meet on the picked day is offered only after Show all 
   await page.goto("/log");
   const west = sheet(page).getByRole("button", { name: /^Fake AO West/ });
   const showAll = sheet(page).getByRole("button", { name: "Show all AOs" });
-  // Fake AO West meets Monday, Wednesday and Friday.
-  const off = dayBefore(localToday(BEHIND), (d) => ![1, 3, 5].includes(d));
+  // Fake AO West is the only AO off on these days. On Sunday Fake AO Central is
+  // off too, and takes the focus as the first one added.
+  const off = dayBefore(localToday(BEHIND), (d) => [2, 4, 6].includes(d));
 
   await pickDay(page, off);
   await aoRow(page).click();
