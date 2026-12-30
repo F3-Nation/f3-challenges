@@ -1,4 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { newRun } from "./tests/helpers/run-database";
+
+// The workers load this file too, and inherit the name set here first.
+process.env.E2E_RUN ??= newRun();
 
 // Browser tests on a production build (npm run test:e2e). One worker, so one
 // browser and one server run at a time.

@@ -12,7 +12,7 @@ import { chooseMode, passes, Tools } from "./helpers/pg-tools";
 // cases" in docs/runbook.md. It is never skipped: with no Postgres 18 tools and
 // no database container it fails and says what to install.
 
-const BASE = new URL(process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/f3_challenges_test");
+const BASE = new URL(process.env.TEST_DATABASE_URL!);
 const OWNER = { user: "bk_owner", password: "owner-pw" };
 const READER = { user: "backup_reader", password: "reader-pw" };
 const RUN = Date.now().toString(36);
@@ -118,6 +118,16 @@ async function checkDump(folder: string, restore: string) {
 
 const stateRows = (out: string) => out.split("\n").filter((l) => l.startsWith("rows: "));
 
+// Roles belong to the whole server, not to one database, and the scripts name
+// backup_reader themselves. So one run at a time does this file, and the next waits.
+let turn: Client | undefined;
+beforeAll(async () => {
+  const c = new Client({ connectionString: nodeUrl(SUPER, "postgres") });
+  await c.connect();
+  await c.query("select pg_advisory_lock(hashtext('backup.test.ts'))");
+  turn = c;
+}, 600_000);
+
 beforeAll(async () => {
   // Leftovers from a run that was stopped, so the roles can be made again.
   const old = await admin("postgres", (c) => c.query<{ datname: string }>("select datname from pg_database where datname like 'bk_test_%'"));
@@ -139,11 +149,13 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  if (!turn) return; // the roles are another run's
   for (const name of created) await admin("postgres", (c) => c.query(`drop database if exists ${name} with (force)`));
   await admin("postgres", async (c) => {
     await c.query(`drop role if exists ${READER.user}`);
     await c.query(`drop role if exists ${OWNER.user}`);
   }).catch(() => undefined);
+  await turn.end();
   rmSync(tools.host, { recursive: true, force: true });
 });
 

@@ -25,7 +25,7 @@ describe("pendingTags", () => {
 
 describe("lastApplied", () => {
   // The database tests/global-setup.ts rebuilds from db/migrations.
-  const url = process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/f3_challenges_test";
+  const url = process.env.TEST_DATABASE_URL!;
 
   it("finds nothing pending on a freshly migrated database", async () => {
     const applied = await lastApplied(url);
