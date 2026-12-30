@@ -45,7 +45,9 @@ export default async function PersonalLink({
           Continue as {found.name}
         </button>
       </form>
-      <p className="mt-4 text-sm text-ink-muted">
+      {/* A sign-in made in Slack's own browser stays there. */}
+      <p className="mt-4 text-sm font-semibold">Opened this inside Slack? Open it in Safari or Chrome first.</p>
+      <p className="mt-2 text-sm text-ink-muted">
         This link is yours alone. Anyone who has it can log as you.
       </p>
       <p className="mt-2 text-sm text-ink-muted">{seenText(Boolean(sheetId()))}</p>

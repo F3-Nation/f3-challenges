@@ -71,9 +71,9 @@ export default async function Scorecard() {
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">
               {name === "core" ? copy.core : copy.specials}
             </h2>
-            <ul className="mt-2 space-y-2">
+            <ul className="mt-1">
               {section(name).map(({ a, rule }) => (
-                <li key={a.id} className="flex items-start gap-3 rounded-xl border border-line bg-raised p-3">
+                <li key={a.id} className="flex items-start gap-3 border-b border-line py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{a.name}</p>
                     <p className="text-sm text-ink-muted">{countText({ ...rule, kind: a.kind, unit: a.unit })}</p>
@@ -89,9 +89,9 @@ export default async function Scorecard() {
 
       <section className="mt-8 lg:max-w-3xl">
         <h2 className="text-sm font-bold uppercase tracking-wide text-ink-muted">{copy.podium}</h2>
-        <ul className="mt-2 space-y-2 md:grid md:grid-cols-3 md:gap-3 md:space-y-0">
+        <ul className="mt-1 md:grid md:grid-cols-3 md:gap-x-12">
           {s.tiers.map((t) => (
-            <li key={t.name} className="flex items-center gap-3 rounded-xl bg-sunken p-3">
+            <li key={t.name} className="flex items-center gap-3 border-b border-line py-2.5">
               <Medal size={22} weight="fill" aria-hidden className="text-ink" />
               <span className="font-semibold">{t.name}</span>
               <span className="ml-auto">{t.points} points</span>

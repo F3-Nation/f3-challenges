@@ -113,7 +113,7 @@ export async function loadNotices(db: Db, s: Season | undefined, roster: RosterR
   if (signedOut)
     notices.push({
       words: `${signedOut} PAX ${signedOut === 1 ? "has" : "have"} not signed in yet`,
-      detail: "Make each a new link",
+      detail: "Remind them first. A new link stops the old one.",
       href: "/organizer/pax?show=signed-out",
     });
   if (s) {
