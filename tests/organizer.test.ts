@@ -26,7 +26,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 vi.mock("@/app/lib/email", () => ({ sendCode: vi.fn(() => Promise.resolve()) }));
 
 const { sendCode } = await import("@/app/lib/email");
-const { POST } = await import("@/app/api/auth/[...all]/route");
+const { GET, POST } = await import("@/app/api/auth/[...all]/route");
 const { requireOrganizer } = await import("@/app/lib/auth");
 const actions = await import("@/app/organizer/(signed-in)/actions");
 const { adjust } = await import("@/app/lib/adjust");
@@ -156,6 +156,39 @@ describe("organizer sign-in", () => {
     expect(sendCode).toHaveBeenCalledTimes(1);
     expect(vi.mocked(sendCode).mock.calls[0][0]).toBe(me.email);
     expect(await requireOrganizer()).toEqual({ actor: `org:${me.id}`, name: "Fake Organizer" });
+  });
+
+  it("offers a passkey only to a session from the last day, and always asks for the device's lock", async () => {
+    const options = (kind: string) =>
+      GET(
+        new Request(`${ORIGIN}/api/auth/passkey/generate-${kind}-options`, {
+          headers: { "x-forwarded-for": someAddress(), cookie: [...organizerJar].map(([k, v]) => `${k}=${v}`).join("; ") },
+        }),
+      );
+    organizerJar.clear();
+    expect((await options("register")).status).toBe(401);
+    expect(await (await options("authenticate")).json()).toMatchObject({ userVerification: "required" });
+
+    await signIn(me.email);
+    expect(await (await options("register")).json()).toMatchObject({
+      authenticatorSelection: { userVerification: "required", residentKey: "required" },
+    });
+    vi.setSystemTime(new Date(NOW.getTime() + 25 * 60 * 60 * 1000));
+    try {
+      const stale = await options("register");
+      expect(stale.status).toBe(403);
+      expect(await stale.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+    } finally {
+      vi.setSystemTime(NOW);
+    }
+  });
+
+  it("lets one address ask for passkey sign-in options 10 times a minute", async () => {
+    const from = someAddress();
+    const ask = () =>
+      GET(new Request(`${ORIGIN}/api/auth/passkey/generate-authenticate-options`, { headers: { "x-forwarded-for": from } }));
+    for (let i = 0; i < 10; i++) expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(429);
   });
 
   it("refuses a wrong code and sets no cookie", async () => {

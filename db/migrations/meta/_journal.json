@@ -85,6 +85,13 @@
       "when": 1798645673776,
       "tag": "0011_weigh_in",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798661848168,
+      "tag": "0012_dapper_network",
+      "breakpoints": true
     }
   ]
 }

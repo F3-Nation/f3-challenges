@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { syncShort, syncStatus } from "@/app/lib/attendance";
-import { requireOrganizer } from "@/app/lib/auth";
+import { myPasskeys, requireOrganizer } from "@/app/lib/auth";
 import { flagsOn } from "@/app/lib/flags";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { getDb } from "@/db/client";
+import { Passkeys } from "../passkeys";
 import { SignOut } from "../sign-out";
 import { tapRow } from "../styles";
 
@@ -27,9 +28,20 @@ async function attendanceDetail() {
   }
 }
 
+/** Null when they cannot be read, for the same reason. */
+async function passkeysOrNull() {
+  try {
+    return await myPasskeys();
+  } catch (e) {
+    console.error(`Passkeys: ${e instanceof Error ? e.name : "failed"}`);
+    return null;
+  }
+}
+
 export default async function More() {
   const { name } = await requireOrganizer();
   const flags = await flagsOn();
+  const passkeys = await passkeysOrNull();
   const pages = [
     { href: "/organizer/aos", name: "AOs", detail: "Names, days and Outposts" },
     { href: "/organizer/activity", name: "Activity", detail: "The latest entries, with who made them" },
@@ -55,6 +67,9 @@ export default async function More() {
       </ul>
       <div className="mt-6">
         <ThemeSwitch />
+      </div>
+      <div className="mt-6">
+        {passkeys ? <Passkeys saved={passkeys} /> : <p className="text-ink-muted">Your passkeys could not be read.</p>}
       </div>
       <div className="mt-6">
         <SignOut />
