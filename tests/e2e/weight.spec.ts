@@ -47,7 +47,9 @@ test("an organizer turns on weights for a one-tap special, and a PAX tracks thei
   // The seeded season is two weeks old, so the starting weight can change only today.
   await track.click();
   const panel = sheet(pax);
-  await expect(panel).toContainText("Only this page shows your weights, and anyone who opens your personal link can see them.");
+  await expect(panel).toContainText(
+    "Only this page shows your weights, and anyone who opens your personal link can see them. Others can see that you finished, and that your weights earned the points.",
+  );
   await expect(panel).toContainText("You can change it until the end of today. Then it is fixed.");
   const startBox = panel.getByLabel("Starting weight in pounds");
   const saveStart = panel.getByRole("button", { name: "Save starting weight" });

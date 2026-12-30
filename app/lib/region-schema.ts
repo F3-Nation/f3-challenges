@@ -121,10 +121,16 @@ export const StackFile = z
       })
       .nullable(),
     disposable: z.boolean({ error: "must be true or false" }),
+    // Here and not in region.json, which is built into the public JavaScript.
+    sheet_id: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/, "must be the long id in the Google Sheet's address, between /d/ and /edit").optional(),
   })
   .refine((s) => s.domain === s.zone_name || s.domain.endsWith(`.${s.zone_name}`), {
     path: ["domain"],
     error: "must be the zone name or a name under it",
+  })
+  .refine((s) => !s.sheet_id || (s.production && s.send_email && s.attendance_source === "bigquery"), {
+    path: ["sheet_id"],
+    error: 'needs production true, send_email true and attendance_source "bigquery", which loads the Google key',
   });
 export type StackFile = z.infer<typeof StackFile>;
 

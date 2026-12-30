@@ -29,6 +29,8 @@ const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
 const { loadLatestRows, loadPaxHistory } = await import("@/app/lib/organizer-view");
 const { loadPaxPage } = await import("@/app/lib/pax-view");
 const { getBoard } = await import("@/app/lib/board");
+const { buildTabs } = await import("@/app/lib/sheet");
+const { tabId } = await import("@/app/lib/sheet-url");
 
 const db = getDb();
 const tag = randomUUID().slice(0, 8);
@@ -459,6 +461,29 @@ describe("who can see a weight", () => {
     expect(seen).toContain("Weight goal reached.");
     for (const secret of SECRET) expect(seen).not.toContain(secret);
     expect(JSON.stringify(await loadWeights(db, me, SEASON, LATER))).toContain(SECRET[1]);
+  });
+
+  it("the Google Sheet copy holds none, whether weights or a tap paid, or a correction took the points back", async () => {
+    const id = await special();
+    const [{ name }] = await db.select().from(activity).where(eq(activity.id, id));
+    const [byWeight, byTap, corrected, again] = [await newPax(), await newPax(), await newPax(), await newPax()];
+    for (const me of [byWeight, byTap, corrected, again]) must(await start(me, id, SECRET[0]));
+    must(await tap(byTap, id, "2074-02-05"));
+    for (const me of [byWeight, byTap, corrected, again]) must(await weigh(me, id, "2074-02-10", SECRET[1]));
+    for (const me of [byTap, corrected, again]) must(await weigh(me, id, "2074-02-10", "230.4"));
+    must(await weigh(again, id, "2074-02-12", SECRET[2]));
+
+    const [s] = await db.select().from(season).where(eq(season.id, SEASON));
+    const tabs = await buildTabs(db, s);
+    // Under the tab's four heading rows: Date, What, AO, Amount, Points, Entered.
+    const rows = (paxId: string) => tabs.find((t) => t.id === tabId(paxId))!.rows.slice(4);
+    const undone = ["", "Undone entry", "", "", 0, ""];
+    const automatic = expect.stringMatching(/, automatic$/) as string;
+    expect(rows(byWeight)).toEqual([["2074-02-10", name, "", "", 10, automatic]]);
+    expect(rows(byTap)).toEqual([["2074-02-05", name, "", "", 10, expect.stringMatching(/, in the app$/)]]);
+    expect(rows(corrected)).toEqual([undone]);
+    expect(rows(again)).toEqual([undone, ["2074-02-12", name, "", "", 10, automatic]]);
+    for (const secret of [...SECRET, "230.4", "Weight goal reached", "Below the goal"]) expect(JSON.stringify(tabs)).not.toContain(secret);
   });
 
   it("a failed save names no weight, so none reaches the server's log", async () => {

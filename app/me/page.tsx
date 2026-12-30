@@ -12,10 +12,11 @@ import { GOAL_COOKIE, plateLine, wingFill } from "@/app/lib/path";
 import { loadPathView } from "@/app/lib/path-view";
 import { aosPosted, statsOf } from "@/app/lib/pax-stats";
 import { currentPax } from "@/app/lib/pax-session";
-import { LIST_SEEN } from "@/app/lib/privacy";
+import { listSeenText } from "@/app/lib/privacy";
 import { googleReminderUrl, reminderOpen } from "@/app/lib/reminder";
 import { region } from "@/app/lib/region";
 import { lineSlugs } from "@/app/lib/season";
+import { sheetId, sheetUrl } from "@/app/lib/sheet-url";
 import { siteOrigin } from "@/app/lib/site";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
@@ -42,6 +43,7 @@ export default async function Me() {
   const who = await currentPax();
   if (!who) redirect("/connect");
   const db = getDb();
+  const sheet = sheetId();
   const goalCookie = (await cookies()).get(GOAL_COOKIE)?.value;
   const [history, path, { me: copy }] = await Promise.all([
     loadHistory(db, who.id),
@@ -69,6 +71,19 @@ export default async function Me() {
         <li className="border-b border-line">
           <MoreLink href="/scorecard" name="Scorecard" detail="Every way to earn points" />
         </li>
+        {sheet && who.status === "active" && (
+          <li className="border-b border-line">
+            <a href={sheetUrl(sheet, who.id)} target="_blank" rel="noreferrer" className={MORE_ROW}>
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                Your tab in the Google Sheet
+                <span className="block text-sm font-normal text-ink-muted">
+                  Updates about every 30 minutes. Something wrong? Comment there and organizers get an email. Your Google name shows on a comment.
+                </span>
+              </span>
+              <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+            </a>
+          </li>
+        )}
         <li className="border-b border-line py-3">
           <ThemeSwitch />
         </li>
@@ -134,7 +149,7 @@ export default async function Me() {
             )}
             <div>
               <History heading={copy.history}>
-                <p className="mt-1 text-sm text-ink-muted">{LIST_SEEN}</p>
+                <p className="mt-1 text-sm text-ink-muted">{listSeenText(Boolean(sheet))}</p>
                 {days.length === 0 && <p className="mt-2">{copy.historyEmpty}</p>}
                 {days.slice(0, RECENT_SHOWN).map(([day, rows]) => (
                   <HistoryDay key={day} day={day} rows={rows} />

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { findPax, signInPhone } from "@/app/lib/pax-session";
-import { SEEN } from "@/app/lib/privacy";
+import { seenText } from "@/app/lib/privacy";
 import { region } from "@/app/lib/region";
+import { sheetId } from "@/app/lib/sheet-url";
 import { getDb } from "@/db/client";
 
 // Slack and iMessage fetch this page to build a preview. Nothing here may
@@ -47,7 +48,7 @@ export default async function PersonalLink({
       <p className="mt-4 text-sm text-ink-muted">
         This link is yours alone. Anyone who has it can log as you.
       </p>
-      <p className="mt-2 text-sm text-ink-muted">{SEEN}</p>
+      <p className="mt-2 text-sm text-ink-muted">{seenText(Boolean(sheetId()))}</p>
     </main>
   );
 }

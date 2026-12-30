@@ -7,6 +7,16 @@ export async function sendCode(to: string, code: string, signal?: AbortSignal): 
     console.log(`Organizer sign-in code: ${code}`);
     return;
   }
+  await send(
+    [to],
+    `${code} is your ${region.shortName} sign-in code`,
+    `Your ${region.shortName} organizer code is ${code}. It works for 10 minutes. If you did not ask for it, ignore this email.`,
+    signal,
+  );
+}
+
+/** One plain-text email, with a separate copy for each address, so nobody sees the others. */
+export async function send(to: string[], subject: string, text: string, signal?: AbortSignal): Promise<void> {
   const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     signal,
@@ -15,19 +25,14 @@ export async function sendCode(to: string, code: string, signal?: AbortSignal): 
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      personalizations: [{ to: [{ email: to }] }],
+      personalizations: to.map((email) => ({ to: [{ email }] })),
       from: { email: process.env.SENDGRID_FROM_EMAIL, name: region.challenge },
-      subject: `${code} is your ${region.shortName} sign-in code`,
+      subject,
       tracking_settings: {
         click_tracking: { enable: false, enable_text: false },
         open_tracking: { enable: false },
       },
-      content: [
-        {
-          type: "text/plain",
-          value: `Your ${region.shortName} organizer code is ${code}. It works for 10 minutes. If you did not ask for it, ignore this email.`,
-        },
-      ],
+      content: [{ type: "text/plain", value: text }],
     }),
   });
   if (!res.ok) throw new Error(`SendGrid answered ${res.status}`);
