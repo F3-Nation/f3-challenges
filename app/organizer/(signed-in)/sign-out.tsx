@@ -10,7 +10,7 @@ export function SignOut() {
       type="button"
       onClick={() => {
         void authClient.signOut().finally(() => {
-          router.push("/organizer/sign-in");
+          router.push("/organizer/sign-in?signed-out");
           router.refresh();
         });
       }}
