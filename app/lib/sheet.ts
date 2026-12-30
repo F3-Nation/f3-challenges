@@ -238,9 +238,12 @@ export async function copyToSheet(db: Db, call: Google, sheetId: string, now = n
   const api = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
   const meta = Meta.parse(await call("Google Sheets", `${api}?fields=sheets.properties(sheetId,title)`));
   const existing = meta.sheets.map(({ properties: p }) => ({ id: p.sheetId, title: p.title }));
-  // A tab someone deleted comes back empty, so it is written again too.
+  // A tab someone deleted comes back empty, so it is written again too. Saved
+  // first, so it is still written if this run stops after adding the empty tab.
   const there = new Set(existing.map((e) => e.id));
-  const changed = tabs.filter((t) => differs(t) || !there.has(t.id));
+  for (const t of tabs) if (!there.has(t.id)) delete done[t.id];
+  await mark(db, COPY_JOB, JSON.stringify({ key, tabs: done }));
+  const changed = tabs.filter(differs);
   await call("Google Sheets", `${api}:batchUpdate`, { requests: tabRequests(existing, tabs, gone) });
   for (let i = 0; i < changed.length; i += TABS_PER_WRITE) {
     const some = changed.slice(i, i + TABS_PER_WRITE);

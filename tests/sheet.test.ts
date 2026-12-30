@@ -144,6 +144,10 @@ describe("a small change", () => {
     there.delete(tabId(A));
     await credit(db, { paxId: extra, activityId: `act-${tag}`, source: "pax", actor: `pax:${extra}`, day: "2041-03-03", requestId: randomUUID() }, NOW);
     written.length = 0;
+    // The first try adds the empty tab and then fails. The next one still fills it.
+    const failing: Google = (w, u, body) => (JSON.stringify(body ?? "").includes("updateCells") ? Promise.reject(new Error("no")) : call(w, u, body));
+    await expect(copyToSheet(db, failing, SHEET, NOW)).rejects.toThrow("no");
+    expect(there.has(tabId(A))).toBe(true);
     expect((await copyToSheet(db, call, SHEET, NOW)).wrote).toBe(3);
     expect(written).toContain(tabId(A));
   });

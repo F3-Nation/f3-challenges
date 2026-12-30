@@ -263,7 +263,7 @@ With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Goo
 - An edit made by hand is overwritten at that tab's next change, or the next day. Fix points on the organizer pages.
 - Hiding a PAX deletes their tab and its comments at the next run. If it is urgent, delete the tab by hand too. Tabs the app did not make are left alone.
 - To look: `aws logs tail "/aws/lambda/$APP-cron" --since 2h`. Each run logs `sheet answered 200` with counts. The alarm `$APP-sheet-failed` goes off after 3 failed runs out of 4.
-- To pause it, disable the `$APP-sheet` schedule. The next infrastructure deploy turns it on again. To stop it, turn off link sharing on the Sheet if PAX should no longer read it, take `sheet_id` out of `stack.tfvars.json`, push and deploy.
+- To pause it, disable the `$APP-sheet` schedule. Any `deploy.sh prod` turns it on again. To stop it, turn off link sharing on the Sheet if PAX should no longer read it, take `sheet_id` out of `stack.tfvars.json`, push and deploy.
 
 ## 6 Pack and Gauntlet awards
 
