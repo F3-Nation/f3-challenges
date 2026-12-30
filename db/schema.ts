@@ -385,6 +385,27 @@ export const verification = pgTable("verification", {
   updatedAt: at().notNull().defaultNow(),
 });
 
+/** An organizer's passkeys, for signing in without an emailed code. Holds public keys only. */
+export const passkey = pgTable(
+  "passkey",
+  {
+    id: text().primaryKey(),
+    name: text(),
+    publicKey: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialID: text().notNull().unique(),
+    counter: integer().notNull(),
+    deviceType: text().notNull(),
+    backedUp: boolean().notNull(),
+    transports: text(),
+    createdAt: at(),
+    aaguid: text(),
+  },
+  (t) => [index("passkey_user_idx").on(t.userId)],
+);
+
 export const rateLimit = pgTable("rate_limit", {
   id: text().primaryKey(),
   key: text().notNull().unique(),

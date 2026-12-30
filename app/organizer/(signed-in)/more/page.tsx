@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { syncShort, syncStatus } from "@/app/lib/attendance";
-import { requireOrganizer } from "@/app/lib/auth";
+import { myPasskeys, requireOrganizer } from "@/app/lib/auth";
 import { flagsOn } from "@/app/lib/flags";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { ThemeSwitch } from "@/app/theme-switch";
 import { getDb } from "@/db/client";
+import { Passkeys } from "../passkeys";
 import { SignOut } from "../sign-out";
 import { tapRow } from "../styles";
 
@@ -55,6 +56,9 @@ export default async function More() {
       </ul>
       <div className="mt-6">
         <ThemeSwitch />
+      </div>
+      <div className="mt-6">
+        <Passkeys saved={await myPasskeys()} />
       </div>
       <div className="mt-6">
         <SignOut />

@@ -85,6 +85,25 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
     }
   }
 
+  async function signInWithPasskey() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: failed } = await authClient.signIn.passkey();
+      if (failed) {
+        // Closing the device's own box needs no message.
+        if (!("code" in failed) || failed.code !== "AUTH_CANCELLED") setError("That passkey did not work. Use an emailed code.");
+        return;
+      }
+      router.replace("/organizer");
+      router.refresh();
+    } catch {
+      setError("That did not work. Check your signal and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (step === "email")
     return (
       <form onSubmit={(e) => void sendCode(e)} className="mt-4">
@@ -102,6 +121,9 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
         />
         <button type="submit" disabled={busy} className={button}>
           {busy ? "Sending" : "Send me a code"}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void signInWithPasskey()} className={plainButton}>
+          Use a passkey
         </button>
         {error && (
           <p role="alert" className="mt-3 font-semibold text-danger-ink">

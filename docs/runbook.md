@@ -271,6 +271,8 @@ export DATABASE_URL
 npm run -s organizer:add
 ```
 
+An organizer can add a passkey under More, within a day of signing in, and then sign in without a code. The emailed code keeps working. For a lost phone, sign in with a code and remove its passkey under More.
+
 ## The Google Sheet
 
 With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Google Sheet every 30 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`), at most once an hour. The app never reads points back from the Sheet.
