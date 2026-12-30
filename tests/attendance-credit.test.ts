@@ -697,6 +697,28 @@ describe("Credit back", () => {
       expect(await held()).toMatchObject([{ rows: 11, acceptedAt: null, workouts: [{ day: D("02-18") }] }]);
     });
 
+    it("an acceptance does not cover the same PAX at the same workout on another day or at another AO", async () => {
+      const crowd = await Promise.all(Array.from({ length: MAX_REMOVALS + 1 }, () => newPax()));
+      workouts = { 1: { at: "north", day: D("01-20"), who: crowd.map((p) => [p, "pax"]) } };
+      await setMode("shadow");
+      await night(D("01-20"));
+      workouts = {};
+      vi.setSystemTime(evening(D("02-20")));
+      expect(await preview(D("01-15"))).toEqual(REFUSED);
+      await accept((await held())[0].fingerprint);
+      await setMode("on");
+      // The workout comes back, moved, is credited, and is deleted again.
+      workouts = { 1: { at: "south", day: D("02-19"), who: crowd.map((p) => [p, "pax"]) } };
+      expect(await ran(D("02-20"))).toMatchObject({ credited: 11 });
+      workouts = {};
+      expect(await night(D("02-21"))).toMatchObject({ status: 502 });
+      expect(await live(crowd[0])).toContain("post 02-19 south f3nation");
+      const waiting = (await held()).filter((h) => !h.acceptedAt);
+      expect(waiting).toMatchObject([{ rows: 11, workouts: [{ day: D("02-19") }] }]);
+      await accept(waiting[0].fingerprint);
+      expect(await ran(D("02-21"))).toMatchObject({ voided: 11 });
+    });
+
     it("a good run drops a hold from before the season, which no run covers", async () => {
       await db.insert(attendanceHold).values({ fingerprint: "0".repeat(64), rows: 11, workouts: [{ aoName: "Fake AO", day: "2054-11-30", rows: 11 }] });
       await ran(D("01-20"));

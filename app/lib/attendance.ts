@@ -207,11 +207,15 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
 
 type Gone = Key & { aoId: string; eventDate: string };
 
-/** The same set of rows gives the same hash, in any order. */
-export const fingerprintOf = (rows: Key[]) =>
-  createHash("sha256").update(rows.map(keyOf).sort().join("\n")).digest("hex");
+/**
+ * The same set of rows gives the same hash, in any order. The AO and day are in
+ * it, because an organizer accepts a workout by the AO and day on the page, and
+ * F3 Nation can move that workout.
+ */
+const fingerprintOf = (rows: Gone[]) =>
+  createHash("sha256").update(rows.map((r) => `${keyOf(r)}|${r.aoId}|${r.eventDate}`).sort().join("\n")).digest("hex");
 
-async function accepted(tx: Tx, gone: Key[]): Promise<boolean> {
+async function accepted(tx: Tx, gone: Gone[]): Promise<boolean> {
   const [held] = await tx.select({ at: attendanceHold.acceptedAt }).from(attendanceHold).where(eq(attendanceHold.fingerprint, fingerprintOf(gone)));
   return Boolean(held?.at);
 }

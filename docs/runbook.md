@@ -270,6 +270,8 @@ To turn it on, all of these must be true. The page refuses On until the first is
 2. At least 90% of the posts linked PAX logged themselves, at workouts with a filed backblast, have a matching attendance row. Ask 8 to 10 PAX, across at least 3 AOs, about every mismatch.
 3. PAX were told that backblasts will credit posts.
 
+Good runs count only from the deploy of the version that counts them, so have it live, with the season in Shadow, by the season's first day. Otherwise On can open later.
+
 Then, on the Attendance page: press "Preview credits", which changes no points, and compare it with the shadow numbers. Set the mode to On, preview again, press "Credit back", and check three PAX's histories with them. Both go through the season in pieces of about 14 days, and a second press adds nothing.
 
 To stop, set the mode to Off or Shadow. Credits stay. On opens again after 7 more days in Shadow. With less than 7 days to the last day to log there is no time for that, so a stop is final for the season, and the page says so before you save. PAX and organizers can still log by hand until logging closes.
