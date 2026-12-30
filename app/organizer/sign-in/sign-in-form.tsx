@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { authClient } from "@/app/lib/auth-client";
 import { passkeyCancelled } from "@/app/lib/passkey-cancelled";
+import { passkeyHere, signInWithPasskey } from "@/app/lib/passkey-device";
 import { readSignInLink } from "@/app/lib/sign-in-link";
 
 const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
@@ -41,6 +42,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
+    touched.current = true;
     setBusy(true);
     setSending(true);
     setError(null);
@@ -65,6 +67,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
+    touched.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -80,7 +83,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
         return;
       }
       // Replaced, so Back never returns to a used code.
-      router.replace("/organizer");
+      router.replace("/organizer/passkey");
       router.refresh();
     } catch {
       setError("That did not send. Check your signal and try again.");
@@ -89,23 +92,49 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
     }
   }
 
-  async function signInWithPasskey() {
+  // Set at the first tap: from then on, a passkey that was opened unasked says nothing.
+  const touched = useRef(false);
+  const finishPasskey = useCallback(
+    ({ error: failed }: Awaited<ReturnType<typeof signInWithPasskey>>, asked: boolean) => {
+      if (!failed) {
+        router.replace("/organizer");
+        router.refresh();
+      }
+      // Opened unasked, only the site's own refusal is worth a message: some browsers want a tap first.
+      else if (failed.status === 401 || (asked && !passkeyCancelled(failed))) setError("That passkey did not work. Use an emailed code.");
+    },
+    [router],
+  );
+
+  async function passkeyTapped() {
+    touched.current = true;
     setBusy(true);
     setError(null);
     try {
-      const { error: failed } = await authClient.signIn.passkey();
-      if (failed) {
-        if (!passkeyCancelled(failed)) setError("That passkey did not work. Use an emailed code.");
-        return;
-      }
-      router.replace("/organizer");
-      router.refresh();
+      finishPasskey(await signInWithPasskey(), true);
     } catch {
       setError("That did not work. Check your signal and try again.");
     } finally {
       setBusy(false);
     }
   }
+
+  // A device where a passkey worked before is asked for it at once. Not after an
+  // emailed link, and not right after Sign out.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    // Read from the address: the first render of a page from the server has no link yet.
+    const { hash, search } = window.location;
+    if (readSignInLink(hash) || new URLSearchParams(search).has("signed-out") || !passkeyHere()) return;
+    signInWithPasskey().then(
+      (result) => {
+        if (!result.error || !touched.current) finishPasskey(result, false);
+      },
+      () => undefined, // No signal: the page is still there to use.
+    );
+  }, [finishPasskey]);
 
   if (step === "email")
     return (
@@ -125,7 +154,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
         <button type="submit" disabled={busy} className={button}>
           {sending ? "Sending" : "Send me a code"}
         </button>
-        <button type="button" disabled={busy} onClick={() => void signInWithPasskey()} className={plainButton}>
+        <button type="button" disabled={busy} onClick={() => void passkeyTapped()} className={plainButton}>
           Use a passkey
         </button>
         {error && (
