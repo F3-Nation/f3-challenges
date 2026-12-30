@@ -135,8 +135,8 @@ export async function expectRingClearsLabel(field: Locator) {
   expect(gap).toBeGreaterThan(-0.5); // a rounded pixel, not the 4 px ring
 }
 
-/** Signs in as an organizer through the sign-in page, with the code the server printed. */
-export async function signInOrganizer(page: Page, email: string) {
+/** Asks for an organizer sign-in code, and returns the one the server printed. */
+export async function askForCode(page: Page, email: string): Promise<string> {
   await page.goto("/organizer/sign-in");
   const before = output.length;
   await page.getByLabel("Email").fill(email);
@@ -146,7 +146,12 @@ export async function signInOrganizer(page: Page, email: string) {
   await expect
     .poll(() => (code = /Organizer sign-in code: (\d+)/.exec(output.slice(before))?.[1]), { timeout: 10_000 })
     .toBeTruthy();
-  await page.getByLabel("Code").fill(code!);
+  return code!;
+}
+
+/** Signs in as an organizer through the sign-in page, with the code the server printed. */
+export async function signInOrganizer(page: Page, email: string) {
+  await page.getByLabel("Code").fill(await askForCode(page, email));
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/organizer");
 }

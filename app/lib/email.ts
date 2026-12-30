@@ -1,4 +1,6 @@
 import { region } from "./region";
+import { signInLink } from "./sign-in-link";
+import { siteOrigin } from "./site";
 
 // SendGrid over plain fetch. Only SEND_EMAIL=1 sends; anything else (local runs,
 // staging) prints the code instead, so it needs no key.
@@ -10,7 +12,7 @@ export async function sendCode(to: string, code: string, signal?: AbortSignal): 
   await send(
     [to],
     `${code} is your ${region.shortName} sign-in code`,
-    `Your ${region.shortName} organizer code is ${code}. It works for 10 minutes. If you did not ask for it, ignore this email.`,
+    `Your ${region.shortName} organizer code is ${code}. Or open this link and tap Sign in:\n\n${signInLink(siteOrigin(), to, code)}\n\nBoth work for 10 minutes, once. If you did not ask for this, ignore this email.`,
     signal,
   );
 }

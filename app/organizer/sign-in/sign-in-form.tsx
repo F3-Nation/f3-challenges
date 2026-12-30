@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/app/lib/auth-client";
+import { readSignInLink } from "@/app/lib/sign-in-link";
 
 const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
 const button = "mt-4 min-h-11 w-full rounded-xl bg-accent px-5 font-semibold text-on-accent disabled:opacity-60";
@@ -14,11 +15,23 @@ const TRIES = 3;
 const DEAD_CODE = "That code has had 3 wrong tries and no longer works. Press Send a new code.";
 const WAIT = "Too many tries. Wait a minute, then enter the code again.";
 
+const onHashChange = (changed: () => void) => {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
+
+/** Starts over when an emailed link opens in a tab that already shows this page. */
 export function SignInForm() {
+  const hash = useSyncExternalStore(onHashChange, () => window.location.hash, () => "");
+  return <Form key={hash} link={readSignInLink(hash)} />;
+}
+
+function Form({ link }: { link: { email: string; code: string } | null }) {
   const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [email, setEmail] = useState(link?.email ?? "");
+  const [code, setCode] = useState(link?.code ?? "");
+  const [step, setStep] = useState<"email" | "code">(link ? "code" : "email");
+  const [fromLink, setFromLink] = useState(link !== null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Wrong tries on the code sent last.
@@ -36,6 +49,7 @@ export function SignInForm() {
       else {
         setStep("code");
         setCode("");
+        setFromLink(false);
         setWrong(0);
       }
     } catch {
@@ -61,7 +75,8 @@ export function SignInForm() {
         }
         return;
       }
-      router.push("/organizer");
+      // Replaced, so Back never returns to a used code.
+      router.replace("/organizer");
       router.refresh();
     } catch {
       setError("That did not send. Check your signal and try again.");
@@ -98,7 +113,9 @@ export function SignInForm() {
 
   return (
     <form onSubmit={(e) => void signIn(e)} className="mt-4">
-      <p role="status">If that address is on the list, a code is on its way.</p>
+      <p role="status" className="wrap-anywhere">
+        {fromLink ? `Signing in as ${email}.` : "If that address is on the list, a code is on its way."}
+      </p>
       <label htmlFor="code" className="mt-4 block text-sm font-semibold">
         Code
       </label>
