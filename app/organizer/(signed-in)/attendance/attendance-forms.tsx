@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { keyChecks, type Candidate } from "@/app/lib/attendance-checks";
-import { shortDay } from "@/app/lib/log-lines";
+import type { CreditPreview } from "@/app/lib/attendance-credit";
+import { monthDay, shortDay } from "@/app/lib/log-lines";
 import { CopyLink } from "../copy-link";
 import { OrgForm } from "../org-form";
 import { Select } from "../select";
@@ -10,12 +11,15 @@ import { field, labelClass } from "../styles";
 import {
   acceptRemovalsAction,
   addF3PaxAction,
+  creditBackAction,
   findF3NamesAction,
   keyTestAction,
   linkPaxAction,
+  previewCreditsAction,
   runSyncAction,
   setModeAction,
   unlinkPaxAction,
+  type PieceDone,
 } from "./actions";
 
 type RosterPax = { id: string; name: string };
@@ -33,7 +37,7 @@ export function RunNow({ off }: { off: string | null }) {
       done={(r) => (
         <p role="status" className="font-semibold text-ok-ink">
           Done. {workoutsText(r.workouts)}, {r.added} new {r.added === 1 ? "row" : "rows"}
-          {r.removed > 0 && `, ${r.removed} removed`}.
+          {r.removed > 0 && `, ${r.removed} removed`}.{r.credits && ` ${r.credits}`}
         </p>
       )}
     >
@@ -46,16 +50,138 @@ export function RunNow({ off }: { off: string | null }) {
   );
 }
 
-/** Off or shadow. Phase 11 adds on. A closed select cannot wrap, so each choice fits a phone. */
-export function ModeForm({ seasonId, mode }: { seasonId: string; mode: "off" | "shadow" }) {
+type Mode = "off" | "shadow" | "on";
+
+/** `notYet` says why On cannot be picked. The server checks again. A closed select cannot wrap, so each choice fits a phone. */
+export function ModeForm({ seasonId, mode, notYet }: { seasonId: string; mode: Mode; notYet: string | null }) {
+  const [picked, setPicked] = useState<Mode>(mode);
+  const question =
+    picked === mode
+      ? undefined
+      : picked === "on"
+        ? "Turn On? From the next run, posts and Qs are credited from the last 14 days of backblasts. PAX should know first."
+        : mode === "on"
+          ? "Stop crediting? Credits already given stay. On opens again after 7 more days in Shadow."
+          : undefined;
   return (
-    <OrgForm action={setModeAction} label="Save mode" outline>
+    <OrgForm action={setModeAction} label="Save mode" outline confirm={question}>
       <input type="hidden" name="seasonId" value={seasonId} />
-      <Select id="autopilot-mode" name="mode" label="Mode" defaultValue={mode}>
+      <Select
+        id="autopilot-mode"
+        name="mode"
+        label="Mode"
+        defaultValue={mode}
+        onChange={(e) => setPicked(e.target.value as Mode)}
+        aria-describedby={notYet ? "on-not-yet" : undefined}
+      >
         <option value="off">Off: the sync does nothing</option>
         <option value="shadow">Shadow: record only, no points</option>
+        <option value="on" disabled={notYet !== null}>
+          On: credit posts and Qs
+        </option>
       </Select>
+      {notYet && (
+        <p id="on-not-yet" className="text-sm text-ink-muted">
+          {notYet}
+        </p>
+      )}
     </OrgForm>
+  );
+}
+
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/**
+ * Credits the season so far from its backblasts. The preview comes first and
+ * changes nothing; only then does the button that credits show. Each press asks
+ * the server for one piece of the season at a time, so no request runs long.
+ */
+export function CreditBack({ seasonId, startsOn, on }: { seasonId: string; startsOn: string; on: boolean }) {
+  const [pending, start] = useTransition();
+  const [at, setAt] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ text: string; credits: number } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const message = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pending && (preview || said)) message.current?.focus();
+  }, [pending, preview, said]);
+
+  /** Every piece in order, or null once one of them has failed and said why. */
+  async function each<T extends { ok: true }>(action: (_: unknown, form: FormData) => Promise<PieceDone<T>>): Promise<T[] | null> {
+    const done: T[] = [];
+    try {
+      for (let from: string | null = startsOn; from; ) {
+        setAt(from);
+        const form = new FormData();
+        form.set("seasonId", seasonId);
+        form.set("from", from);
+        const r: PieceDone<T> = await action(null, form);
+        if (!r.ok) {
+          setSaid({ ok: false, text: `From ${shortDay(from)}: ${r.reason}` });
+          return null;
+        }
+        done.push(r);
+        from = r.next;
+      }
+      return done;
+    } catch {
+      setSaid({ ok: false, text: "That did not finish. Check your signal and press the button again. Nothing counts twice." });
+      return null;
+    }
+  }
+
+  const look = () =>
+    start(async () => {
+      setPreview(null);
+      setSaid(null);
+      const pieces = await each(previewCreditsAction);
+      if (!pieces) return;
+      const sum = (of: (p: CreditPreview) => number) => pieces.reduce((n, p) => n + of(p), 0);
+      const [posts, qs, takenBack] = [sum((p) => p.posts), sum((p) => p.qs), sum((p) => p.takenBack)];
+      const pax = new Set(pieces.flatMap((p) => p.pax)).size;
+      const text = posts + qs
+        ? `It would add ${count(posts + qs, "credit")} for ${pax} PAX: ${count(posts, "post")} and ${count(qs, "Q")}, ${count(sum((p) => p.points), "point")}.`
+        : "It would add nothing.";
+      setPreview({ credits: posts + qs, text: takenBack ? `${text} It would take back ${takenBack}.` : text });
+    });
+
+  const run = () =>
+    start(async () => {
+      setSaid(null);
+      const pieces = await each(creditBackAction);
+      if (!pieces) return;
+      const pax = new Set(pieces.flatMap((p) => p.pax)).size;
+      const failed = pieces.reduce((n, p) => n + p.failed, 0);
+      setPreview(null);
+      setSaid({
+        ok: failed === 0,
+        text: `Added ${count(pieces.reduce((n, p) => n + p.credited, 0), "credit")} for ${pax} PAX.${failed ? " Some PAX could not be credited. Run it again: nothing counts twice." : ""}`,
+      });
+    });
+
+  const button = "min-h-11 max-w-full rounded-xl border-2 border-line-strong px-5 font-semibold wrap-anywhere disabled:opacity-60";
+  return (
+    <div className="space-y-3" aria-busy={pending}>
+      <button type="button" disabled={pending} onClick={look} className={button}>
+        Preview credits
+      </button>
+      <div ref={message} tabIndex={-1} className="space-y-1">
+        <p role="status" className={said?.ok ? "font-semibold text-ok-ink" : "font-semibold"}>
+          {pending ? `Reading backblasts from ${at ? shortDay(at) : "the start"}` : said?.ok ? said.text : (preview?.text ?? "")}
+        </p>
+        {!pending && said && !said.ok && (
+          <p role="alert" className="font-semibold text-danger-ink">
+            {said.text}
+          </p>
+        )}
+        {!pending && preview && !on && <p className="text-sm text-ink-muted">Nothing was changed. Set the mode to On to credit these.</p>}
+      </div>
+      {preview && on && (
+        <button type="button" disabled={pending} onClick={run} className={button}>
+          Credit back to {monthDay(startsOn)}
+        </button>
+      )}
+    </div>
   );
 }
 

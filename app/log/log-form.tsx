@@ -37,7 +37,7 @@ import { WeekStrip } from "./week-strip";
 /** What a save that got no answer says. Try again sends the same request id, so it cannot count twice. */
 const NO_ANSWER = "That did not save. Check your signal.";
 /** The server's refusals that mean the entry is already there, so the page is behind. */
-const ALREADY_THERE = /^(Already logged|Limit reached)/;
+const ALREADY_THERE = /^(Already (logged|credited)|Limit reached)/;
 
 type Props = {
   /** Who can see what a PAX logs. */

@@ -641,7 +641,9 @@ describe("organizer actions", () => {
     ["addF3PaxAction", { f3UserId: "740003", name: "  " }, "Enter a name."],
     ["addF3PaxAction", { f3UserId: "740003", name: "x".repeat(61) }, "Keep the name to 60 characters or fewer."],
     ["unlinkPaxAction", { paxId: "" }, "Pick a PAX."],
-    ["setModeAction", { seasonId: SEASON, mode: "on" }, "Pick Off or Shadow."],
+    ["setModeAction", { seasonId: SEASON, mode: "paused" }, "Pick Off, Shadow or On."],
+    ["previewCreditsAction", { seasonId: SEASON, from: "2033-02-30" }, "Reload the page and try again."],
+    ["creditBackAction", { seasonId: SEASON }, "Reload the page and try again."],
     ["setModeAction", { seasonId: "../x", mode: "off" }, "That season is not here."],
     ["keyTestAction", { requestId: "" }, "Reload the page and try again."],
     ["runSyncAction", { requestId: "" }, "Reload the page and try again."],
@@ -668,6 +670,8 @@ describe("organizer actions", () => {
       findF3NamesAction: {},
       acceptRemovalsAction: { fingerprint: "a".repeat(64) },
       runSyncAction: {},
+      previewCreditsAction: { seasonId: SEASON, from: "2033-01-01" },
+      creditBackAction: { seasonId: SEASON, from: "2033-01-01" },
     } as const satisfies Record<keyof typeof actions, Record<string, string>>;
     const [mode] = await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON));
     for (const [name, fields] of Object.entries(valid)) {

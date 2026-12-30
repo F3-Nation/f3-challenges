@@ -247,7 +247,7 @@ export type HistoryRow = {
   amount: string | null;
   note: string | null;
   /** Who undid it, when it has been undone. */
-  voidedBy: "you" | "an organizer" | "the system" | null;
+  voidedBy: "you" | "an organizer" | "the backblast sync" | "the system" | null;
   canUndo: boolean;
 };
 
@@ -323,7 +323,9 @@ export async function loadHistory(db: Db, paxId: string, now = new Date()): Prom
           ? "you"
           : voidSource === "organizer"
             ? "an organizer"
-            : "the system";
+            : voidSource === "f3nation"
+              ? "the backblast sync"
+              : "the system";
       return {
         id: e.id,
         day: e.activityDate,

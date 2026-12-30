@@ -2,7 +2,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, pax, paxToken, season, user } from "@/db/schema";
-import { newestFirst, notVoided } from "./ledger";
+import { newestFirst, notVoided, SYNC_ACTOR } from "./ledger";
 import { amountWithUnit, entryName } from "./log-lines";
 import { region } from "./region";
 import { currentSeason } from "./season";
@@ -83,8 +83,11 @@ function rowLabel(
 }
 
 /** Who did it, in words an organizer can read. `actor` is "pax:<id>", "org:<user id>" or "system:<job>". */
-export const actorLabel = (actor: string, orgName: string | null) =>
-  actor.startsWith("org:") ? (orgName ?? "an organizer") : actor.startsWith("pax:") ? "the PAX" : "the system";
+export function actorLabel(actor: string, orgName: string | null): string {
+  if (actor.startsWith("org:")) return orgName ?? "an organizer";
+  if (actor.startsWith("pax:")) return "the PAX";
+  return actor === SYNC_ACTOR ? "the backblast sync" : "the system";
+}
 
 /** Every row for one PAX in a season, newest first, voids included. */
 export async function loadPaxHistory(db: Db, paxId: string, seasonId: string): Promise<PaxHistoryRow[]> {

@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { and, between, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import type { Db } from "@/db/client";
+import type { Db, Tx } from "@/db/client";
 import { ao, attendanceHold, eventAttendance, heartbeat, pax, type HeldWorkout } from "@/db/schema";
 import type { Candidate, KeyTest } from "./attendance-checks";
 import { addDays, localTime } from "./dates";
 import { shortDay } from "./log-lines";
 import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-nation";
 
-// The attendance sync in shadow mode. It reads F3 Nation and writes only to
-// event_attendance, never to the ledger, so no point moves. Phase 11 credits
-// from these rows once the key passes its test and shadow has run for a week.
+// The attendance sync. It reads F3 Nation and writes only to event_attendance,
+// never to the ledger, so in shadow mode no point moves. When the season's mode
+// is on, attendance-credit.ts credits from these rows after each run.
 
 /** Days the daily run covers, today included. Backblasts are often filed late. */
 export const SYNC_DAYS = 14;
@@ -25,7 +25,7 @@ export const HEARTBEAT_JOB = "attendance";
 export const FAILED_JOB = "attendance-failed";
 
 export type Role = F3Attendance["attendanceType"];
-type Failed = { ok: false; reason: string };
+export type Failed = { ok: false; reason: string };
 
 export type SyncReport = {
   /** Workouts F3 Nation listed that were not closed. */
@@ -67,6 +67,9 @@ async function attendanceFor(api: F3Api, events: F3Event[]) {
 type Key = { eventInstanceId: number; paxId: string; role: Role };
 const keyOf = (r: Key) => `${r.eventInstanceId}|${r.paxId}|${r.role}`;
 
+type Range = { from: string; to: string };
+export type AttendanceRead = { ok: true; range: Range; events: F3Event[]; found: Map<number, F3Attendance[]> };
+
 /**
  * Brings event_attendance in line with F3 Nation for `from` to `to`. Everything
  * is read first. If the list is empty, any call fails, or a response changed
@@ -76,118 +79,123 @@ const keyOf = (r: Key) => `${r.eventInstanceId}|${r.paxId}|${r.role}`;
  * instead. A row is matched on workout, PAX and role, never on F3's attendance
  * id, which a backblast edit replaces.
  */
-export async function syncAttendance(db: Db, api: F3Api, range: { from: string; to: string }): Promise<SyncResult> {
-  let events: F3Event[];
-  let found: Map<number, F3Attendance[]>;
+export async function syncAttendance(db: Db, api: F3Api, range: Range): Promise<SyncResult> {
+  const read = await readAttendance(api, range);
+  return read.ok ? db.transaction((tx) => applyAttendance(tx, read)) : read;
+}
+
+/** The first half of `syncAttendance`: reads F3 Nation and touches no database. `later` is the next step after a failure. */
+export async function readAttendance(api: F3Api, range: Range, later: string = LATER.run): Promise<AttendanceRead | Failed> {
   try {
-    events = (await api.events(range.from, range.to)).filter((e) => e.day >= range.from && e.day <= range.to);
+    const events = (await api.events(range.from, range.to)).filter((e) => e.day >= range.from && e.day <= range.to);
     if (events.length === 0)
       return {
         ok: false,
-        reason: `F3 Nation listed no workouts from ${shortDay(range.from)} to ${shortDay(range.to)}. Nothing was changed. ${LATER.run}`,
+        reason: `F3 Nation listed no workouts from ${shortDay(range.from)} to ${shortDay(range.to)}. Nothing was changed. ${later}`,
       };
-    found = await attendanceFor(api, events.filter(live));
+    return { ok: true, range, events, found: await attendanceFor(api, events.filter(live)) };
   } catch (e) {
-    return { ok: false, reason: reasonOf(e, LATER.run, "Nothing was changed.") };
+    return { ok: false, reason: reasonOf(e, later, "Nothing was changed.") };
   }
+}
 
-  return db.transaction(async (tx): Promise<SyncResult> => {
-    // One run at a time, so two runs that overlap cannot both count removals.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('attendance-sync', 0))`);
-    const aoByOrg = new Map(
-      (await tx.select({ id: ao.id, orgId: ao.f3OrgId }).from(ao).where(isNotNull(ao.f3OrgId))).map((r) => [r.orgId!, r.id]),
-    );
-    const paxByUser = new Map(
-      (await tx.select({ id: pax.id, userId: pax.f3UserId }).from(pax).where(isNotNull(pax.f3UserId))).map((r) => [r.userId!, r.id]),
-    );
+/** The second half: writes what was read, in the caller's transaction. */
+export async function applyAttendance(tx: Tx, { range, events, found }: AttendanceRead): Promise<SyncResult> {
+  // One run at a time, so two runs that overlap cannot both count removals.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('attendance-sync', 0))`);
+  const aoByOrg = new Map(
+    (await tx.select({ id: ao.id, orgId: ao.f3OrgId }).from(ao).where(isNotNull(ao.f3OrgId))).map((r) => [r.orgId!, r.id]),
+  );
+  const paxByUser = new Map(
+    (await tx.select({ id: pax.id, userId: pax.f3UserId }).from(pax).where(isNotNull(pax.f3UserId))).map((r) => [r.userId!, r.id]),
+  );
 
-    const unknown = new Map<number, string>();
-    const looked = new Set<number>(); // workouts whose attendance this run read and can store
-    const listedLive = new Set<number>();
-    const seen = new Map<string, typeof eventAttendance.$inferInsert>();
-    let unlinked = 0;
-    for (const e of events.filter(live)) {
-      listedLive.add(e.id);
-      const aoId = aoByOrg.get(e.orgId);
-      if (!aoId) {
-        unknown.set(e.orgId, e.aoName);
+  const unknown = new Map<number, string>();
+  const looked = new Set<number>(); // workouts whose attendance this run read and can store
+  const listedLive = new Set<number>();
+  const seen = new Map<string, typeof eventAttendance.$inferInsert>();
+  let unlinked = 0;
+  for (const e of events.filter(live)) {
+    listedLive.add(e.id);
+    const aoId = aoByOrg.get(e.orgId);
+    if (!aoId) {
+      unknown.set(e.orgId, e.aoName);
+      continue;
+    }
+    looked.add(e.id);
+    for (const r of found.get(e.id) ?? []) {
+      const paxId = paxByUser.get(r.userId);
+      if (!paxId) {
+        unlinked++;
         continue;
       }
-      looked.add(e.id);
-      for (const r of found.get(e.id) ?? []) {
-        const paxId = paxByUser.get(r.userId);
-        if (!paxId) {
-          unlinked++;
-          continue;
-        }
-        const row = { eventInstanceId: e.id, paxId, aoId, eventDate: e.day, role: r.attendanceType };
-        seen.set(keyOf(row), row);
-      }
+      const row = { eventInstanceId: e.id, paxId, aoId, eventDate: e.day, role: r.attendanceType };
+      seen.set(keyOf(row), row);
     }
+  }
 
-    // A stored row goes when its workout was read and no longer has it, or when
-    // the workout is gone, closed or no longer active. A workout at an AO that
-    // is not matched here was not read, so its rows are left as they are.
-    const stored = await tx
-      .select()
-      .from(eventAttendance)
-      .where(and(between(eventAttendance.eventDate, range.from, range.to), isNull(eventAttendance.removedAt)));
-    const gone = stored.filter(
-      (r) => !seen.has(keyOf(r)) && (looked.has(r.eventInstanceId) || !listedLive.has(r.eventInstanceId)),
-    );
-    if (gone.length > MAX_REMOVALS && !(await accepted(tx, gone))) {
-      await holdRemovals(tx, gone);
-      return {
-        ok: false,
-        reason: `${gone.length} attendance rows would be removed in one run, more than ${MAX_REMOVALS}. Nothing was changed. An organizer can check the workouts and accept the removals on the attendance page.`,
-      };
-    }
-
-    let added = 0;
-    if (seen.size) {
-      const written = await tx
-        .insert(eventAttendance)
-        .values([...seen.values()])
-        .onConflictDoUpdate({
-          target: [eventAttendance.eventInstanceId, eventAttendance.paxId, eventAttendance.role],
-          // Seen again: only lastSeenAt moves, unless the row had gone and came back.
-          set: {
-            lastSeenAt: sql`now()`,
-            removedAt: null,
-            aoId: sql`excluded.ao_id`,
-            eventDate: sql`excluded.event_date`,
-          },
-        })
-        // A row Postgres inserted, rather than updated, has no xmax.
-        .returning({ inserted: sql<boolean>`xmax = 0` });
-      added = written.filter((w) => w.inserted).length;
-    }
-    for (const r of gone) {
-      await tx
-        .update(eventAttendance)
-        .set({ removedAt: sql`now()` })
-        .where(
-          and(
-            eq(eventAttendance.eventInstanceId, r.eventInstanceId),
-            eq(eventAttendance.paxId, r.paxId),
-            eq(eventAttendance.role, r.role),
-          ),
-        );
-    }
-    // An accepted set is spent, and a held one that no longer applies is stale.
-    await tx.delete(attendanceHold);
-
+  // A stored row goes when its workout was read and no longer has it, or when
+  // the workout is gone, closed or no longer active. A workout at an AO that
+  // is not matched here was not read, so its rows are left as they are.
+  const stored = await tx
+    .select()
+    .from(eventAttendance)
+    .where(and(between(eventAttendance.eventDate, range.from, range.to), isNull(eventAttendance.removedAt)));
+  const gone = stored.filter(
+    (r) => !seen.has(keyOf(r)) && (looked.has(r.eventInstanceId) || !listedLive.has(r.eventInstanceId)),
+  );
+  if (gone.length > MAX_REMOVALS && !(await accepted(tx, gone))) {
+    await holdRemovals(tx, gone);
     return {
-      ok: true,
-      workouts: listedLive.size,
-      closed: events.length - listedLive.size,
-      unknownAos: [...unknown].map(([orgId, name]) => ({ orgId, name })),
-      rows: seen.size,
-      added,
-      removed: gone.length,
-      unlinked,
+      ok: false,
+      reason: `${gone.length} attendance rows would be removed in one run, more than ${MAX_REMOVALS}. Nothing was changed. An organizer can check the workouts and accept the removals on the attendance page.`,
     };
-  });
+  }
+
+  let added = 0;
+  if (seen.size) {
+    const written = await tx
+      .insert(eventAttendance)
+      .values([...seen.values()])
+      .onConflictDoUpdate({
+        target: [eventAttendance.eventInstanceId, eventAttendance.paxId, eventAttendance.role],
+        // Seen again: only lastSeenAt moves, unless the row had gone and came back.
+        set: {
+          lastSeenAt: sql`now()`,
+          removedAt: null,
+          aoId: sql`excluded.ao_id`,
+          eventDate: sql`excluded.event_date`,
+        },
+      })
+      // A row Postgres inserted, rather than updated, has no xmax.
+      .returning({ inserted: sql<boolean>`xmax = 0` });
+    added = written.filter((w) => w.inserted).length;
+  }
+  for (const r of gone) {
+    await tx
+      .update(eventAttendance)
+      .set({ removedAt: sql`now()` })
+      .where(
+        and(
+          eq(eventAttendance.eventInstanceId, r.eventInstanceId),
+          eq(eventAttendance.paxId, r.paxId),
+          eq(eventAttendance.role, r.role),
+        ),
+      );
+  }
+  // An accepted set is spent, and a held one that no longer applies is stale.
+  await tx.delete(attendanceHold);
+
+  return {
+    ok: true,
+    workouts: listedLive.size,
+    closed: events.length - listedLive.size,
+    unknownAos: [...unknown].map(([orgId, name]) => ({ orgId, name })),
+    rows: seen.size,
+    added,
+    removed: gone.length,
+    unlinked,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +204,6 @@ export async function syncAttendance(db: Db, api: F3Api, range: { from: string; 
 // no fix on F3 Nation brings them back. An organizer checks the workouts and
 // accepts the set once. Only a run that finds exactly that set removes it.
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Gone = Key & { aoId: string; eventDate: string };
 
 /** The same set of rows gives the same hash, in any order. */
@@ -255,14 +262,15 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** What the heartbeat row says about a run: counts and AO names, never a PAX. */
 const MODE_NAME: Record<Mode, string> = { off: "Off", shadow: "Shadow", on: "On" };
 
-export function syncSummary(mode: Mode, r: SyncReport): string {
+/** `extra` is a sentence about the credits, in on mode only. */
+export function syncSummary(mode: Mode, r: SyncReport, extra = ""): string {
   const parts = [
     `${MODE_NAME[mode]}: ${plural(r.workouts, "workout", "workouts")}`,
     `${plural(r.rows, "row", "rows")} for linked PAX (${r.added} new)`,
     `${r.removed} removed`,
     `${plural(r.unlinked, "row", "rows")} for F3 users not linked`,
   ];
-  let text = `${parts.join(", ")}.`;
+  let text = `${parts.join(", ")}.${extra && ` ${extra}`}`;
   if (r.unknownAos.length) {
     const names = r.unknownAos.map((a) => `${a.name} (${a.orgId})`).join(", ");
     text += ` Not matched to an AO here, so skipped: ${names}.`;
@@ -474,7 +482,7 @@ export function syncStatusOf(
   };
 }
 
-export async function syncStatus(db: Db, season: { autopilot: Mode; autopilotSince: Date }, now = new Date()): Promise<SyncStatus> {
+export async function syncStatus(db: Db | Tx, season: { autopilot: Mode; autopilotSince: Date }, now = new Date()): Promise<SyncStatus> {
   const rows = await db.select().from(heartbeat).where(inArray(heartbeat.job, [HEARTBEAT_JOB, FAILED_JOB]));
   const find = (job: string) => rows.find((r) => r.job === job);
   return syncStatusOf(season, { run: find(HEARTBEAT_JOB), failed: find(FAILED_JOB) }, now);

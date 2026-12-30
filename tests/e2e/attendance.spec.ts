@@ -170,3 +170,74 @@ test("Run it now reads F3 Nation and says what it found, and writes no points", 
     await run(F3, "delete from heartbeat where job like 'attendance%'");
   }
 });
+
+test("Preview changes nothing, On opens after 7 days in Shadow, and Credit back adds each point once", async () => {
+  const paxId = "e2e-backblast";
+  const ledger = async () =>
+    (await run<{ n: number; points: number }>(F3, "select count(*)::int as n, coalesce(sum(points), 0)::int as points from ledger_entry where pax_id = $1", [paxId]))[0];
+  const before = await ledger();
+  const save = async (mode: string, question?: RegExp) => {
+    await page.getByLabel("Mode", { exact: true }).selectOption(mode);
+    if (question)
+      page.once("dialog", (d) => {
+        expect(d.message()).toMatch(question);
+        void d.accept();
+      });
+    await page.getByRole("button", { name: "Save mode" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  };
+  const preview = page.getByRole("button", { name: "Preview credits" });
+  const creditBack = page.getByRole("button", { name: /^Credit back to / });
+  const on = page.getByRole("option", { name: "On: credit posts and Qs" });
+  const runNow = page.getByRole("button", { name: "Run it now" });
+
+  // Fake Alpha's F3 user was a Q at North and a PAX at South, two days ago.
+  await run(F3, "insert into pax (id, name, status, f3_user_id) values ($1, 'Fake Backblast', 'active', 730001) on conflict (id) do update set f3_user_id = 730001, status = 'active'", [paxId]);
+  await run(F3, "update ao set f3_org_id = case id when 'fake-ao-1' then 910001 else 910002 end where id in ('fake-ao-1', 'fake-ao-2')");
+  await run(F3, "update season set autopilot = 'shadow', autopilot_since = now()");
+  try {
+    await page.reload();
+    await expect(on).toBeDisabled();
+    await expect(page.getByText(/^On opens .+, after 7 days in Shadow\.$/)).toBeVisible();
+
+    await run(F3, "update season set autopilot_since = now() - interval '8 days'");
+    await runNow.click();
+    await expect(page.getByRole("status").filter({ hasText: /^Done\. .+ new rows\.$/ })).toBeVisible();
+    await preview.click();
+    const said = page.getByText("It would add 3 credits for 1 PAX: 2 posts and 1 Q, 4 points.");
+    await expect(said).toBeVisible();
+    await expect(page.getByText("Nothing was changed. Set the mode to On to credit these.")).toBeVisible();
+    await expect(creditBack).toHaveCount(0);
+    expect(await ledger()).toEqual(before);
+
+    await save("on", /^Turn On\?/);
+    await expect(page.getByText("Crediting posts from backblasts is on.")).toBeVisible();
+    await preview.click();
+    await expect(said).toBeVisible();
+    await creditBack.click();
+    await expect(page.getByRole("status").filter({ hasText: "Added 3 credits for 1 PAX." })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("Added 3 credits for 1 PAX.");
+    expect((await ledger()).points).toBe(before.points + 4);
+    await preview.click();
+    await expect(page.getByText("It would add nothing.")).toBeVisible();
+
+    await page.goto(`/organizer/pax/${paxId}`);
+    await expect(page.getByRole("listitem").filter({ hasText: "By the backblast sync" }).first()).toBeVisible();
+    await page.goto("/organizer/attendance");
+
+    // The name comes off the backblast: the next run takes all three back.
+    await run(F3, "update pax set f3_user_id = null where id = $1", [paxId]);
+    await run(F3, "update event_attendance set removed_at = now() where pax_id = $1", [paxId]);
+    await runNow.click();
+    await expect(page.getByRole("status").filter({ hasText: "Credits: 0 added, 3 taken back." })).toBeVisible();
+    expect((await ledger()).points).toBe(0);
+    await save("off", /^Stop crediting\?/);
+    await expect(preview).toHaveCount(0);
+  } finally {
+    await run(F3, "update season set autopilot = 'off'");
+    await run(F3, "delete from event_attendance");
+    await run(F3, "delete from heartbeat where job like 'attendance%'");
+    await run(F3, "update ao set f3_org_id = null where id in ('fake-ao-1', 'fake-ao-2')");
+    await run(F3, "update pax set f3_user_id = null, status = 'hidden' where id = $1", [paxId]);
+  }
+});

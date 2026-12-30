@@ -43,12 +43,12 @@ export type LogLine = {
  * in the order the loader gives (the organizers' sort order). Found by data,
  * never by slug, because another region's scorecard names it differently.
  */
-export function postLineOf(lines: LogLine[]): LogLine | undefined {
+export function postLineOf<L extends Pick<LogLine, "isPost" | "section" | "aoKind">>(lines: L[]): L | undefined {
   return lines.find((l) => l.isPost && l.section === "core" && l.aoKind === "any_post");
 }
 
 /** The line a post at an Outpost logs, found by data like the post line. */
-export function outpostLineOf(lines: LogLine[]): LogLine | undefined {
+export function outpostLineOf<L extends Pick<LogLine, "isPost" | "section" | "aoKind">>(lines: L[]): L | undefined {
   return lines.find((l) => l.isPost && l.section === "core" && l.aoKind === "outpost");
 }
 
