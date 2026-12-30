@@ -18,7 +18,8 @@ export async function runAttendanceSync(db: Db, s: Season): Promise<{ status: nu
   const source = attendanceSource();
   if (!source.api) return { status: 503, body: { ran: false, error: `${source.missing} is not set.` } };
 
-  const range = syncRange(localToday(s.timezone));
+  const today = localToday(s.timezone);
+  const range = syncRange(today);
   const result = await syncAttendance(db, source.api, range);
   if (!result.ok) {
     // The good-run heartbeat is left alone, so the organizer's sync notice shows
@@ -30,12 +31,12 @@ export async function runAttendanceSync(db: Db, s: Season): Promise<{ status: nu
   const { workouts, closed, rows, added, removed, unlinked } = result;
   const body = { ran: true, mode: s.autopilot, workouts, closed, unknownAos: result.unknownAos.length, rows, added, removed, unlinked };
   if (s.autopilot !== "on") {
-    await recordRun(db, syncSummary(s.autopilot, result));
+    await recordRun(db, syncSummary(s.autopilot, result), today);
     return { status: 200, body };
   }
   try {
     const credits = await creditAttendance(db, s.id, range);
-    await recordRun(db, syncSummary("on", result, creditSummary(credits)));
+    await recordRun(db, syncSummary("on", result, creditSummary(credits)), today);
     const { credited, voided, failed } = credits;
     return { status: failed ? 500 : 200, body: { ...body, credited, voided, failed } };
   } catch (e) {

@@ -115,7 +115,7 @@ async function pieceOf(input: z.infer<typeof pieceInput>, modes: readonly string
   return { ok: true, api: source.api, piece: pieces[i], next: pieces[i + 1]?.from ?? null } as const;
 }
 
-/** What Credit back would add for one piece of the season. Changes nothing. */
+/** What Credit back would add for one piece of the season. It changes no points; too many removals are held for the page to show. */
 export async function previewCreditsAction(_: unknown, form: FormData): Promise<PieceDone<CreditPreview>> {
   const input = pieceInput.safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
@@ -124,6 +124,7 @@ export async function previewCreditsAction(_: unknown, form: FormData): Promise<
   const p = await pieceOf(input.data, ["shadow", "on"]);
   if (!p.ok) return p;
   const result = await previewCredits(getDb(), p.api, input.data.seasonId, p.piece);
+  if (!result.ok) revalidatePath("/organizer", "layout");
   return result.ok ? { ...result, next: p.next } : result;
 }
 
@@ -136,7 +137,7 @@ export async function creditBackAction(_: unknown, form: FormData): Promise<Piec
   const p = await pieceOf(input.data, ["on"]);
   if (!p.ok) return p;
   const result = await creditBack(getDb(), p.api, input.data.seasonId, p.piece);
-  // A held set of removals shows on the page too.
+  // Held removals show on the page too.
   revalidatePath("/organizer", "layout");
   return result.ok ? { ...result, next: p.next } : result;
 }

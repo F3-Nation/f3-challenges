@@ -1,11 +1,11 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { compare, removalHold, runsAt, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
-import { creditPieces, onProblem } from "@/app/lib/attendance-credit";
+import { compare, removalHolds, runsAt, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
+import { creditPieces, onProblem, stopIsFinal } from "@/app/lib/attendance-credit";
 import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
-import { localTime, localToday } from "@/app/lib/dates";
+import { lastLoggableDay, localTime, localToday } from "@/app/lib/dates";
 import { monthDay, shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { region } from "@/app/lib/region";
@@ -50,7 +50,7 @@ export default async function Attendance() {
 
   const status = await syncStatus(db, s);
   const line = syncBanner(status, s.timezone);
-  const hold = await removalHold(db);
+  const holds = await removalHolds(db);
   const today = localToday(s.timezone);
   const window = syncRange(today);
   const range = { from: window.from > s.startsOn ? window.from : s.startsOn, to: window.to };
@@ -58,6 +58,8 @@ export default async function Attendance() {
   // Run it now syncs the season that is on today, as the nightly run does.
   const running = await currentSeason(db);
   const notYet = s.autopilot === "on" ? null : await onProblem(db, s);
+  // Set when a stop today would be for good.
+  const lastDay = stopIsFinal(s) ? shortDay(lastLoggableDay(s)) : null;
   const canCreditBack = s.autopilot !== "off" && running?.id === s.id && !noKey && creditPieces(s, today).length > 0;
   const off = !running || running.autopilot === "off" ? "The sync is off." : noKey;
 
@@ -102,27 +104,39 @@ export default async function Attendance() {
           )}
         </section>
 
-        {hold && (
+        {holds.length > 0 && (
           <section>
             <h2 className="text-lg font-bold">Removals waiting</h2>
-            <p className="mt-1 text-sm text-ink-muted">
-              On {localTime(hold.heldAt, s.timezone)} a run found {hold.rows} attendance rows gone from F3 Nation, more than it removes at
-              once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does this. Check
-              these workouts on F3 Nation:
-            </p>
-            <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
-              {hold.workouts.map((w) => (
-                <li key={`${w.day} ${w.aoName}`} className="px-3 py-2 wrap-anywhere">
-                  {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
-                </li>
-              ))}
-            </ul>
-            <p className="mb-2 mt-2 text-sm text-ink-muted">
-              If they are right, accept them. The next run that covers these days then removes exactly these rows, once
-              {s.autopilot === "on" && ", and takes back what they credited in the last 14 days"}. If the list has changed by then, it changes
-              nothing again and shows the new list here.
-            </p>
-            <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} />
+            <div className="mt-1 space-y-6">
+              {holds.map((hold) => {
+                // The nightly run no longer reads these days, so only Credit back can remove them.
+                const old = hold.workouts.some((w) => w.day < window.from);
+                return (
+                  <div key={hold.fingerprint}>
+                    <p className="text-sm text-ink-muted">
+                      On {localTime(hold.heldAt, s.timezone)} the app found {hold.rows} attendance rows gone from F3 Nation, more than it
+                      removes at once, so it changed nothing. A workout deleted on F3 Nation after a backblast was filed on it does
+                      this. Check these workouts on F3 Nation:
+                    </p>
+                    <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
+                      {hold.workouts.map((w, i) => (
+                        <li key={i} className="px-3 py-2 wrap-anywhere">
+                          {w.aoName}, {shortDay(w.day)}: {w.rows} {w.rows === 1 ? "row" : "rows"}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mb-2 mt-2 text-sm text-ink-muted">
+                      If they are right, accept them.{" "}
+                      {old ? "These days are too old for the nightly run, so Credit back" : "The next run that covers these days"} then removes
+                      exactly these rows, once
+                      {s.autopilot === "on" && ", and takes back what they credited in the last 14 days"}. If the list has changed by then, it
+                      changes nothing again and shows the new list here.
+                    </p>
+                    <AcceptRemovals fingerprint={hold.fingerprint} accepted={hold.accepted} by={old ? "Credit back" : "The next run"} />
+                  </div>
+                );
+              })}
+            </div>
           </section>
         )}
 
@@ -130,8 +144,13 @@ export default async function Attendance() {
           <h2 className="text-lg font-bold">Mode for {s.name}</h2>
           {s.autopilot === "on" && <p className="mt-1">Crediting posts from backblasts is on.</p>}
           <div className="mt-2">
-            <ModeForm seasonId={s.id} mode={s.autopilot} notYet={notYet} />
+            <ModeForm seasonId={s.id} mode={s.autopilot} notYet={notYet} lastDay={lastDay} />
           </div>
+          {s.autopilot === "on" && lastDay && (
+            <p className="mt-2 text-sm font-semibold">
+              If you stop now, On cannot open again this season. It needs 7 more days in Shadow, and the last day to log is {lastDay}.
+            </p>
+          )}
           {s.autopilot === "shadow" && !notYet && (
             <p className="mt-2 text-sm text-ink-muted">
               Before On: at least 90% of self-logged posts should have a matching attendance row, 8 to 10 PAX should have
@@ -145,7 +164,7 @@ export default async function Attendance() {
             <h2 className="text-lg font-bold">Credit back to {monthDay(s.startsOn)}</h2>
             <p className="mb-2 mt-1 text-sm text-ink-muted">
               Adds the posts and Qs of the season so far that backblasts show and nobody logged. The preview counts them and
-              changes nothing. Awards they complete, such as a 6 Pack, are not in the count.
+              changes no points. Awards they complete, such as a 6 Pack, are not in the count.
             </p>
             <CreditBack seasonId={s.id} startsOn={s.startsOn} on={s.autopilot === "on"} />
           </section>

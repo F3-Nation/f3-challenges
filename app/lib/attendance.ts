@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { and, between, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, gte, inArray, isNotNull, isNull, like, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { ao, attendanceHold, eventAttendance, heartbeat, pax, type HeldWorkout } from "@/db/schema";
+import { ao, attendanceHold, eventAttendance, heartbeat, pax, season, type HeldWorkout } from "@/db/schema";
 import type { Candidate, KeyTest } from "./attendance-checks";
 import { addDays, localTime } from "./dates";
 import { shortDay } from "./log-lines";
@@ -145,7 +145,7 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
     (r) => !seen.has(keyOf(r)) && (looked.has(r.eventInstanceId) || !listedLive.has(r.eventInstanceId)),
   );
   if (gone.length > MAX_REMOVALS && !(await accepted(tx, gone))) {
-    await holdRemovals(tx, gone);
+    await holdRemovals(tx, gone, range);
     return {
       ok: false,
       reason: `${gone.length} attendance rows would be removed in one run, more than ${MAX_REMOVALS}. Nothing was changed. An organizer can check the workouts and accept the removals on the attendance page.`,
@@ -183,8 +183,7 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
         ),
       );
   }
-  // An accepted set is spent, and a held one that no longer applies is stale.
-  await tx.delete(attendanceHold);
+  await settleHolds(tx, range);
 
   return {
     ok: true,
@@ -202,7 +201,9 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
 // Removals held for an organizer. A Q who files a backblast on the wrong
 // workout and then deletes it can take more than MAX_REMOVALS rows with it, and
 // no fix on F3 Nation brings them back. An organizer checks the workouts and
-// accepts the set once. Only a run that finds exactly that set removes it.
+// accepts the set once. Only a run that finds exactly that set removes it. The
+// nightly run and each piece of Credit back cover different days, so each can
+// have its own set waiting, and a run leaves the sets of other days alone.
 
 type Gone = Key & { aoId: string; eventDate: string };
 
@@ -215,8 +216,35 @@ async function accepted(tx: Tx, gone: Key[]): Promise<boolean> {
   return Boolean(held?.at);
 }
 
-/** Keeps the latest refused set, by AO and day. A set seen again keeps its acceptance, if any. */
-async function holdRemovals(tx: Tx, gone: Gone[]) {
+const inRange = (range: Range) => (w: HeldWorkout) => w.day >= range.from && w.day <= range.to;
+const dropHolds = (tx: Tx, fingerprints: string[]) =>
+  tx.delete(attendanceHold).where(inArray(attendanceHold.fingerprint, fingerprints));
+
+/**
+ * After a good run over `range`: every removal in it is done, so a held set with
+ * a day in it, accepted or not, can never be found whole again. A set from
+ * before the season goes too, because no run covers its days.
+ */
+async function settleHolds(tx: Tx, range: Range) {
+  const holds = await tx.select().from(attendanceHold);
+  if (!holds.length) return;
+  const [current] = await tx
+    .select({ startsOn: season.startsOn })
+    .from(season)
+    .where(lte(season.startsOn, range.to))
+    .orderBy(desc(season.startsOn))
+    .limit(1);
+  const first = current && current.startsOn < range.from ? current.startsOn : range.from;
+  const over = holds.filter((h) => h.workouts.some(inRange(range)) || h.workouts.every((w) => w.day < first));
+  await dropHolds(tx, over.map((h) => h.fingerprint));
+}
+
+/**
+ * Keeps a refused set, by AO and day, in place of the sets held for days inside
+ * `range`. A set seen again keeps its acceptance, if any. So does an accepted
+ * set of fewer days that is still gone: it is waiting for a run over those days.
+ */
+async function holdRemovals(tx: Tx, gone: Gone[], range: Range) {
   const fingerprint = fingerprintOf(gone);
   const names = new Map(
     (await tx.select({ id: ao.id, name: ao.name }).from(ao).where(inArray(ao.id, [...new Set(gone.map((r) => r.aoId))]))).map((a) => [a.id, a.name]),
@@ -228,7 +256,14 @@ async function holdRemovals(tx: Tx, gone: Gone[]) {
     byWorkout.set(r.eventInstanceId, w);
   }
   const workouts = [...byWorkout.values()].sort((a, b) => a.day.localeCompare(b.day) || a.aoName.localeCompare(b.aoName));
-  await tx.delete(attendanceHold).where(sql`${attendanceHold.fingerprint} <> ${fingerprint}`);
+  const stillGone = (h: typeof attendanceHold.$inferSelect) => {
+    const days = h.workouts.map((w) => w.day).sort();
+    return fingerprintOf(gone.filter((r) => r.eventDate >= days[0] && r.eventDate <= days[days.length - 1])) === h.fingerprint;
+  };
+  const replaced = (await tx.select().from(attendanceHold)).filter(
+    (h) => h.fingerprint !== fingerprint && h.workouts.every(inRange(range)) && !(h.acceptedAt && stillGone(h)),
+  );
+  await dropHolds(tx, replaced.map((h) => h.fingerprint));
   await tx
     .insert(attendanceHold)
     .values({ fingerprint, rows: gone.length, workouts })
@@ -237,11 +272,10 @@ async function holdRemovals(tx: Tx, gone: Gone[]) {
 
 export type Hold = { fingerprint: string; rows: number; workouts: HeldWorkout[]; heldAt: Date; accepted: boolean };
 
-/** The held set, for the attendance page. */
-export async function removalHold(db: Db): Promise<Hold | null> {
-  const [row] = await db.select().from(attendanceHold).limit(1);
-  if (!row) return null;
-  return { fingerprint: row.fingerprint, rows: row.rows, workouts: row.workouts, heldAt: row.heldAt, accepted: row.acceptedAt !== null };
+/** The held sets, oldest first, for the attendance page. */
+export async function removalHolds(db: Db): Promise<Hold[]> {
+  const rows = await db.select().from(attendanceHold).orderBy(asc(attendanceHold.heldAt), asc(attendanceHold.fingerprint));
+  return rows.map(({ fingerprint, rows, workouts, heldAt, acceptedAt }) => ({ fingerprint, rows, workouts, heldAt, accepted: acceptedAt !== null }));
 }
 
 /**
@@ -284,7 +318,15 @@ const beat = (db: Db, job: string, detail: string) =>
     .values({ job, detail })
     .onConflictDoUpdate({ target: heartbeat.job, set: { at: sql`now()`, detail } });
 
-export const recordRun = (db: Db, detail: string) => beat(db, HEARTBEAT_JOB, detail);
+const GOOD_DAY = "attendance-day:";
+/** A good run, and the day it was on. Each day has a row of its own, so the days in Shadow with a good run can be counted. */
+export async function recordRun(db: Db, detail: string, day: string) {
+  await beat(db, HEARTBEAT_JOB, detail);
+  await db.insert(heartbeat).values({ job: `${GOOD_DAY}${day}` }).onConflictDoNothing();
+}
+/** How many days from `from` on had a good run. */
+export const goodDays = (db: Db | Tx, from: string) =>
+  db.$count(heartbeat, and(like(heartbeat.job, `${GOOD_DAY}%`), gte(heartbeat.job, `${GOOD_DAY}${from}`)));
 /** The reason is plain words with no key and no PAX, as syncAttendance gives it. */
 export const recordFailure = (db: Db, reason: string) => beat(db, FAILED_JOB, reason);
 

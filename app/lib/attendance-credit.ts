@@ -2,11 +2,11 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ao, eventAttendance, ledgerEntry, pax, season } from "@/db/schema";
-import { applyAttendance, LATER, readAttendance, SYNC_DAYS, syncStatus, type Failed, type Role } from "./attendance";
+import { applyAttendance, goodDays, LATER, readAttendance, SYNC_DAYS, syncStatus, type Failed, type Role } from "./attendance";
 import { evaluateAwardsIn } from "./awards";
-import { addDays, localTime, localToday } from "./dates";
+import { addDays, lastLoggableDay, localTime, localToday } from "./dates";
 import type { F3Api } from "./f3-nation";
-import { creditIn, entryProblem, freeKey, lockPax, SYNC_ACTOR, voidIn } from "./ledger";
+import { creditPlanned, entryProblem, freeKey, lockPax, SYNC_ACTOR, voidIn, type PlannedCredit } from "./ledger";
 import { outpostLineOf, postLineOf, rulesOn, shortDay } from "./log-lines";
 import { Q_SLUG } from "./pax-stats";
 
@@ -17,6 +17,8 @@ import { Q_SLUG } from "./pax-stats";
 
 /** Days a season spends in Shadow before On opens. */
 export const SHADOW_DAYS = 7;
+/** How many of the days in Shadow need a good run. A missed night or two does not hold On back. */
+export const GOOD_DAYS = 5;
 
 type Range = { from: string; to: string };
 type Season = typeof season.$inferSelect;
@@ -49,7 +51,7 @@ export type Entry = {
   attempt: number;
   undone: { by: string; at: number } | null;
 };
-type Credit = { part: Part; activityId: string; aoId: string; day: string; eventInstanceId: number; points: number; requestId: string };
+type Credit = PlannedCredit & { part: Part };
 export type Plan = { voids: string[]; credits: Credit[] };
 
 type Book = { season: Season; post?: Line; outpost?: Line; q?: Line; rules: Rule[] };
@@ -117,10 +119,12 @@ export function planPax(book: Book, seen: Seen[], entries: Entry[], range: Range
       credits.push({
         part,
         activityId: line.id,
+        ruleId: rule.id,
         aoId: r.aoId,
         day: r.day,
         eventInstanceId: r.eventInstanceId,
         points: rule.points,
+        claimKey: free.key,
         // With the AO and day: a workout moved to another AO is a new claim key
         // with no voids yet, and must not repeat the id of the credit it lost.
         requestId: `f3:${r.eventInstanceId}:${r.paxId}:${line.id}:${r.aoId}:${r.day}:${attempt}`,
@@ -247,15 +251,11 @@ async function creditPax(db: Db, seasonId: string, paxId: string, range: Range, 
     await lockPax(tx, paxId);
     // Planned again under the lock: a tap or an undo may have landed since.
     const plan = (await plans(tx, s, range, now, paxId)).get(paxId) ?? { voids: [], credits: [] };
-    const by = { source: "f3nation", actor: SYNC_ACTOR } as const;
     for (const entryId of plan.voids) {
-      const r = await voidIn(tx, { ...by, entryId, requestId: `f3-void:${entryId}`, note: "No longer in the backblast." }, now);
+      const r = await voidIn(tx, { source: "f3nation", actor: SYNC_ACTOR, entryId, requestId: `f3-void:${entryId}`, note: "No longer in the backblast." }, now);
       if (!r.ok) throw new Error(`a void was refused: ${r.reason}`);
     }
-    for (const { activityId, aoId, day, eventInstanceId, requestId } of plan.credits) {
-      const r = await creditIn(tx, { ...by, paxId, activityId, aoId, day, eventInstanceId, requestId }, now);
-      if (!r.ok || r.repeated) throw new Error(`a credit was refused: ${r.ok ? "its request id was used before" : r.reason}`);
-    }
+    await creditPlanned(tx, seasonId, paxId, plan.credits);
     // Once, after both, so a workout moved within a week leaves its 6 Pack alone.
     if (plan.voids.length || plan.credits.length) await evaluateAwardsIn(tx, paxId, seasonId, now);
     return plan;
@@ -285,11 +285,23 @@ export function creditPieces(s: Pick<Season, "startsOn" | "endsOn">, today: stri
   return pieces;
 }
 
-export type CreditPreview = { ok: true; posts: number; qs: number; points: number; takenBack: number; pax: string[] };
+export type CreditPreview = {
+  ok: true;
+  posts: number;
+  qs: number;
+  points: number;
+  /** Credits it would take back, by id. Every piece sees the same ones, so count each once. */
+  takenBack: string[];
+  pax: string[];
+};
 
 class Undo extends Error {}
 
-/** What Credit back would do for `range`. It reads F3 Nation, then works in a transaction it always rolls back. */
+/**
+ * What Credit back would do for `range`. It reads F3 Nation, then works in a
+ * transaction it rolls back. Too many removals is the one thing it keeps: they
+ * are held, and nothing else was written, so an organizer can accept them.
+ */
 export async function previewCredits(db: Db, api: F3Api, seasonId: string, range: Range, now = new Date()): Promise<CreditPreview | Failed> {
   const read = await readAttendance(api, range, LATER.action);
   if (!read.ok) return read;
@@ -301,7 +313,7 @@ export async function previewCredits(db: Db, api: F3Api, seasonId: string, range
       const applied = await applyAttendance(tx, read);
       if (!applied.ok) {
         result = applied;
-        throw new Undo();
+        return;
       }
       const all = [...(await plans(tx, s, range, now))];
       const credits = all.flatMap(([, p]) => p.credits);
@@ -310,7 +322,7 @@ export async function previewCredits(db: Db, api: F3Api, seasonId: string, range
         posts: credits.filter((c) => c.part === "post").length,
         qs: credits.filter((c) => c.part === "q").length,
         points: credits.reduce((n, c) => n + c.points, 0),
-        takenBack: all.reduce((n, [, p]) => n + p.voids.length, 0),
+        takenBack: all.flatMap(([, p]) => p.voids),
         pax: all.filter(([, p]) => p.credits.length).map(([id]) => id),
       };
       throw new Undo();
@@ -332,19 +344,31 @@ export async function creditBack(db: Db, api: F3Api, seasonId: string, range: Ra
 // ---------------------------------------------------------------------------
 // The switch to On.
 
+const daysOn = (at: Date, days: number) => new Date(at.getTime() + days * 86_400_000);
+
+/** Whether a season stopped now could never be On again: logging closes before SHADOW_DAYS more are up. */
+export const stopIsFinal = (s: Season, now = new Date()) =>
+  localToday(s.timezone, daysOn(now, SHADOW_DAYS)) > lastLoggableDay(s);
+
 /**
  * Why On cannot be picked yet, or null. The season must have had SHADOW_DAYS in
  * Shadow since it was last switched there, counted from its first day when that
- * is later, and its latest run must be good and recent.
+ * is later, with a good run on GOOD_DAYS of them, and its latest run must be
+ * good and recent.
  */
 export async function onProblem(db: Db | Tx, s: Season, now = new Date()): Promise<string | null> {
-  if (s.autopilot === "off") return `On opens after ${SHADOW_DAYS} days in Shadow. Pick Shadow first.`;
+  const never = `On cannot open this season: its last day to log, ${shortDay(lastLoggableDay(s))}, comes before ${SHADOW_DAYS} days in Shadow are up.`;
+  if (s.autopilot === "off") return stopIsFinal(s, now) ? never : `On opens after ${SHADOW_DAYS} days in Shadow. Pick Shadow first.`;
+  if (stopIsFinal(s, s.autopilotSince)) return never;
   const status = await syncStatus(db, s, now);
-  const opens = new Date(s.autopilotSince.getTime() + SHADOW_DAYS * 86_400_000);
+  const opens = daysOn(s.autopilotSince, SHADOW_DAYS);
   const firstDay = addDays(s.startsOn, SHADOW_DAYS);
   if (localToday(s.timezone, now) < firstDay && localToday(s.timezone, opens) < firstDay)
     return `On opens ${shortDay(firstDay)}, after ${SHADOW_DAYS} days of the season in Shadow.`;
   if (now < opens) return `On opens ${localTime(opens, s.timezone)}, after ${SHADOW_DAYS} days in Shadow.`;
   if (status.none || status.stale || status.failed) return "On needs a good attendance run in the last day. Press Run it now, then try again.";
+  const since = localToday(s.timezone, s.autopilotSince);
+  const good = await goodDays(db, since > s.startsOn ? since : s.startsOn);
+  if (good < GOOD_DAYS) return `On needs a good run on ${GOOD_DAYS} different days in Shadow. So far: ${good}.`;
   return null;
 }

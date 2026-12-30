@@ -400,9 +400,10 @@ export const eventAttendance = pgTable(
 export type HeldWorkout = { aoName: string; day: string; rows: number };
 
 // Removals the sync refused because there were more than it removes in one
-// run (app/lib/attendance.ts). At most one row: the latest refused set, by a
-// hash of its keys. An organizer who checks the workouts accepts it once, and
-// the next run that finds exactly that set removes it and deletes this row.
+// run (app/lib/attendance.ts), by a hash of the set's keys. The nightly run and
+// each piece of Credit back can have one. An organizer who checks the workouts
+// accepts it once, and the next run over those days that finds exactly that set
+// removes it and deletes this row.
 // It names workouts by AO and day, never a PAX.
 export const attendanceHold = pgTable("attendance_hold", {
   fingerprint: text().primaryKey(),

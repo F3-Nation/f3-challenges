@@ -130,11 +130,10 @@ test("Add puts someone new on the roster, linked, and the link shown stays after
 });
 
 test("held removals are listed by AO and day, and Accept stores the acceptance once", async () => {
-  const fingerprint = "0".repeat(64);
-  await run(F3, "insert into attendance_hold (fingerprint, rows, workouts) values ($1, 12, $2)", [
-    fingerprint,
-    JSON.stringify([{ aoName: "Fake AO North", day: "2033-02-10", rows: 12 }]),
-  ]);
+  const [fingerprint, old] = ["0".repeat(64), "1".repeat(64)];
+  const hold = (id: string, day: string, rows: number) =>
+    run(F3, "insert into attendance_hold (fingerprint, rows, workouts) values ($1, $2, $3)", [id, rows, JSON.stringify([{ aoName: "Fake AO North", day, rows }])]);
+  await hold(fingerprint, "2033-02-10", 12);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Removals waiting" })).toBeVisible();
   await expect(page.getByText("Fake AO North, Thu, Feb 10: 12 rows")).toBeVisible();
@@ -149,6 +148,16 @@ test("held removals are listed by AO and day, and Accept stores the acceptance o
     "select fingerprint, accepted_by as by, accepted_at is not null as accepted from attendance_hold",
   );
   expect(held).toEqual([{ fingerprint, by: "org:e2e-organizer", accepted: true }]);
+
+  // A second list, from days the nightly run no longer reads, is accepted on its own.
+  await hold(old, "2020-01-03", 11);
+  await page.reload();
+  await expect(page.getByText("Fake AO North, Fri, Jan 3: 11 rows")).toBeVisible();
+  await expect(page.getByText(/^If they are right, accept them\. These days are too old for the nightly run, so Credit back then removes/)).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Accept these removals" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Accepted. Credit back removes exactly these rows, once." })).toBeFocused();
+  await expect(accepted).toBeVisible();
 });
 
 test("Run it now reads F3 Nation and says what it found, and writes no points", async () => {
@@ -171,7 +180,34 @@ test("Run it now reads F3 Nation and says what it found, and writes no points", 
   }
 });
 
-test("Preview changes nothing, On opens after 7 days in Shadow, and Credit back adds each point once", async () => {
+test("a preview refused for its removals shows the list without a reload, and Accept lets it through", async () => {
+  const crowd = "select 'e2e-crowd-' || i from generate_series(1, 11) i";
+  await run(F3, "insert into pax (id, name, status) select 'e2e-crowd-' || i, 'Fake Crowd ' || i, 'active' from generate_series(1, 11) i");
+  // A workout on the season's first day that is no longer on F3 Nation.
+  await run(F3, "insert into event_attendance (event_instance_id, pax_id, ao_id, event_date, role) select 555001, 'e2e-crowd-' || i, 'fake-ao-1', s.starts_on, 'pax' from generate_series(1, 11) i, season s");
+  await run(F3, "delete from attendance_hold");
+  await run(F3, "update season set autopilot = 'shadow', autopilot_since = now()");
+  try {
+    await page.reload();
+    const waiting = page.getByRole("heading", { name: "Removals waiting" });
+    await expect(waiting).toHaveCount(0);
+    await page.getByRole("button", { name: "Preview credits" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "11 attendance rows would be removed in one run" })).toBeVisible();
+    await expect(waiting).toBeVisible();
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "Accept these removals" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "removes exactly these rows, once." })).toBeVisible();
+    await page.getByRole("button", { name: "Preview credits" }).click();
+    await expect(page.getByText("It would add nothing.")).toBeVisible();
+  } finally {
+    await run(F3, "update season set autopilot = 'off'");
+    await run(F3, "delete from attendance_hold");
+    await run(F3, `delete from event_attendance where pax_id in (${crowd})`);
+    await run(F3, `delete from pax where id in (${crowd})`);
+  }
+});
+
+test("Preview changes no points, On opens after 7 days in Shadow, and Credit back adds each point once", async () => {
   const paxId = "e2e-backblast";
   const ledger = async () =>
     (await run<{ n: number; points: number }>(F3, "select count(*)::int as n, coalesce(sum(points), 0)::int as points from ledger_entry where pax_id = $1", [paxId]))[0];
@@ -195,6 +231,7 @@ test("Preview changes nothing, On opens after 7 days in Shadow, and Credit back 
   await run(F3, "insert into pax (id, name, status, f3_user_id) values ($1, 'Fake Backblast', 'active', 730001) on conflict (id) do update set f3_user_id = 730001, status = 'active'", [paxId]);
   await run(F3, "update ao set f3_org_id = case id when 'fake-ao-1' then 910001 else 910002 end where id in ('fake-ao-1', 'fake-ao-2')");
   await run(F3, "update season set autopilot = 'shadow', autopilot_since = now()");
+  const [{ ends }] = await run<{ ends: string }>(F3, "select ends_on::text as ends from season");
   try {
     await page.reload();
     await expect(on).toBeDisabled();
@@ -203,6 +240,10 @@ test("Preview changes nothing, On opens after 7 days in Shadow, and Credit back 
     await run(F3, "update season set autopilot_since = now() - interval '8 days'");
     await runNow.click();
     await expect(page.getByRole("status").filter({ hasText: /^Done\. .+ new rows\.$/ })).toBeVisible();
+    await expect(page.getByText("On needs a good run on 5 different days in Shadow. So far: 1.")).toBeVisible();
+    await expect(on).toBeDisabled();
+    await run(F3, "insert into heartbeat (job) select 'attendance-day:' || (current_date - n) from generate_series(2, 5) n");
+    await page.reload();
     await preview.click();
     const said = page.getByText("It would add 3 credits for 1 PAX: 2 posts and 1 Q, 4 points.");
     await expect(said).toBeVisible();
@@ -231,10 +272,20 @@ test("Preview changes nothing, On opens after 7 days in Shadow, and Credit back 
     await runNow.click();
     await expect(page.getByRole("status").filter({ hasText: "Credits: 0 added, 3 taken back." })).toBeVisible();
     expect((await ledger()).points).toBe(0);
-    await save("off", /^Stop crediting\?/);
+
+    // Two weeks from the end a stop can be undone. In the grace days it cannot, and the page says so.
+    const final = page.getByText(/^If you stop now, On cannot open again this season\./);
+    await run(F3, "update season set ends_on = current_date + 14");
+    await page.reload();
+    await expect(page.getByText("Crediting posts from backblasts is on.")).toBeVisible();
+    await expect(final).toHaveCount(0);
+    await run(F3, "update season set ends_on = current_date - 2");
+    await page.reload();
+    await expect(final).toBeVisible();
+    await save("off", /^Stop crediting\? .+ On cannot open again this season/);
     await expect(preview).toHaveCount(0);
   } finally {
-    await run(F3, "update season set autopilot = 'off'");
+    await run(F3, "update season set autopilot = 'off', ends_on = $1", [ends]);
     await run(F3, "delete from event_attendance");
     await run(F3, "delete from heartbeat where job like 'attendance%'");
     await run(F3, "update ao set f3_org_id = null where id in ('fake-ao-1', 'fake-ao-2')");

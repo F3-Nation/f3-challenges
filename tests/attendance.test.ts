@@ -33,7 +33,7 @@ vi.mock("@/app/lib/awards", async (load) => {
 });
 
 const { requireOrganizer } = await import("@/app/lib/auth");
-const { compare, keyTest, MAX_REMOVALS, removalHold, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
+const { compare, keyTest, MAX_REMOVALS, removalHolds, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
 const { findPax } = await import("@/app/lib/pax-session");
@@ -309,6 +309,12 @@ describe("removals held for an organizer to accept once", () => {
     Object.entries(fields).forEach(([k, v]) => f.set(k, v));
     f.set("requestId", randomUUID());
     return f;
+  };
+  /** The one held set, or null. */
+  const removalHold = async (from: typeof db) => {
+    const holds = await removalHolds(from);
+    expect(holds.length).toBeLessThan(2);
+    return holds.at(0) ?? null;
   };
   const accept = (fingerprint: string) => actions.acceptRemovalsAction(null, form({ fingerprint }));
   /** Alpha and Bravo as in the fixtures, plus the crowd at 820001. */

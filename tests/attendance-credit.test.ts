@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db/client";
-import { attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, ao, season } from "@/db/schema";
+import { activityRule, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, ao, season } from "@/db/schema";
 import { loadScorecard } from "@/db/scorecard-load";
 import { readSeasonFile } from "@/db/season-file";
 import { fakeF3, type FakeState } from "./helpers/fake-f3";
@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 vi.mock("@/app/lib/auth", () => ({ requireOrganizer: () => Promise.resolve({ actor: "org:acr-organizer", name: "Fake Organizer" }) }));
 
 const { runAttendanceSync } = await import("@/app/lib/attendance-run");
-const { creditAttendance, creditPieces, SHADOW_DAYS } = await import("@/app/lib/attendance-credit");
+const { creditAttendance, creditPieces, GOOD_DAYS, SHADOW_DAYS, stopIsFinal } = await import("@/app/lib/attendance-credit");
 const { MAX_REMOVALS, syncRange } = await import("@/app/lib/attendance");
 const { evaluateAwards, settleVoid } = await import("@/app/lib/awards");
 const { addDays, localToday } = await import("@/app/lib/dates");
@@ -195,7 +195,8 @@ describe("what a backblast credits", () => {
     expect(await live(b)).toEqual(["post 01-08 north f3nation", "q 01-08 north f3nation"]);
     expect(await live(c)).toEqual(await live(b));
     expect([await total(a), await total(b), await total(c)]).toEqual([1, 3, 3]);
-    expect(await syncEntry(a)).toMatchObject({ actor: "system:attendance", eventInstanceId: 1, attempt: 0 });
+    const [rule] = await db.select().from(activityRule).where(eq(activityRule.activityId, LINE.post));
+    expect(await syncEntry(a)).toMatchObject({ actor: "system:attendance", eventInstanceId: 1, attempt: 0, seasonId: SEASON, ruleId: rule.id, points: rule.points });
     // The next night adds nothing.
     expect(await ran(D("01-09"))).toMatchObject({ credited: 0, voided: 0 });
     expect(await rowCount(b)).toBe(2);
@@ -572,6 +573,15 @@ describe("a run that stops halfway", () => {
     expect(await ran(D("01-08"))).toMatchObject({ credited: 2 });
     expect([await total(a), await total(b)]).toEqual([3, 3]);
   });
+
+  it("writes none of a PAX's credits when one of them was written before", async () => {
+    const a = await newPax();
+    const requestId = `f3:1:${a}:${LINE.q}:${AO.north}:${D("01-08")}:0`;
+    await credit(db, { paxId: a, activityId: LINE.post, aoId: AO.south, day: D("01-07"), source: "pax", actor: `pax:${a}`, requestId });
+    workouts = { 1: { at: "north", day: D("01-08"), who: [[a, "q"]] } };
+    expect(await night(D("01-08"))).toMatchObject({ status: 500, body: { credited: 0, failed: 1 } });
+    expect(await live(a)).toEqual(["post 01-07 south pax"]);
+  });
 });
 
 describe("Credit back", () => {
@@ -615,6 +625,97 @@ describe("Credit back", () => {
     expect(sum((await everyPiece(preview)).map((p) => p.posts + p.qs))).toBe(0);
   });
 
+  describe("with more than 10 removals", () => {
+    const held = () => db.select().from(attendanceHold);
+    const accept = async (fingerprint: string) => expect(await actions.acceptRemovalsAction(null, form({ fingerprint }))).toEqual({ ok: true });
+    /** A workout each day with a crowd at it, credited that night, then deleted on F3 Nation. */
+    const deleted = async (...days: string[]) => {
+      const crowd = await Promise.all(Array.from({ length: MAX_REMOVALS + 1 }, () => newPax()));
+      for (const [i, day] of days.entries()) {
+        workouts[i + 1] = { at: "north", day: D(day), who: crowd.map((p) => [p, "pax"]) };
+        await ran(D(day));
+      }
+      workouts = {};
+      return crowd;
+    };
+    const REFUSED = { ok: false, reason: expect.stringMatching(/^11 attendance rows would be removed/) as string };
+
+    it("a refused preview shows the removals and changes nothing else, and works once they are accepted", async () => {
+      await deleted("01-20");
+      await setMode("shadow");
+      vi.setSystemTime(evening(D("02-20")));
+      const all = () => Promise.all([db.select().from(ledgerEntry), db.select().from(eventAttendance), db.select().from(heartbeat)]);
+      const before = await all();
+      expect(await preview(D("01-15"))).toEqual(REFUSED);
+      const [hold] = await held();
+      expect(hold).toMatchObject({ rows: 11, workouts: [{ day: D("01-20"), rows: 11 }], acceptedAt: null });
+      await accept(hold.fingerprint);
+      // It counts them now, and the acceptance is still there for Credit back.
+      expect(await preview(D("01-15"))).toMatchObject({ ok: true });
+      expect(await held()).toMatchObject([{ fingerprint: hold.fingerprint, acceptedAt: expect.any(Date) as Date }]);
+      expect(await all()).toEqual(before);
+    });
+
+    it("an acceptance for a later piece lasts through the pieces and the nightly run before it", async () => {
+      await deleted("01-20");
+      vi.setSystemTime(evening(D("02-20")));
+      expect(await creditBack(D("01-15"))).toEqual(REFUSED);
+      await accept((await held())[0].fingerprint);
+      expect(await creditBack(D("01-01"))).toMatchObject({ ok: true });
+      await ran(D("02-20"));
+      expect(await held()).toHaveLength(1);
+      await everyPiece(creditBack);
+      expect(await held()).toEqual([]);
+      expect(await db.$count(eventAttendance, sql`${eventAttendance.removedAt} is null`)).toBe(0);
+    });
+
+    it("an acceptance for the nightly run lasts through Credit back, which waits for its own", async () => {
+      const crowd = await deleted("02-10", "02-18");
+      expect(await night(D("02-19"))).toMatchObject({ status: 502 });
+      const [nightly] = await held();
+      expect(nightly.rows).toBe(22);
+      await accept(nightly.fingerprint);
+      expect(await creditBack(D("01-01"))).toMatchObject({ ok: true });
+      // The piece with 2.10 finds half the set, which is not the set accepted.
+      expect(await creditBack(D("01-29"))).toEqual(REFUSED);
+      expect((await held()).map((h) => [h.rows, h.acceptedAt !== null]).sort()).toEqual([[11, false], [22, true]]);
+      expect(await ran(D("02-19"))).toMatchObject({ voided: 22 });
+      expect(await held()).toEqual([]);
+      expect(await total(crowd[0])).toBe(0);
+    });
+
+    it("an acceptance for a piece lasts through a nightly run that finds more", async () => {
+      await deleted("02-10", "02-18");
+      vi.setSystemTime(evening(D("02-19")));
+      expect(await creditBack(D("01-29"))).toEqual(REFUSED);
+      await accept((await held())[0].fingerprint);
+      expect(await night(D("02-19"))).toMatchObject({ status: 502 });
+      expect((await held()).map((h) => [h.rows, h.acceptedAt !== null]).sort()).toEqual([[11, true], [22, false]]);
+      expect(await creditBack(D("01-29"))).toMatchObject({ ok: true, voided: 11 });
+      // What is left is another set, so neither hold can match any more.
+      expect(await night(D("02-19"))).toMatchObject({ status: 502 });
+      expect(await held()).toMatchObject([{ rows: 11, acceptedAt: null, workouts: [{ day: D("02-18") }] }]);
+    });
+
+    it("a good run drops a hold from before the season, which no run covers", async () => {
+      await db.insert(attendanceHold).values({ fingerprint: "0".repeat(64), rows: 11, workouts: [{ aoName: "Fake AO", day: "2054-11-30", rows: 11 }] });
+      await ran(D("01-20"));
+      expect(await held()).toEqual([]);
+    });
+  });
+
+  it("the preview names each credit it would take back, so the pieces can be counted once", async () => {
+    const a = await newPax();
+    workouts = { 1: { at: "north", day: D("02-18"), who: [[a, "q"]] } };
+    await ran(D("02-19"));
+    await actions.unlinkPaxAction(null, form({ paxId: a }));
+    vi.setSystemTime(evening(D("02-20")));
+    const pieces = await everyPiece(preview);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(new Set(pieces.flatMap((p) => p.takenBack)).size).toBe(2);
+    expect(sum((await everyPiece(creditBack)).map((p) => p.voided))).toBe(2);
+  });
+
   it("says to try again when F3 Nation is down, and changes nothing", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
     const reason = "F3 Nation is busy or down. Nothing was changed. Try again in a few minutes.";
@@ -634,12 +735,14 @@ describe("the switch to On", () => {
   const NOW = evening(D("01-20"));
   const DAY = 86_400_000;
   const turnOn = () => actions.setModeAction(null, form({ seasonId: SEASON, mode: "on" }));
-  const start = async (mode: "off" | "shadow", since: Date, run: Date | null, failed?: Date) => {
+  /** `days` is how many days, up to yesterday, had a good run. */
+  const start = async (mode: "off" | "shadow", since: Date, run: Date | null, failed?: Date, days = SHADOW_DAYS) => {
     vi.setSystemTime(NOW);
     await db.update(season).set({ autopilot: mode, autopilotSince: since }).where(eq(season.id, SEASON));
     await db.delete(heartbeat);
     if (run) await db.insert(heartbeat).values({ job: "attendance", at: run, detail: "ok" });
     if (failed) await db.insert(heartbeat).values({ job: "attendance-failed", at: failed, detail: "no" });
+    for (let i = 1; i <= days; i++) await db.insert(heartbeat).values({ job: `attendance-day:${addDays(localToday("America/Chicago"), -i)}` });
   };
   const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
   afterAll(() => db.delete(heartbeat));
@@ -660,6 +763,39 @@ describe("the switch to On", () => {
     await start("shadow", new Date(Date.parse("2054-12-01T18:00:00Z")), new Date("2055-01-07T02:00:00Z"));
     vi.setSystemTime(evening(D("01-07")).getTime() - 20 * 3_600_000);
     expect(await turnOn()).toEqual({ ok: false, reason: "On opens Fri, Jan 8, after 7 days of the season in Shadow." });
+  });
+
+  it("needs a good run on 5 of the days since the switch, however many runs a day has", async () => {
+    await start("shadow", new Date(NOW.getTime() - 8 * DAY), null, undefined, 0);
+    // Good runs from before the switch are not counted.
+    await db.insert(heartbeat).values(["01-08", "01-09", "01-10", "01-11"].map((d) => ({ job: `attendance-day:${D(d)}` })));
+    const four = { ok: false, reason: `On needs a good run on ${GOOD_DAYS} different days in Shadow. So far: 4.` };
+    /** A run on `day`, then the switch, with the run's time read off this test's clock. */
+    const after = async (day: string, status = 200) => {
+      expect((await night(D(day))).status).toBe(status);
+      await db.update(heartbeat).set({ at: new Date() }).where(eq(heartbeat.job, "attendance"));
+      return turnOn();
+    };
+    for (const day of ["01-16", "01-17", "01-18"]) await after(day);
+    expect(await after("01-20")).toEqual(four);
+    expect(await after("01-20")).toEqual(four);
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
+    expect(await after("01-21", 502)).toEqual(four);
+    vi.stubGlobal("fetch", fakeF3(f3State()).fetch);
+    expect(await after("01-21")).toEqual({ ok: true });
+  });
+
+  it("says that a stop is final when logging closes before 7 more days are up", async () => {
+    const s = await theSeason();
+    // 4.6 is the last day to log.
+    expect(stopIsFinal(s, evening(D("03-30")))).toBe(false);
+    expect(stopIsFinal(s, evening(D("03-31")))).toBe(true);
+    const never = "On cannot open this season: its last day to log, Tue, Apr 6, comes before 7 days in Shadow are up.";
+    await start("shadow", evening(D("03-31")), null);
+    vi.setSystemTime(evening(D("04-02")));
+    expect(await turnOn()).toEqual({ ok: false, reason: never });
+    await setMode("off");
+    expect(await turnOn()).toEqual({ ok: false, reason: never });
   });
 
   it("opens after 7 days with a good run, stays on through a second save, and stops at once", async () => {
@@ -688,6 +824,19 @@ describe("void:run", () => {
     expect(at("--actor", "pax:x", "--since", "2027-01-08T20:00:00Z")).toThrow(/must be system:attendance/);
     expect(at("--since", "2027-01-08T20:00:00Z")).toThrow(/must be system:attendance/);
     expect(at("--all", "yes")).toThrow(/Unknown option/);
+    expect(at("--actor", "system:attendance", "--since", "2027-02-30T20:00:00-06:00")).toThrow(/2027-02-30 is not a real date/);
+  });
+
+  it("is refused by a season that is On and not finished, and not by one that is", async () => {
+    const other = async (startsOn: string, endsOn: string) => {
+      await db.insert(season).values({ ...(await theSeason()), id: "ACR-other", name: "Fake other season", startsOn, endsOn, autopilot: "on" });
+      return syncCredits(db, new Date(0)).finally(() => db.delete(season).where(eq(season.id, "ACR-other")));
+    };
+    await setMode("off");
+    expect(await other("2054-01-01", "2054-03-31")).toEqual([]);
+    await expect(other("2056-01-01", "2056-03-31")).rejects.toThrow(/Fake other season is On/);
+    // Its last day to log is today, so tonight's run still credits.
+    await expect(other("2054-10-01", "2055-01-04")).rejects.toThrow(/is On/);
   });
 
   it("voids the sync's credits since then with their awards, leaves taps and older ones, and a good run credits again", async () => {

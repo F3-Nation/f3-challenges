@@ -52,8 +52,8 @@ export function RunNow({ off }: { off: string | null }) {
 
 type Mode = "off" | "shadow" | "on";
 
-/** `notYet` says why On cannot be picked. The server checks again. A closed select cannot wrap, so each choice fits a phone. */
-export function ModeForm({ seasonId, mode, notYet }: { seasonId: string; mode: Mode; notYet: string | null }) {
+/** `notYet` says why On cannot be picked. The server checks again. `lastDay` is set when a stop today is for good. A closed select cannot wrap, so each choice fits a phone. */
+export function ModeForm({ seasonId, mode, notYet, lastDay }: { seasonId: string; mode: Mode; notYet: string | null; lastDay: string | null }) {
   const [picked, setPicked] = useState<Mode>(mode);
   const question =
     picked === mode
@@ -61,7 +61,7 @@ export function ModeForm({ seasonId, mode, notYet }: { seasonId: string; mode: M
       : picked === "on"
         ? "Turn On? From the next run, posts and Qs are credited from the last 14 days of backblasts. PAX should know first."
         : mode === "on"
-          ? "Stop crediting? Credits already given stay. On opens again after 7 more days in Shadow."
+          ? `Stop crediting? Credits already given stay. ${lastDay ? `On cannot open again this season: it needs 7 more days in Shadow, and the last day to log is ${lastDay}.` : "On opens again after 7 more days in Shadow."}`
           : undefined;
   return (
     <OrgForm action={setModeAction} label="Save mode" outline confirm={question}>
@@ -93,7 +93,7 @@ const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /**
  * Credits the season so far from its backblasts. The preview comes first and
- * changes nothing; only then does the button that credits show. Each press asks
+ * changes no points; only then does the button that credits show. Each press asks
  * the server for one piece of the season at a time, so no request runs long.
  */
 export function CreditBack({ seasonId, startsOn, on }: { seasonId: string; startsOn: string; on: boolean }) {
@@ -137,7 +137,8 @@ export function CreditBack({ seasonId, startsOn, on }: { seasonId: string; start
       const pieces = await each(previewCreditsAction);
       if (!pieces) return;
       const sum = (of: (p: CreditPreview) => number) => pieces.reduce((n, p) => n + of(p), 0);
-      const [posts, qs, takenBack] = [sum((p) => p.posts), sum((p) => p.qs), sum((p) => p.takenBack)];
+      const [posts, qs] = [sum((p) => p.posts), sum((p) => p.qs)];
+      const takenBack = new Set(pieces.flatMap((p) => p.takenBack)).size;
       const pax = new Set(pieces.flatMap((p) => p.pax)).size;
       const text = posts + qs
         ? `It would add ${count(posts + qs, "credit")} for ${pax} PAX: ${count(posts, "post")} and ${count(qs, "Q")}, ${count(sum((p) => p.points), "point")}.`
@@ -360,8 +361,8 @@ export function LinkedList({ linked }: { linked: { id: string; name: string; f3U
   );
 }
 
-/** Accepts the held removals the page shows, once. Once accepted, says so and keeps the focus there. */
-export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string; accepted: boolean }) {
+/** Accepts one list of held removals, once. `by` is what then removes them. Once accepted, says so and keeps the focus there. */
+export function AcceptRemovals({ fingerprint, accepted, by }: { fingerprint: string; accepted: boolean; by: string }) {
   const [pressed, setPressed] = useState(false);
   const message = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -370,7 +371,7 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
   if (accepted)
     return (
       <p ref={message} tabIndex={-1} role="status" className="font-semibold text-ok-ink">
-        Accepted. The next run removes exactly these rows, once.
+        Accepted. {by} removes exactly these rows, once.
       </p>
     );
   return (
@@ -378,7 +379,7 @@ export function AcceptRemovals({ fingerprint, accepted }: { fingerprint: string;
       action={acceptRemovalsAction}
       label="Accept these removals"
       outline
-      confirm="Accept these removals? The next run removes exactly these rows, once."
+      confirm={`Accept these removals? ${by} removes exactly these rows, once.`}
       onSaved={() => setPressed(true)}
     >
       <input type="hidden" name="fingerprint" value={fingerprint} />

@@ -229,6 +229,45 @@ export async function creditIn(
     : no(ALREADY_LOGGED);
 }
 
+export type PlannedCredit = {
+  activityId: string;
+  ruleId: string;
+  aoId: string;
+  day: string;
+  points: number;
+  claimKey: string;
+  eventInstanceId: number;
+  requestId: string;
+};
+
+/**
+ * Writes the attendance sync's credits for one PAX in one statement. The caller
+ * holds the PAX lock and planned them in this transaction, with the same rules
+ * as `creditIn`. The unique claim and request ids still refuse a repeat. Then it
+ * throws, so nothing of the transaction stays.
+ */
+export async function creditPlanned(tx: Tx, seasonId: string, paxId: string, credits: PlannedCredit[]): Promise<void> {
+  if (!credits.length) return;
+  const rows = credits.map((c) => ({
+    id: newId(),
+    seasonId,
+    paxId,
+    activityId: c.activityId,
+    ruleId: c.ruleId,
+    aoId: c.aoId,
+    kind: "credit" as const,
+    source: "f3nation" as const,
+    activityDate: c.day,
+    points: c.points,
+    claimKey: c.claimKey,
+    eventInstanceId: c.eventInstanceId,
+    actor: SYNC_ACTOR,
+    requestId: c.requestId,
+  }));
+  const written = await tx.insert(ledgerEntry).values(rows).onConflictDoNothing().returning({ id: ledgerEntry.id });
+  if (written.length !== rows.length) throw new Error(`${rows.length - written.length} of ${rows.length} credits were already written`);
+}
+
 /**
  * Runs inside the void's transaction, after the void is written, with the PAX
  * still locked. What it writes lands with the void or not at all.
