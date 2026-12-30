@@ -284,6 +284,23 @@ npm run void:run -- --actor system:attendance --since 2027-01-08T20:00:00-06:00
 
 It prints the database, the credits, PAX and points it would take back, asks for the host and the count to be typed, then voids them with the awards they completed. Taps are never touched. If it stops halfway, run it again. A later good run credits the same posts again.
 
+## Add an organizer
+
+An organizer can sign in to the organizer pages and gets the Google Sheet comments by email. At a terminal, with `DATABASE_URL` set for one command: `npm run organizer:add`.
+
+To approve it on a phone instead, put this script in `~/.claude/cf/manual/queue/` with the values filled in. From a clean checkout of `main`, request it with `approval_console.rb request --type run-script --script <path> --title "Add an organizer" --account <account id> --profile <profile>`. After the tap, run `approval_console.rb record <request id>`, then `cf_run_approved.rb <path>`, all within 15 minutes. Sign in to AWS first: a run that fails uses up the approval. The database, name and email are read from the approved text, so check them on the phone. Use plain ASCII text only.
+
+```bash
+#!/usr/bin/env bash
+# database: <the database's host>
+# name: <name>
+# email: <address>
+set -euo pipefail
+DATABASE_URL="$(aws ssm get-parameter --name /<region name>/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --region us-east-1)"
+export DATABASE_URL
+npm run -s organizer:add
+```
+
 ## The Google Sheet
 
 With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Google Sheet every 30 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`), at most once an hour. The app never reads points back from the Sheet.
