@@ -41,7 +41,7 @@ describe("sendCode", () => {
 
 describe("readSignInLink", () => {
   it("takes nothing from a hash without an address and a 6 digit code", () => {
-    for (const hash of ["", "#", "#email=a%40example.com", "#code=123456", "#email=a%40example.com&code=12345x"])
+    for (const hash of ["", "#", "#email=a%40example.com", "#code=123456", "#email=a%40example.com&code=12345x", "#email=Call+this+number&code=123456"])
       expect(readSignInLink(hash)).toBeNull();
   });
 });
