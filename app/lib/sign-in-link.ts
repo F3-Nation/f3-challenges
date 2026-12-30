@@ -11,5 +11,6 @@ export function readSignInLink(hash: string): { email: string; code: string } | 
   const parts = new URLSearchParams(hash.replace(/^#/, ""));
   const email = parts.get("email");
   const code = parts.get("code");
-  return email && code && /^\d{6}$/.test(code) ? { email, code } : null;
+  // The page shows the address, so a made-up link must not put a sentence there.
+  return email && code && /^[^\s@]+@[^\s@]+$/.test(email) && /^\d{6}$/.test(code) ? { email, code } : null;
 }
