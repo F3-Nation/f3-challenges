@@ -1,11 +1,11 @@
-import { region } from "./region";
-
 // The privacy sentences, the same everywhere. They are code, not editable text,
 // so an edit cannot promise privacy the app does not give.
-// A region with a Google Sheet shows the same entries there, without the notes.
-export const whoSees = (sheet: boolean) => (sheet ? "Signed-in PAX, and anyone with the link to the Google Sheet," : "Signed-in PAX");
-const WHO = whoSees(Boolean(region.sheet));
-export const SEEN = `${WHO} can see what you log. Notes stay between you and organizers.`;
-export const LIST_SEEN = `${WHO} can see this list. Notes stay between you and organizers.`;
+// With a Google Sheet, its link shows the same entries to anyone who has it.
+const seen = (what: string, sheet = false) =>
+  `Signed-in PAX${sheet ? ", and anyone with the link to the Google Sheet," : ""} can see ${what}. Notes stay between you and organizers.`;
+export const SEEN = seen("what you log");
+export const LIST_SEEN = seen("this list");
+export const seenText = (sheet: boolean) => (sheet ? seen("your F3 name and what you log", true) : SEEN);
+export const listSeenText = (sheet: boolean) => (sheet ? seen("this list", true) : LIST_SEEN);
 export const NOTE_SEEN = "Only you and organizers see this.";
 export const notesOnlyFor = (name: string) => `Notes are only for ${name} and organizers.`;

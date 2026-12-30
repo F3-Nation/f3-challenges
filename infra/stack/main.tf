@@ -47,6 +47,7 @@ locals {
     var.attendance_source == "bigquery" ? ["GOOGLE_SA_JSON"] : [],
     var.attendance_source == "api" ? ["F3_NATION_API_KEY"] : [],
   )
+  sheet     = var.production && var.sheet_id != ""
   ssm_names = concat(local.ssm_required, ["FLAGS"])
 
   # Every CloudFront distribution has this zone id, in every account.
@@ -156,6 +157,8 @@ resource "aws_lambda_function" "app" {
       var.send_email ? { SEND_EMAIL = "1" } : {},
       # Where the attendance sync reads from.
       var.attendance_source == "" ? {} : { ATTENDANCE_SOURCE = var.attendance_source },
+      # Read on the server only, so the public JavaScript never holds it.
+      local.sheet ? { SHEET_ID = var.sheet_id } : {},
     )
   }
 
@@ -456,12 +459,12 @@ resource "aws_scheduler_schedule" "attendance" {
   }
 }
 
-# Copies the ledger to the region's Google Sheet and emails new comments. A
-# region with no sheet in region.json answers before the database wakes.
+# Copies the ledger to the region's Google Sheet and emails new comments. Every 30
+# minutes, not more: each run wakes the database, which is billed while awake.
 resource "aws_scheduler_schedule" "sheet" {
-  count                        = var.production ? 1 : 0
+  count                        = local.sheet ? 1 : 0
   name                         = "${local.name}-sheet"
-  schedule_expression          = "cron(7/15 * * * ? *)"
+  schedule_expression          = "cron(10,40 * * * ? *)"
   schedule_expression_timezone = "UTC"
   flexible_time_window { mode = "OFF" }
   target {
@@ -470,6 +473,36 @@ resource "aws_scheduler_schedule" "sheet" {
     input    = jsonencode({ job = "sheet" })
     retry_policy { maximum_retry_attempts = 0 }
   }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "sheet_failed" {
+  count          = local.sheet ? 1 : 0
+  name           = "${local.name}-sheet-failed"
+  log_group_name = aws_cloudwatch_log_group.cron[0].name
+  pattern        = "\"sheet failed\""
+  metric_transformation {
+    name      = "${local.name}-sheet-failed"
+    namespace = var.name
+    value     = "1"
+  }
+}
+
+# Three failed runs out of four, so one bad answer from Google says nothing and a
+# lasting failure says it once.
+resource "aws_cloudwatch_metric_alarm" "sheet_failed" {
+  count               = local.sheet ? 1 : 0
+  alarm_name          = "${local.name}-sheet-failed"
+  alarm_description   = "The Google Sheet copy keeps failing. PAX can still log. See The Google Sheet in docs/runbook.md."
+  namespace           = var.name
+  metric_name         = "${local.name}-sheet-failed"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 4
+  datapoints_to_alarm = 3
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts[0].arn]
 }
 
 # --- Alerts and budget ----------------------------------------------------
@@ -499,7 +532,7 @@ resource "aws_sns_topic_policy" "alerts" {
 resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
   count               = var.production ? 1 : 0
   alarm_name          = "${local.name}-lambda-trouble"
-  alarm_description   = "Prod Lambda throttled or failed, a scheduled call failed or was throttled, or Scheduler could not deliver it."
+  alarm_description   = "Prod Lambda throttled or failed, the daily attendance call failed or was throttled, or Scheduler could not deliver it."
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
   threshold           = 1

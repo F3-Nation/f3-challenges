@@ -256,14 +256,14 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 
 ## The Google Sheet
 
-With `sheet.id` in `region.json`, production copies the ledger to that Google Sheet every 15 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`). The app never reads points back from the Sheet.
+With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Google Sheet every 30 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`), at most once an hour. The app never reads points back from the Sheet.
 
-- Share the Sheet with the service account in `GOOGLE_SA_JSON` as an editor, and with "Anyone with the link" as a commenter. In the account's Google Cloud project, turn on the Sheets and Drive APIs. The key loads only with `"attendance_source": "bigquery"`, and comments are emailed only with `"send_email": true`.
-- Anyone with the link can read F3 names, posts and points. Notes and correction reasons are never copied.
-- An edit made by hand is overwritten at the next change, or the next day. Fix points on the organizer pages.
-- Hiding a PAX deletes their tab and its comments. Tabs the app did not make are left alone.
-- To look: `aws logs tail "/aws/lambda/$APP-cron" --since 1h`. Each run logs `sheet answered 200` with counts. A failure sets off the alarm, and the next run tries again.
-- To stop it, disable the `$APP-sheet` schedule, or take `sheet` out of `region.json` and deploy.
+- Share the Sheet with the service account in `GOOGLE_SA_JSON` as an editor, and with "Anyone with the link" as a commenter. In the account's Google Cloud project, turn on the Sheets and Drive APIs. Share nothing else with that account.
+- Anyone with the link can read every active PAX's F3 name, posts, AOs and points, from the day the season is loaded. Notes, correction reasons and the details of undone entries are never copied. Only a signed-in PAX is shown the link.
+- An edit made by hand is overwritten at that tab's next change, or the next day. Fix points on the organizer pages.
+- Hiding a PAX deletes their tab and its comments at the next run. If it is urgent, delete the tab by hand too. Tabs the app did not make are left alone.
+- To look: `aws logs tail "/aws/lambda/$APP-cron" --since 2h`. Each run logs `sheet answered 200` with counts. The alarm `$APP-sheet-failed` goes off after 3 failed runs out of 4.
+- To pause it, disable the `$APP-sheet` schedule. To stop it for good, turn off link sharing on the Sheet first, because it stays readable.
 
 ## 6 Pack and Gauntlet awards
 
@@ -480,7 +480,7 @@ aws sns publish --topic-arn "$topic" --subject "Alert test" --message "Test of t
 
 ## Rollback
 
-For a bad deploy, at any time. Both hostnames stay up. Find the last good version in the version list (see "Deploy"), then:
+For a bad deploy, at any time. Both hostnames stay up. If the last good version is older than the Google Sheet copy, disable the `$APP-sheet` schedule too. Find the last good version in the version list (see "Deploy"), then:
 
 ```bash
 curl -s -o /tmp/$APP-good.zip "$(aws lambda get-function --function-name "$APP" --qualifier <version> --query Code.Location --output text)"

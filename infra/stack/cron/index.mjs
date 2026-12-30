@@ -1,14 +1,14 @@
-// Called by EventBridge Scheduler: once a day for attendance, and every 15 minutes
+// Called by EventBridge Scheduler: once a day for attendance, and every 30 minutes
 // with {"job":"sheet"} for the Google Sheet. Reads CRON_SECRET from SSM and calls
-// that route on the app's Function URL, which avoids
-// CloudFront's origin timeout. Logs the status and the route's answer, which
-// holds counts and never a PAX. Throws on anything but a 2xx, so the alarm sees it.
+// that route on the app's Function URL, which avoids CloudFront's origin timeout.
+// Logs the status and the route's answer, which holds counts and never a PAX.
+// Attendance throws on anything but a 2xx, so the main alarm sees it. The Sheet
+// only logs "sheet failed", which has its own slower alarm (main.tf).
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 
 const ssm = new SSMClient({});
 
-export async function handler(event) {
-  const job = event?.job === "sheet" ? "sheet" : "attendance";
+async function call(job) {
   const { Parameter } = await ssm.send(
     new GetParameterCommand({ Name: process.env.SECRET_NAME, WithDecryption: true }),
   );
@@ -20,4 +20,14 @@ export async function handler(event) {
   console.log(`${job} answered ${res.status}: ${body.slice(0, 500)}`);
   if (!res.ok) throw new Error(`${job} answered ${res.status}`);
   return { status: res.status };
+}
+
+export async function handler(event) {
+  if (event?.job !== "sheet") return call("attendance");
+  try {
+    return await call("sheet");
+  } catch (e) {
+    console.log(`sheet failed: ${e.message}`);
+    return { status: 500 };
+  }
 }

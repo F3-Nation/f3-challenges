@@ -6,6 +6,7 @@ import { activity, ao, heartbeat, ledgerEntry, pax, season, user } from "@/db/sc
 import { lastLoggableDay, localToday } from "./dates";
 import { send as sendEmail } from "./email";
 import { TOKEN_URL, tokenRequest } from "./google-auth";
+import { amountWithUnit } from "./log-lines";
 import { region } from "./region";
 import { tabId } from "./sheet-url";
 
@@ -18,6 +19,10 @@ const SCOPE = "https://www.googleapis.com/auth/spreadsheets https://www.googleap
 const WAIT_MS = 20_000;
 const COLUMNS = 6;
 const MIN_ROWS = 1000;
+/** Tabs in one write, so a full season stays well inside Google's time and size limits. */
+const TABS_PER_WRITE = 15;
+const EMAIL_EVERY_MS = 60 * 60 * 1000;
+const COMMENTS_PER_EMAIL = 20;
 /** Heartbeat rows: what the last write held, and the newest comment already sent. */
 const COPY_JOB = "sheet";
 const COMMENTS_JOB = "sheet-comments";
@@ -85,11 +90,17 @@ export async function sheetSeason(db: Db, now = new Date()) {
   return seasons.find((s) => lastLoggableDay(s) >= localToday(s.timezone, now)) ?? seasons.at(-1);
 }
 
-/** Every tab as it should be. Entries are in the order they were written, so a row never moves away from its comment. */
+/**
+ * Every tab as it should be. Entries are in the order they were written, and one
+ * that was undone keeps an empty row, so a row never moves away from its comment.
+ * Standings lists a PAX once they have points, as the Board does.
+ */
 export async function buildTabs(db: Db, s: typeof season.$inferSelect): Promise<Tab[]> {
   const people = await db.select({ id: pax.id, name: pax.name }).from(pax).where(eq(pax.status, "active")).orderBy(asc(sql`lower(${pax.name})`));
   const entries = await db
     .select({
+      id: ledgerEntry.id,
+      voidsId: ledgerEntry.voidsId,
       paxId: ledgerEntry.paxId,
       kind: ledgerEntry.kind,
       source: ledgerEntry.source,
@@ -110,17 +121,18 @@ export async function buildTabs(db: Db, s: typeof season.$inferSelect): Promise<
     .orderBy(asc(ledgerEntry.createdAt), sql`${ledgerEntry.source} = 'evaluator' asc`, asc(ledgerEntry.id));
 
   const clock = new Intl.DateTimeFormat("en-US", { timeZone: s.timezone, dateStyle: "short", timeStyle: "short" });
+  const undone = new Set(entries.map((e) => e.voidsId));
   const mine = new Map<string, typeof entries>(people.map((p) => [p.id, []]));
   for (const e of entries) mine.get(e.paxId)?.push(e);
   const total = (id: string) => mine.get(id)!.reduce((n, e) => n + e.points, 0);
   const about = (first: Cell[], header: string[]): Cell[][] => [
     first,
-    [`${s.name}. A copy of the app, updated about every 15 minutes.`],
-    ["Something wrong? Add a comment on the row and organizers get an email. Your notes are not shown here."],
+    [`${s.name}. A copy of the app, updated about every 30 minutes.`],
+    ["Something wrong? Comment on the row and organizers get an email. Your Google name shows on a comment. Notes are not copied here."],
     header,
   ];
 
-  const standings = people.map((p) => ({ name: p.name, points: total(p.id) })).sort((a, b) => b.points - a.points);
+  const standings = people.map((p) => ({ name: p.name, points: total(p.id) })).filter((r) => r.points > 0).sort((a, b) => b.points - a.points);
   const tier = (points: number) => s.tiers.filter((t) => points >= t.points).sort((a, b) => b.points - a.points)[0]?.name ?? "";
   return [
     { id: tabId("standings"), title: "Standings", rows: [...about(["Standings"], ["PAX", "Points", "Tier"]), ...standings.map((r) => [r.name, r.points, tier(r.points)])] },
@@ -129,17 +141,22 @@ export async function buildTabs(db: Db, s: typeof season.$inferSelect): Promise<
       title: p.name,
       rows: [
         ...about([p.name, "", "", "Total", total(p.id)], ["Date", "What", "AO", "Amount", "Points", "Entered"]),
-        ...mine.get(p.id)!.map((e): Cell[] => {
-          const name = e.what ?? "Correction";
-          return [
-            e.day,
-            e.kind === "void" ? `Undone: ${name}` : name,
-            e.ao ?? "",
-            e.unit ? `${e.quantity} ${e.unit}` : "",
-            e.points,
-            `${clock.format(e.at)}, ${ENTERED_BY[e.source]}`,
-          ];
-        }),
+        ...mine
+          .get(p.id)!
+          .filter((e) => e.kind !== "void")
+          .map((e): Cell[] =>
+            undone.has(e.id)
+              ? ["", "Undone entry", "", "", 0, ""]
+              : [
+                  e.day,
+                  e.what ?? "Correction",
+                  e.ao ?? "",
+                  // Only an amount has a quantity. A counter's award is on the same line and has none.
+                  e.kind === "progress" ? amountWithUnit(e.quantity, e.unit) : "",
+                  e.points,
+                  `${clock.format(e.at)}, ${ENTERED_BY[e.source]}`,
+                ],
+          ),
       ],
     })),
   ];
@@ -160,11 +177,11 @@ function titles(tabs: Tab[], foreign: string[]): Tab[] {
 }
 
 /**
- * The one request that makes the Sheet match `tabs`. Google applies all of it or
- * none. `gone` are tabs of PAX who are no longer active. Any other tab that is
- * not ours is left alone.
+ * Makes the Sheet's tabs match `tabs`, without their cells. Google applies all of
+ * it or none. `gone` are tabs of PAX who are no longer active. Any other tab that
+ * is not ours is left alone.
  */
-export function sheetRequests(existing: Existing[], tabs: Tab[], gone: number[]): object[] {
+export function tabRequests(existing: Existing[], tabs: Tab[], gone: number[]): object[] {
   const have = new Map(existing.map((e) => [e.id, e.title]));
   const ours = new Set([...tabs.map((t) => t.id), ...gone]);
   const wanted = titles(tabs, existing.filter((e) => !ours.has(e.id)).map((e) => e.title));
@@ -175,43 +192,63 @@ export function sheetRequests(existing: Existing[], tabs: Tab[], gone: number[])
     // Through a spare name first, so two PAX can trade names.
     ...renamed.map((t) => rename(t.id, `renaming ${t.id}`)),
     ...renamed.map((t) => rename(t.id, t.title)),
-    ...wanted.flatMap((t) => {
+    ...wanted.map((t) => {
       const gridProperties = { rowCount: Math.max(MIN_ROWS, t.rows.length + 100), columnCount: COLUMNS, frozenRowCount: 4 };
-      return [
-        have.has(t.id)
-          ? { updateSheetProperties: { properties: { sheetId: t.id, gridProperties }, fields: "gridProperties(rowCount,columnCount,frozenRowCount)" } }
-          : { addSheet: { properties: { sheetId: t.id, title: t.title, gridProperties } } },
-        // Cells past the last row are cleared. Text stays text: a name that starts with = is never a formula.
-        { updateCells: { range: { sheetId: t.id }, fields: "userEnteredValue", rows: t.rows.map((r) => ({ values: r.map(cell) })) } },
-      ];
+      return have.has(t.id)
+        ? { updateSheetProperties: { properties: { sheetId: t.id, gridProperties }, fields: "gridProperties(rowCount,columnCount,frozenRowCount)" } }
+        : { addSheet: { properties: { sheetId: t.id, title: t.title, gridProperties } } };
     }),
   ];
 }
 
-const marker = async (db: Db, job: string) => (await db.select().from(heartbeat).where(eq(heartbeat.job, job)))[0]?.detail ?? null;
-const mark = (db: Db, job: string, detail: string) =>
-  db.insert(heartbeat).values({ job, detail }).onConflictDoUpdate({ target: heartbeat.job, set: { at: sql`now()`, detail } });
+/** One tab's cells. Those past the last row are cleared. Text stays text: a name that starts with = is never a formula. */
+export const cellRequest = (t: Tab) => ({
+  updateCells: { range: { sheetId: t.id }, fields: "userEnteredValue", rows: t.rows.map((r) => ({ values: r.map(cell) })) },
+});
 
-/** Writes the Sheet when anything changed, and once a day regardless, which puts back an edit made by hand. */
+const marker = async (db: Db, job: string) => (await db.select().from(heartbeat).where(eq(heartbeat.job, job)))[0];
+const mark = (db: Db, job: string, detail: string, at = new Date()) =>
+  db.insert(heartbeat).values({ job, detail, at }).onConflictDoUpdate({ target: heartbeat.job, set: { at, detail } });
+const print = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+
+/** What is on the Sheet: a print of each tab. Another Sheet or a new day starts over, which puts back an edit made by hand. */
+const Written = z.object({ key: z.string(), tabs: z.record(z.string(), z.string()) });
+
+/** Writes the tabs that changed since the last run, and all of them once a day. */
 export async function copyToSheet(db: Db, call: Google, sheetId: string, now = new Date()) {
   const s = await sheetSeason(db, now);
-  if (!s) return { tabs: 0, wrote: false };
+  if (!s) return { tabs: 0, wrote: 0 };
   const tabs = await buildTabs(db, s);
-  const gone = (await db.select({ id: pax.id }).from(pax).where(sql`${pax.status} <> 'active'`)).map((p) => tabId(p.id));
-  const print = createHash("sha256").update(JSON.stringify([sheetId, localToday(s.timezone, now), tabs, gone.sort()])).digest("hex");
-  if ((await marker(db, COPY_JOB)) === print) return { tabs: tabs.length, wrote: false };
+  const gone = (await db.select({ id: pax.id }).from(pax).where(sql`${pax.status} <> 'active'`)).map((p) => tabId(p.id)).sort();
+  const key = print([sheetId, s.id, localToday(s.timezone, now), tabs.map((t) => [t.id, t.title]), gone]);
+  const last = Written.safeParse(JSON.parse((await marker(db, COPY_JOB))?.detail ?? "null"));
+  const done: Record<string, string> = last.success && last.data.key === key ? last.data.tabs : {};
+  const changed = tabs.filter((t) => done[t.id] !== print(t.rows));
+  if (!changed.length) return { tabs: tabs.length, wrote: 0 };
 
   const api = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
   const meta = Meta.parse(await call("Google Sheets", `${api}?fields=sheets.properties(sheetId,title)`));
   const existing = meta.sheets.map(({ properties: p }) => ({ id: p.sheetId, title: p.title }));
-  await call("Google Sheets", `${api}:batchUpdate`, { requests: sheetRequests(existing, tabs, gone) });
-  await mark(db, COPY_JOB, print);
-  return { tabs: tabs.length, wrote: true };
+  await call("Google Sheets", `${api}:batchUpdate`, { requests: tabRequests(existing, tabs, gone) });
+  for (let i = 0; i < changed.length; i += TABS_PER_WRITE) {
+    const some = changed.slice(i, i + TABS_PER_WRITE);
+    await call("Google Sheets", `${api}:batchUpdate`, { requests: some.map(cellRequest) });
+    // After each write, so a run that stops halfway goes on from there.
+    for (const t of some) done[t.id] = print(t.rows);
+    await mark(db, COPY_JOB, JSON.stringify({ key, tabs: done }));
+  }
+  return { tabs: tabs.length, wrote: changed.length };
 }
 
-/** Emails every organizer the comments and replies that came since the last one sent. Marked only after the email is accepted. */
-export async function sendComments(db: Db, call: Google, sheetId: string, email: typeof sendEmail = sendEmail) {
-  const since = await marker(db, COMMENTS_JOB);
+/**
+ * Emails every organizer the comments and replies that came since the last email,
+ * at most once an hour. Marked only after the email is accepted. Anyone with the
+ * link can write one, so the email is plain text and says where it came from.
+ */
+export async function sendComments(db: Db, call: Google, sheetId: string, email: typeof sendEmail = sendEmail, now = new Date()) {
+  const last = await marker(db, COMMENTS_JOB);
+  if (last && now.getTime() - last.at.getTime() < EMAIL_EVERY_MS) return { comments: 0 };
+  const since = last?.detail;
   const found: { at: string; who: string; text: string; on?: string; link: string }[] = [];
   let page: string | undefined;
   do {
@@ -227,7 +264,7 @@ export async function sendComments(db: Db, call: Google, sheetId: string, email:
       for (const x of [c, ...c.replies])
         // Resolving a comment adds a reply with no text.
         if (x.content.trim() && (!since || Date.parse(x.createdTime) > Date.parse(since)))
-          found.push({ at: x.createdTime, who: x.author?.displayName ?? "Someone", text: x.content.trim().slice(0, 2000), on: c.quotedFileContent?.value?.slice(0, 200), link });
+          found.push({ at: x.createdTime, who: x.author?.displayName ?? "Someone", text: x.content.trim().slice(0, 500), on: c.quotedFileContent?.value?.slice(0, 200), link });
     }
     page = answer.nextPageToken;
   } while (page);
@@ -239,9 +276,9 @@ export async function sendComments(db: Db, call: Google, sheetId: string, email:
   await email(
     to,
     `${region.shortName}: ${found.length} new ${found.length === 1 ? "comment" : "comments"} on the Google Sheet`,
-    `${found.map((f) => `${f.who} wrote:\n${f.text}\n${f.on ? `On: ${f.on}\n` : ""}${f.link}`).join("\n\n")}\n\nReply on the Sheet. To change points, use the organizer pages: an edit on the Sheet is overwritten.`,
+    `Anyone with the link can comment, so take care with links and requests below.\n\n${found.slice(0, COMMENTS_PER_EMAIL).map((f) => `${f.who} wrote:\n${f.text}\n${f.on ? `On: ${f.on}\n` : ""}${f.link}`).join("\n\n")}${found.length > COMMENTS_PER_EMAIL ? `\n\nAnd ${found.length - COMMENTS_PER_EMAIL} more on the Sheet.` : ""}\n\nReply on the Sheet. To change points, use the organizer pages: an edit on the Sheet is overwritten.`,
     AbortSignal.timeout(10_000),
   );
-  await mark(db, COMMENTS_JOB, found.at(-1)!.at);
+  await mark(db, COMMENTS_JOB, found.at(-1)!.at, now);
   return { comments: found.length };
 }

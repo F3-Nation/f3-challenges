@@ -2,14 +2,15 @@ import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { credit, voidEntry } from "@/app/lib/ledger";
-import { RegionFile } from "@/app/lib/region-schema";
-import { whoSees } from "@/app/lib/privacy";
-import { buildTabs, copyToSheet, google, sendComments, sheetRequests, type Google, type Tab } from "@/app/lib/sheet";
+import { listSeenText, SEEN, seenText } from "@/app/lib/privacy";
+import { addProgress } from "@/app/lib/progress";
+import { StackFile } from "@/app/lib/region-schema";
+import { buildTabs, cellRequest, copyToSheet, google, sendComments, tabRequests, type Google, type Tab } from "@/app/lib/sheet";
 import { sheetUrl, tabId } from "@/app/lib/sheet-url";
 import { getDb } from "@/db/client";
 import { activity, activityRule, heartbeat, pax, season, user } from "@/db/schema";
 import { GET } from "@/app/api/cron/sheet/route";
-import example from "../region/region.json";
+import example from "../region/stack.tfvars.json";
 
 // Never the real Google: every call here is answered by a fake.
 const db = getDb();
@@ -38,7 +39,7 @@ beforeEach(async () => {
 });
 
 describe("the tabs", () => {
-  it("copy each entry and its undo in the order written, with no note, for active PAX only", async () => {
+  it("copy each entry in the order written, blank an undone one in place, and leave out notes and hidden PAX", async () => {
     const base = { paxId: A, activityId: `act-${tag}`, source: "pax" as const, actor: `pax:${A}`, note: "PRIVATE NOTE" };
     const later = await credit(db, { ...base, day: "2041-03-04", requestId: randomUUID() }, NOW);
     await credit(db, { ...base, day: "2041-03-02", requestId: randomUUID() }, NOW);
@@ -48,14 +49,24 @@ describe("the tabs", () => {
     expect(tabs).toHaveLength(1);
     expect(tabs[0].rows[0]).toEqual([`=Fake/A ${tag}`, "", "", "Total", 7]);
     expect(tabs[0].rows.slice(4).map((r) => [r[0], r[1], r[4]])).toEqual([
-      ["2041-03-04", "Fake Line", 7],
+      ["", "Undone entry", 0],
       ["2041-03-02", "Fake Line", 7],
-      ["2041-03-04", "Undone: Fake Line", -7],
     ]);
-    expect(tabs[0].rows[4][5]).toMatch(/, in the app$/);
+    expect(tabs[0].rows[5][5]).toMatch(/, in the app$/);
     const all = await buildTabs(db, await row());
     expect(JSON.stringify(all)).not.toContain("PRIVATE NOTE");
     expect(all[0].rows).toContainEqual([`=Fake/A ${tag}`, 7, "Bronze"]);
+  });
+
+  it("show an amount as an amount, and the award it earns with none", async () => {
+    const id = `count-${tag}`;
+    await db.insert(activity).values({ id, seasonId: S, slug: "fake-count", name: "Fake Miles", section: "special", kind: "counter", unit: "miles", status: "draft", updatedBy: "test" });
+    await db.insert(activityRule).values({ id: `rule-${id}`, activityId: id, version: 1, points: 10, target: 5, capCount: 1, capPeriod: "season", effectiveFrom: "2041-03-01", createdBy: "test" });
+    await db.update(activity).set({ status: "published" }).where(eq(activity.id, id));
+    const r = await addProgress(db, { paxId: A, activityId: id, day: "2041-03-03", amount: 5, source: "pax", actor: `pax:${A}`, requestId: randomUUID() }, NOW);
+    expect(r.ok).toBe(true);
+    const rows = (await mine())[0].rows.filter((x) => x[1] === "Fake Miles");
+    expect(rows.map((x) => [x[3], x[4]])).toEqual([["5 miles", 0], ["", 10]]);
   });
 });
 
@@ -64,20 +75,20 @@ describe("the request", () => {
   const of = (requests: object[], kind: string) => requests.filter((r) => kind in r).map((r) => (r as Record<string, unknown>)[kind]);
 
   it("adds missing tabs, keeps names Google accepts, and leaves other tabs alone", () => {
-    const r = sheetRequests([{ id: 5, title: "Form" }], [tab(1, "a/b"), tab(2, "FORM")], [9]);
+    const r = tabRequests([{ id: 5, title: "Form" }], [tab(1, "a/b"), tab(2, "FORM")], [9]);
     expect(of(r, "addSheet")).toMatchObject([{ properties: { sheetId: 1, title: "a b" } }, { properties: { sheetId: 2, title: "FORM (2)" } }]);
     expect(of(r, "deleteSheet")).toEqual([]);
     expect(JSON.stringify(r)).not.toContain('"sheetId":5');
   });
   it("writes text as text, never as a formula, and clears the rest of the tab", () => {
-    const [w] = of(sheetRequests([], [tab(1, "a")], []), "updateCells");
+    const [w] = of([cellRequest(tab(1, "a"))], "updateCells");
     expect(w).toEqual({
       range: { sheetId: 1 }, fields: "userEnteredValue",
       rows: [{ values: [{ userEnteredValue: { stringValue: "=1+1" } }, { userEnteredValue: { numberValue: 2 } }] }],
     });
   });
   it("lets two PAX trade names, and deletes the tab of one who left", () => {
-    const r = sheetRequests([{ id: 1, title: "A" }, { id: 2, title: "B" }, { id: 9, title: "Gone" }], [tab(1, "B"), tab(2, "A")], [9]);
+    const r = tabRequests([{ id: 1, title: "A" }, { id: 2, title: "B" }, { id: 9, title: "Gone" }], [tab(1, "B"), tab(2, "A")], [9]);
     const taken = new Map([[1, "A"], [2, "B"], [9, "Gone"]]);
     for (const x of r as { deleteSheet?: { sheetId: number }; updateSheetProperties?: { properties: { sheetId: number; title?: string } } }[]) {
       if (x.deleteSheet) taken.delete(x.deleteSheet.sheetId);
@@ -98,15 +109,27 @@ describe("the copy", () => {
       return Promise.resolve({ sheets: [{ properties: { title: "Form" } }] });
     };
     const late = new Date("2099-01-01T18:00:00Z");
-    expect((await copyToSheet(db, call, SHEET, late)).wrote).toBe(true);
-    expect((await copyToSheet(db, call, SHEET, late)).wrote).toBe(false);
-    expect((await copyToSheet(db, call, SHEET, new Date("2099-01-02T18:00:00Z"))).wrote).toBe(true);
-    expect(posts).toHaveLength(2);
+    expect((await copyToSheet(db, call, SHEET, late)).wrote).toBeGreaterThan(0);
+    expect((await copyToSheet(db, call, SHEET, late)).wrote).toBe(0);
+    expect((await copyToSheet(db, call, SHEET, new Date("2099-01-02T18:00:00Z"))).wrote).toBeGreaterThan(0);
+    // The next day, every tab again.
+    expect(posts.length).toBeGreaterThan(2);
   });
   it("is tried again after Google refuses it", async () => {
     const bad: Google = (_w, _u, body) => (body ? Promise.reject(new Error("no")) : Promise.resolve({ sheets: [] }));
     await expect(copyToSheet(db, bad, SHEET, NOW)).rejects.toThrow("no");
-    expect((await copyToSheet(db, () => Promise.resolve({ sheets: [] }), SHEET, NOW)).wrote).toBe(true);
+    expect((await copyToSheet(db, () => Promise.resolve({ sheets: [] }), SHEET, NOW)).wrote).toBeGreaterThan(0);
+  });
+});
+
+describe("a small change", () => {
+  it("writes that PAX's tab and Standings, not the rest", async () => {
+    const call: Google = () => Promise.resolve({ sheets: [] });
+    const extra = `sheet-c-${tag}`;
+    await db.insert(pax).values({ id: extra, name: `Fake C ${tag}` });
+    await copyToSheet(db, call, SHEET, NOW);
+    await credit(db, { paxId: extra, activityId: `act-${tag}`, source: "pax", actor: `pax:${extra}`, day: "2041-03-04", requestId: randomUUID() }, NOW);
+    expect((await copyToSheet(db, call, SHEET, NOW)).wrote).toBe(2);
   });
 });
 
@@ -124,10 +147,13 @@ describe("comments", () => {
     const [to, , text] = email.mock.calls[0] as unknown as [string[], string, string];
     expect(to).toContain(`${tag}@example.com`);
     expect(text).toContain("Fake Alpha wrote:\nI posted Tuesday\nOn: Fake Line");
-    expect(await sendComments(db, answer(comment), SHEET, email)).toEqual({ comments: 0 });
+    const hour = new Date(Date.now() + 61 * 60_000);
+    expect(await sendComments(db, answer(comment), SHEET, email, hour)).toEqual({ comments: 0 });
 
     const replies = [{ createdTime: "2041-03-02T10:00:00.000Z", content: "Still wrong" }, { createdTime: "2041-03-02T11:00:00.000Z" }];
-    expect(await sendComments(db, answer({ ...comment, replies }), SHEET, email)).toEqual({ comments: 1 });
+    // Inside the hour it waits. After it, it goes.
+    expect(await sendComments(db, answer({ ...comment, replies }), SHEET, email)).toEqual({ comments: 0 });
+    expect(await sendComments(db, answer({ ...comment, replies }), SHEET, email, hour)).toEqual({ comments: 1 });
     expect((email.mock.calls[1] as unknown as string[])[2]).not.toContain("I posted Tuesday");
   });
   it("are sent again after an email that failed", async () => {
@@ -165,13 +191,16 @@ describe("around it", () => {
     expect(await (await get("Bearer test-secret")).json()).toMatchObject({ ran: false });
     vi.unstubAllEnvs();
   });
-  it("the region file takes a Sheet id, not an address", () => {
-    expect(RegionFile.safeParse({ ...example, sheet: { id: SHEET } }).success).toBe(true);
-    expect(RegionFile.safeParse({ ...example, sheet: { id: "https://docs.google.com/x" } }).success).toBe(false);
+  it("the stack file takes a Sheet id only where the Sheet can work", () => {
+    const ready = { ...example, send_email: true, attendance_source: "bigquery", sheet_id: SHEET };
+    expect(StackFile.safeParse(ready).success).toBe(true);
+    expect(StackFile.safeParse({ ...ready, sheet_id: "https://docs.google.com/x" }).success).toBe(false);
+    expect(StackFile.safeParse({ ...ready, attendance_source: "" }).success).toBe(false);
   });
   it("the privacy sentence says so when a Sheet shows the entries, and a link opens the PAX's own tab", () => {
-    expect(whoSees(true)).toContain("Google Sheet");
-    expect(whoSees(false)).toBe("Signed-in PAX");
+    expect(seenText(true)).toContain("Google Sheet");
+    expect(listSeenText(true)).toContain("Google Sheet");
+    expect(seenText(false)).toBe(SEEN);
     expect(sheetUrl(SHEET, A)).toContain(`#gid=${tabId(A)}`);
   });
 });

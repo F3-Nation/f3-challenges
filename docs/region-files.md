@@ -37,7 +37,6 @@ The example files carry `"example": true`. A deploy refuses files that still hav
 | `f3.blackOpsNames`, `f3.outpostNames` | Names F3 Nation uses for black ops and outpost events, lowercase |
 | `slackChannel` | `#` and the channel name, or `null` |
 | `prize` | The prize, in a few words, or `null` |
-| `sheet.id` | Optional. The long id in a Google Sheet's address. The Sheet then holds a read-only copy of the ledger (`docs/runbook.md`, The Google Sheet) |
 | `logo` | The viewBox of `public/logo.svg`, and where the wing (the three Bronze, Silver and Gold bars) sits beside it. `withWing` has its own `viewBox`, an `x` and `y` for the wing, and a `scale` |
 | `opening` | The pixel `width` and `height` of `public/opening.jpg` |
 | `copy` | Optional. Text that replaces the app's built-in words, by name, such as `home.headline`. The names are in `app/lib/site-copy.ts`. A name the app does not have is refused. Each string is one line of plain text, up to 240 characters |
@@ -168,6 +167,7 @@ The AWS side. One file for each of staging and prod, and only this file may diff
 | `attendance_source` | `""` (no attendance data), `bigquery` or `api` |
 | `send_email` | `true` to email organizer sign-in codes with SendGrid. `false` prints the code in the Lambda log |
 | `budget` | `null`, or a `name` and a monthly `limit` in dollars as text, such as `"20"`. Alerts at 80% spent and 100% forecast |
+| `sheet_id` | Optional. The long id in a Google Sheet's address. The Sheet then holds a read-only copy of the ledger (`docs/runbook.md`, The Google Sheet). It is here and not in `region.json` because that file is built into the public JavaScript |
 | `disposable` | `true` lets the assets bucket be emptied and deleted on destroy. Keep `false` for a real site |
 
 Example for a staging site:
