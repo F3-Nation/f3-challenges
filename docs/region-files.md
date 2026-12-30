@@ -121,11 +121,13 @@ Example, a line that is tapped once a day for 2 points:
   "rule": { "points": 2, "capCount": 1, "capPeriod": "day" } }
 ```
 
+With attendance credits on, backblasts credit the first core post line, the Outpost line and the claim with the slug `q` (`docs/runbook.md`, Attendance credits).
+
 ## Awards
 
 An award line has `"kind": "award"`, a `rule` for its points, and optionally an `award` object that says how the app finds a PAX who earned it. Without `award`, an organizer gives it by hand. There are three patterns. All of them look at a PAX's posts, which are the lines marked `isPost`.
 
-Today the app pays automatically only the lines with the slugs `six-pack`, `gauntlet` and `gauntlet-modified`: a post on each of Monday to Saturday in a week, a post at every AO on the month's list, and the same at any time in the season. An `award` object on any other slug is checked and stored, but nothing reads it yet. The checks below already apply, so a file written now stays valid when the app starts to read them.
+Today the app pays awards automatically only on the lines with the slugs `six-pack`, `gauntlet` and `gauntlet-modified`: a post on each of Monday to Saturday in a week, a post at every AO on the month's list, and the same at any time in the season. An `award` object on any other slug is checked and stored, but nothing reads it yet. The checks below already apply, so a file written now stays valid when the app starts to read them.
 
 **Days.** A PAX posted on enough different days of a week, month or season. `weekdays` lists which days count (0 for Sunday to 6 for Saturday), and `need` is how many different ones.
 

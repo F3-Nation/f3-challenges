@@ -240,9 +240,9 @@ To send PAX to the form, set `logging.mode` to `"form"` in the region file, with
 4. Rows it could not match or that the ledger refused are printed to the terminal with their line number. Fix the name in the Sheet or add the points by hand on the organizer pages.
 5. Delete the CSV when done.
 
-## The attendance sync (shadow mode)
+## The attendance sync
 
-It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points.
+It ships switched off. In shadow mode it records who F3 Nation's backblasts say was at each workout, for linked PAX only, and changes no points. In on mode it also credits from those rows (see "Attendance credits").
 
 - The EventBridge schedule `$APP-attendance` calls `/api/cron/attendance` once a day at 02:00 UTC (`infra/stack/main.tf`): about 8 pm Central, 9 pm in daylight time. The route refuses every call while `CRON_SECRET` is unset, and does nothing while the season's mode is off.
 - It reads F3 Nation with GET only, to the workout list and each workout's attendance. A region needs either its own F3 Nation API key (`F3_NATION_API_KEY` in SSM) or read access to F3 Nation's BigQuery (`GOOGLE_SA_JSON`), set by `attendance_source` in its `stack.tfvars.json`.
@@ -250,9 +250,39 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 - BigQuery leaves out workouts with no PAX count, so a run counts fewer workouts than the API does. A run also fails if no F3 workout anywhere has changed for a day, because that means F3 Nation's copy has stopped.
 - If F3 Nation lists no workouts, a call fails, a response changes shape, or more than 10 rows would be removed in one run, the run changes nothing and answers 502. The attendance page shows when the last run failed and why, in plain words. The path and status F3 Nation answered with go to the server log only.
 - More than 10 removals usually means a workout with many PAX was deleted on F3 Nation after a backblast was filed on it. The attendance page lists the workouts by AO and day under "Removals waiting". Check them on F3 Nation, then press "Accept these removals". The next run, daily or by "Run it now", removes exactly that set, once. If the set has changed by then, it is refused again and the new set is shown for a new accept. The limit stays for everything else.
+- The nightly run and each piece of Credit back read different days, so more than one list can wait. Accept each one. A list from days older than the last 14 is removed by Credit back, not by the nightly run. Accept it, then press Preview credits or Credit back again.
 - Organizer Home shows "Attendance sync stopped", and the line on the Attendance page turns red, when the mode is shadow or on and no run has worked for 26 hours, counted from the last good run or from when the mode was switched, whichever is later. So both also show when no run has ever worked, for example while `CRON_SECRET` is missing. When the mode is off, Home says nothing and the line is grey. Home also says nothing once the last day to log has passed.
-- On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time or add someone new with their link, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
+- On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time or add someone new with their link, Unlink for a mistake, the mode switch, "Preview credits" and "Credit back", and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
+
+## Attendance credits
+
+With the mode on, each good run ends by crediting the last 14 days, one PAX at a time (`app/lib/attendance-credit.ts`), as source `f3nation` and actor `system:attendance`. The cron answer adds `credited`, `voided` and `failed`; a PAX who failed is untouched, the next run tries again, and the cron answers 500.
+
+- What it credits: a post, or the Outpost line at an Outpost. A Q or co-Q at a regular AO also gets the line with the slug `q`. A Q at a Black Ops AO, DR posts, pre-parties and FNGs stay taps. An Outpost pays its own line only, Q or not.
+- One post per PAX, AO and day. It adds nothing where a PAX, an organizer or an import already has a live credit, and nothing where a person was the last to undo or void one. The PAX can still log that one by hand.
+- It takes back only its own credits, only in the last 14 days, when the backblast no longer has the PAX at that AO and day. After that a credit is final; an organizer can void it by hand. The 6 Pack and Gauntlet settle with every credit and take-back.
+- It does not know that a tap at the wrong AO or day is the same workout. The PAX then has both, until someone undoes the wrong one.
+
+To turn it on, all of these must be true. The page refuses On until the first is:
+
+1. The season has had 7 days in Shadow since the last switch to it, counted from its first day at the earliest, a good run on at least 5 of those days, and the latest run is good and under 26 hours old.
+2. At least 90% of the posts linked PAX logged themselves, at workouts with a filed backblast, have a matching attendance row. Ask 8 to 10 PAX, across at least 3 AOs, about every mismatch.
+3. PAX were told that backblasts will credit posts.
+
+Good runs count only from the deploy of the version that counts them, so have it live, with the season in Shadow, by the season's first day. Otherwise On can open later.
+
+Then, on the Attendance page: press "Preview credits", which changes no points, and compare it with the shadow numbers. Set the mode to On, preview again, press "Credit back", and check three PAX's histories with them. Both go through the season in pieces of about 14 days, and a second press adds nothing.
+
+To stop, set the mode to Off or Shadow. Credits stay. On opens again after 7 more days in Shadow. With less than 7 days to the last day to log there is no time for that, so a stop is final for the season, and the page says so before you save. PAX and organizers can still log by hand until logging closes.
+
+To undo a bad run, set the mode to Off or Shadow, then, in a person's own terminal with the right database URL loaded:
+
+```bash
+npm run void:run -- --actor system:attendance --since 2027-01-08T20:00:00-06:00
+```
+
+It prints the database, the credits, PAX and points it would take back, asks for the host and the count to be typed, then voids them with the awards they completed. Taps are never touched. If it stops halfway, run it again. A later good run credits the same posts again.
 
 ## Add an organizer
 

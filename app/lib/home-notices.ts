@@ -1,7 +1,7 @@
 import { and, eq, ne, notExists, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, season } from "@/db/schema";
-import { removalHold, syncStatus } from "./attendance";
+import { removalHolds, syncStatus } from "./attendance";
 import { GAUNTLET, gauntletListOpen } from "./awards";
 import { daysBetween, lastLoggableDay, localToday } from "./dates";
 import { longDay, shortDay } from "./log-lines";
@@ -99,10 +99,11 @@ export async function loadNotices(db: Db, s: Season | undefined, roster: RosterR
   const notices: (Notice | null)[] = [];
   if (s) notices.push(await attendanceNotice(db, s, now));
 
-  const hold = await removalHold(db);
-  if (hold && !hold.accepted)
+  // Two sets can share rows, so they are not added up.
+  const holds = (await removalHolds(db)).filter((h) => !h.accepted);
+  if (holds.length)
     notices.push({
-      words: `${hold.rows} attendance ${hold.rows === 1 ? "removal" : "removals"} waiting`,
+      words: holds.length > 1 ? `${holds.length} lists of attendance removals waiting` : `${holds[0].rows} attendance ${holds[0].rows === 1 ? "removal" : "removals"} waiting`,
       detail: "Check them, then accept",
       href: "/organizer/attendance",
     });
@@ -113,7 +114,7 @@ export async function loadNotices(db: Db, s: Season | undefined, roster: RosterR
   if (signedOut)
     notices.push({
       words: `${signedOut} PAX ${signedOut === 1 ? "has" : "have"} not signed in yet`,
-      detail: "Make each a new link",
+      detail: "Remind them first. A new link stops the old one.",
       href: "/organizer/pax?show=signed-out",
     });
   if (s) {

@@ -37,7 +37,8 @@ export const season = pgTable(
     tiers: jsonb().$type<Tier[]>().notNull(),
     isPublic: boolean().notNull().default(true), // the pilot season is false
     // The F3 Nation attendance sync. off: it does nothing. shadow: it records
-    // who was at each workout and never touches the ledger. on: Phase 11.
+    // who was at each workout and never touches the ledger. on: it also credits
+    // posts and Qs from those rows.
     autopilot: text({ enum: ["off", "shadow", "on"] })
       .notNull()
       .default("off"),
@@ -424,7 +425,7 @@ export const heartbeat = pgTable("heartbeat", {
 // Who F3 Nation's backblasts say was at each workout, for linked PAX only. The
 // daily sync (app/lib/attendance.ts) keeps it. A backblast edit deletes and
 // reinserts F3's own rows, so a row is keyed on the workout and the PAX, never
-// on F3's attendance id. Nothing here moves points: Phase 11 reads it to credit.
+// on F3's attendance id. Nothing here moves points: app/lib/attendance-credit.ts reads it to credit.
 export const eventAttendance = pgTable(
   "event_attendance",
   {
@@ -451,9 +452,10 @@ export const eventAttendance = pgTable(
 export type HeldWorkout = { aoName: string; day: string; rows: number };
 
 // Removals the sync refused because there were more than it removes in one
-// run (app/lib/attendance.ts). At most one row: the latest refused set, by a
-// hash of its keys. An organizer who checks the workouts accepts it once, and
-// the next run that finds exactly that set removes it and deletes this row.
+// run (app/lib/attendance.ts), by a hash of the set's keys. The nightly run and
+// each piece of Credit back can have one. An organizer who checks the workouts
+// accepts it once, and the next run over those days that finds exactly that set
+// removes it and deletes this row.
 // It names workouts by AO and day, never a PAX.
 export const attendanceHold = pgTable("attendance_hold", {
   fingerprint: text().primaryKey(),
