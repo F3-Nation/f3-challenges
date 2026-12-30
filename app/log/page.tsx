@@ -4,6 +4,7 @@ import { awardProgress } from "@/app/lib/awards";
 import { fallbackForm } from "@/app/lib/launch";
 import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView, loadWing } from "@/app/lib/log-view";
+import { loadWeights } from "@/app/lib/weight";
 import { plateLine, wingFill } from "@/app/lib/path";
 import { currentPax } from "@/app/lib/pax-session";
 import { Frame } from "@/app/frame";
@@ -29,6 +30,7 @@ export default async function Log() {
     view.state === "open" && view.today <= view.endsOn
       ? await awardProgress(getDb(), who.id, view.seasonId, view.today)
       : null;
+  const weights = view.state === "open" ? await loadWeights(getDb(), who.id, view.seasonId, view.today) : [];
 
   return (
     <Frame tab="log" here="/log" crest={fill} wide>
@@ -58,6 +60,7 @@ export default async function Log() {
               live={view.live}
               endsOn={view.endsOn}
               awards={awards}
+              weights={weights}
               copy={copy}
             />
           </>

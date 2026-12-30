@@ -4,8 +4,10 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { CaretDown, CaretRight, Check } from "@phosphor-icons/react";
 import type { AwardProgress } from "@/app/lib/awards";
 import { periodKey } from "@/app/lib/claim-key";
+import { lostText, type WeightLine } from "@/app/lib/weight-checks";
 import {
   aosFor,
+  AWARD_REMOVED,
   goalState,
   isLoggedOut,
   LOGGED_BY,
@@ -19,7 +21,7 @@ import {
   type LiveCredit,
   type LogLine,
 } from "@/app/lib/log-lines";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW, ROW_BUTTON, RowWords } from "./log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW, ROW_BUTTON, RowWords, TRACK_LINK, TRACK_WEIGHT } from "./log-line";
 import { UndoButton } from "./undo-button";
 
 type RowActions = {
@@ -33,6 +35,7 @@ type RowActions = {
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onPickAo: (opener: HTMLElement) => void;
   onOpenEntry: (lineId: string, opener: HTMLElement) => void;
+  onWeigh: (lineId: string, opener: HTMLElement) => void;
   ignoreUndo: () => boolean;
   onUndone: (lineId: string, what: string, total: number, awards?: string) => void;
 };
@@ -45,11 +48,12 @@ type Props = RowActions & {
   from: string;
   endsOn: string;
   awards: AwardProgress | null;
+  weights: WeightLine[];
   copy: { moreWays: string; moreWaysList: string; goals: string };
 };
 
 /** Everything under the main button: the common lines, then the rest and the season goals, both folded. */
-export function Extras({ lines, aos, live, from, endsOn, awards, copy, ...actions }: Props) {
+export function Extras({ lines, aos, live, from, endsOn, awards, weights, copy, ...actions }: Props) {
   const { day, today, place } = actions;
   // Kept here, so a fold stays open after a log.
   const [open, setOpen] = useState({ more: false, goals: false });
@@ -103,7 +107,15 @@ export function Extras({ lines, aos, live, from, endsOn, awards, copy, ...action
         >
           <ul>
             {goals.map(({ line, state }) => (
-              <GoalRow key={line.id} line={line} state={state} live={live} from={from} {...actions} />
+              <GoalRow
+                key={line.id}
+                line={line}
+                state={state}
+                live={live}
+                from={from}
+                weight={weights.find((w) => w.activityId === line.id)}
+                {...actions}
+              />
             ))}
             {awardLines.map((text) => (
               <li key={text} className={ROW}>
@@ -287,14 +299,22 @@ function ExtraRow({ line, live, aos, ...actions }: RowActions & { line: DayLine;
 const MARK = "Mark done";
 
 /** One season goal, as it stands with the picked day. */
-function GoalRow({
+export function GoalRow({
   line,
   state,
   live,
   from,
+  weight,
   ...actions
-}: RowActions & { line: LogLine; state: ReturnType<typeof goalState>; live: LiveCredit[]; from: string }) {
-  const { day, saving, busy, onOpenEntry } = actions;
+}: RowActions & {
+  line: LogLine;
+  state: ReturnType<typeof goalState>;
+  live: LiveCredit[];
+  from: string;
+  /** Set when the PAX can track their weight here. */
+  weight?: WeightLine;
+}) {
+  const { day, saving, busy, onOpenEntry, onWeigh } = actions;
   const counter = line.kind === "counter";
   const on = lineOn(line, day);
   const shown = on ?? lineNewest(line);
@@ -314,6 +334,8 @@ function GoalRow({
         : counter
           ? []
           : [state.kind === "open" ? (state.logged ?? "") : "", ...goalDetails(shown)]),
+    ...(weight && !done && weight.weights.length > 0 ? [`${lostText(weight.lost, weight.goal)}.`] : []),
+    ...(weight?.removed && !done ? [AWARD_REMOVED] : []),
   ];
 
   return (
@@ -322,7 +344,25 @@ function GoalRow({
       tabIndex={-1}
       name={line.name}
       details={details}
-      below={counter && <Meter soFar={line.soFar} target={shown.target} />}
+      below={
+        counter ? (
+          <Meter soFar={line.soFar} target={shown.target} />
+        ) : (
+          weight &&
+          on && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`${TRACK_WEIGHT} for ${line.name}`}
+              disabled={busy}
+              onClick={(e) => onWeigh(line.id, e.currentTarget)}
+              className={TRACK_LINK}
+            >
+              {TRACK_WEIGHT}
+            </button>
+          )
+        )
+      }
     >
       {own ? <RowUndo line={line} credit={own} {...actions} /> : !done && state.kind === "open" && <UndoSpace />}
       {counter && on ? (

@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { AoChoice, LineRule, LiveCredit, LogLine } from "@/app/lib/log-lines";
-import { Extras } from "@/app/log/extras";
+import { goalState, type AoChoice, type LineRule, type LiveCredit, type LogLine } from "@/app/lib/log-lines";
+import type { WeightLine } from "@/app/lib/weight-checks";
+import { Extras, GoalRow } from "@/app/log/extras";
 import { goalDetails } from "@/app/log/log-line";
 
 vi.mock("@/app/log/undo-button", () => ({ UndoButton: () => null }));
@@ -20,13 +21,13 @@ const credit = (activityId: string, day: string, aoId: string | null = null): Li
 const ao = (id: string): AoChoice => ({ id, name: `Fake AO ${id}`, kind: "regular", meetsOn: null });
 const north = ao("north");
 
-function words(lines: LogLine[], live: LiveCredit[], { day = "2027-01-07", place = null as AoChoice | null } = {}) {
+function words(lines: LogLine[], live: LiveCredit[], { day = "2027-01-07", place = null as AoChoice | null, weights = [] as WeightLine[] } = {}) {
   const none = () => {};
   const html = renderToStaticMarkup(
     createElement(Extras, {
       lines, live, day, place, today: "2027-01-07", from: "2027-01-01", endsOn: "2027-03-31", aos: [north, ao("south")],
-      awards: null, copy: { moreWays: "More", moreWaysList: "And more", goals: "Goals" }, busy: false, saving: "",
-      onSubmit: none, onPickAo: none, onOpenEntry: none, onUndone: none, ignoreUndo: () => false,
+      awards: null, weights, copy: { moreWays: "More", moreWaysList: "And more", goals: "Goals" }, busy: false, saving: "",
+      onSubmit: none, onPickAo: none, onOpenEntry: none, onWeigh: none, onUndone: none, ignoreUndo: () => false,
     }),
   );
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -79,4 +80,43 @@ it("a goal that counts more than once says how often, and one that counts once d
   const says = (capCount: number) => goalDetails({ hint: "", ...rule({ capCount, capPeriod: "season" }) })[0];
   expect(says(1)).toBe("3 points");
   expect(says(3)).toBe("3 points, 3 times this season");
+});
+
+describe("a season goal that tracks weight", () => {
+  const goal = [line("lose", [rule({ points: 10, capPeriod: "season" })], { kind: "claim" })];
+  const weight = (more: Partial<WeightLine> = {}): WeightLine => ({
+    activityId: "lose", goal: 10, start: 231.7, startDay: "2027-01-01", startOpen: true, startLastDay: "2027-01-07",
+    weights: [{ day: "2027-01-06", pounds: 227.2 }], lost: 4.5, removed: false, ...more,
+  });
+  // The fold starts closed, so the row is drawn by itself.
+  const open = (live: LiveCredit[], weights: WeightLine[]) => {
+    const none = () => {};
+    return renderToStaticMarkup(
+      createElement(GoalRow, {
+        line: goal[0], state: goalState(goal[0], live, "2027-01-07"), live, from: "2027-01-01", weight: weights[0], day: "2027-01-07",
+        today: "2027-01-07", place: null, busy: false, saving: "", onSubmit: none, onPickAo: none, onOpenEntry: none, onWeigh: none,
+        onUndone: none, ignoreUndo: () => false,
+      }),
+    ).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  };
+
+  it("keeps Mark done beside the pounds lost, and never prints a weight", () => {
+    const text = open([], [weight()]);
+    expect(text).toContain("4.5 of 10 lbs lost.");
+    expect(text).toContain("Track weight");
+    expect(text).toContain("Mark done");
+    expect(text).not.toMatch(/231|227/);
+  });
+
+  it("says only that it is done once it paid, and still opens the weights, to fix a mistake", () => {
+    const text = open([{ ...credit("lose", "2027-01-06"), source: "evaluator", points: 10 }], [weight({ lost: 1 })]);
+    expect(text).toContain("Done Jan 6, +10");
+    expect(text).not.toContain("lbs lost");
+    expect(text).toContain("Track weight");
+  });
+
+  it("says when an organizer took the points away, and shows no weights link where none are tracked", () => {
+    expect(open([], [weight({ removed: true })])).toContain("An organizer removed the award");
+    expect(open([], [])).not.toContain("Track weight");
+  });
 });

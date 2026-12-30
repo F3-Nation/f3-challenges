@@ -13,7 +13,7 @@ import {
   TYPE_LOCKED,
 } from "@/app/lib/special-checks";
 import type { SpecialRow } from "@/app/lib/specials-view";
-import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW_BUTTON, RowWords } from "@/app/log/log-line";
+import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW_BUTTON, RowWords, TRACK_LINK, TRACK_WEIGHT } from "@/app/log/log-line";
 import { OrgForm } from "../org-form";
 import { Select } from "../select";
 import { choice, field, focusRing, labelClass } from "../styles";
@@ -62,6 +62,8 @@ function Preview(p: {
   /** The season's last day, when the line has none of its own. */
   seasonEnd: string;
   live: boolean;
+  /** Whether PAX can track their weight on it. */
+  weight: boolean;
 }) {
   const pts = pointsOf(p.points);
   const count = capCountOf(p.capCount);
@@ -102,7 +104,18 @@ function Preview(p: {
           data-testid="preview-line"
           name={line.name}
           details={details}
-          below={counter && !incomplete && <Meter soFar={0} target={target} />}
+          below={
+            !incomplete &&
+            (counter ? (
+              <Meter soFar={0} target={target} />
+            ) : (
+              p.weight && (
+                <span aria-hidden className={TRACK_LINK}>
+                  {TRACK_WEIGHT}
+                </span>
+              )
+            ))
+          }
         >
           {!incomplete && line.kind !== "award" && (
             // Only a picture: hidden from screen readers and out of the tab order.
@@ -233,6 +246,7 @@ type Typed = {
   unit?: string;
   from?: string;
   live?: boolean;
+  weightLoss?: string;
 };
 
 /**
@@ -271,6 +285,8 @@ export function SpecialForm({
   const endsOn = typed.endsOn ?? special?.endsOn ?? "";
   const unit = typed.unit ?? special?.unit ?? "";
   const live = typed.live ?? false;
+  const savedLoss = String(special?.weightLoss ?? "");
+  const weightLoss = typed.weightLoss ?? savedLoss;
 
   const rules = (special?.rules ?? []).map((r) => ({ ...r, activityId: "" }));
   const ruleFrom = (day: string) => rulesOn(rules, day).get("");
@@ -308,6 +324,8 @@ export function SpecialForm({
     startsOn !== (special.startsOn ?? "") ||
     endsOn !== (special.endsOn ?? "") ||
     noteRequired !== special.noteRequired;
+  // Offered on a saved one-tap special with no AO that pays once a season.
+  const canWeigh = !!special && !award && !counter && !special.aoKind && (savedLoss !== "" || (capCount.trim() === "1" && capPeriod === "season"));
   const typeChanged = !award && !fixed && (kind !== savedKind || (counter && unit.trim() !== (special?.unit ?? "")));
   const samePrice =
     !!paid &&
@@ -386,6 +404,7 @@ export function SpecialForm({
       if (counter) send("target");
     }
     if (fromOpening) out.set("fromOpening", "1");
+    if (canWeigh && weightLoss.trim() !== savedLoss) send("weightLoss");
     if (goingLive) out.set("live", "1");
     return saveSpecialAction(null, out);
   }
@@ -408,6 +427,7 @@ export function SpecialForm({
           to={endsOn}
           seasonEnd={season.endsOn}
           live={status === "published" || goingLive}
+          weight={canWeigh && weightLoss.trim() !== ""}
         />
       </div>
 
@@ -514,6 +534,26 @@ export function SpecialForm({
                 capPeriod={capPeriod}
                 setCapPeriod={set("capPeriod")}
               />
+            )}
+            {canWeigh && (
+              <div>
+                <label htmlFor="weight-loss" className={labelClass}>
+                  Pounds to lose, if PAX can track their weight
+                </label>
+                <input
+                  id="weight-loss"
+                  name="weightLoss"
+                  inputMode="numeric"
+                  aria-describedby="weight-loss-note"
+                  value={weightLoss}
+                  onChange={(e) => set("weightLoss")(e.target.value)}
+                  className={`mt-1 ${field}`}
+                />
+                <p id="weight-loss-note" className="mt-1 text-sm text-ink-muted">
+                  Leave empty for no weight tracking. A PAX who loses this much gets the points without tapping, once. Mark done
+                  still works. Only the PAX sees their weights. This cannot change once a PAX has entered one.
+                </p>
+              </div>
             )}
             <label htmlFor="rule-from" className={labelClass}>
               Points count from

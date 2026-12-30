@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
-import { activity, activityRule, ledgerEntry, season } from "@/db/schema";
+import { activity, activityRule, ledgerEntry, season, weighIn } from "@/db/schema";
 import { addDays, isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
 import { longDay, rulesOn } from "./log-lines";
@@ -17,6 +17,8 @@ import {
   TYPE_LOCKED,
   UNIT_MESSAGE,
   unitProblem,
+  WEIGHT_NEEDS_ONCE,
+  WEIGHTS_IN,
   type RuleInput,
 } from "./special-checks";
 
@@ -166,6 +168,7 @@ async function insertRule(
   }
   const capCount = counter ? 1 : r.capCount;
   const capPeriod = counter ? "season" : r.capPeriod;
+  if (a.weightLoss !== null && (capCount !== 1 || capPeriod !== "season")) return no(WEIGHT_NEEDS_ONCE);
   if (latest) {
     // A press repeated after a dropped connection saves one version, not two.
     if (
@@ -403,6 +406,7 @@ export async function setKind(
       const found = await lockActivity(tx, input.activityId);
       if (!found) return no("That challenge is not here.");
       if (found.a.kind === "award") return no(TYPE_LOCKED);
+      if (input.kind !== "claim" && found.a.weightLoss !== null) return no(WEIGHT_NEEDS_ONCE);
       await tx
         .update(activity)
         .set({ kind: input.kind, unit, updatedBy: input.actor, updatedAt: new Date() })
@@ -414,6 +418,36 @@ export async function setKind(
     if (plain) return no(plain);
     throw e;
   }
+}
+
+/**
+ * Lets PAX track their weight on a one-tap line, and pays it at `pounds` lost.
+ * Null turns that off. A tap and the weights use up the same claim, so the line
+ * must pay once a season at every price it ever had. Fixed once any PAX has a
+ * weight there, so a new number never changes who has reached it.
+ */
+export async function setWeightLoss(
+  db: Db | Tx,
+  input: { activityId: string; pounds: number | null; actor: string },
+): Promise<SpecialResult> {
+  return db.transaction(async (tx) => {
+    const found = await lockActivity(tx, input.activityId);
+    if (!found) return no("That challenge is not here.");
+    const { a } = found;
+    if (a.weightLoss === input.pounds) return { ok: true };
+    const [used] = await tx.select({ id: weighIn.id }).from(weighIn).where(eq(weighIn.activityId, a.id)).limit(1);
+    if (used) return no(WEIGHTS_IN);
+    if (input.pounds !== null) {
+      const rules = await tx.select().from(activityRule).where(eq(activityRule.activityId, a.id));
+      const once = rules.every((r) => r.capCount === 1 && r.capPeriod === "season" && !r.perAo);
+      if (a.kind !== "claim" || a.aoKind !== null || !once) return no(WEIGHT_NEEDS_ONCE);
+    }
+    await tx
+      .update(activity)
+      .set({ weightLoss: input.pounds, updatedBy: input.actor, updatedAt: new Date() })
+      .where(eq(activity.id, a.id));
+    return { ok: true };
+  });
 }
 
 export type Details = {

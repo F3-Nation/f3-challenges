@@ -30,6 +30,8 @@ export type SpecialRow = {
   noteRequired: boolean;
   /** What a counter is counted in, such as "miles". Null for the rest. */
   unit: string | null;
+  /** The pounds to lose where PAX can track their weight, else null. */
+  weightLoss: number | null;
   startsOn: string | null;
   endsOn: string | null;
   /** Every version, oldest first. Empty means unpriced. */
@@ -89,6 +91,7 @@ export async function loadSpecials(db: Db, seasonId: string, today: string): Pro
       aoKind: a.aoKind,
       noteRequired: a.noteRequired,
       unit: a.unit,
+      weightLoss: a.weightLoss,
       startsOn: a.startsOn,
       endsOn: a.endsOn,
       rules: rules.filter((x) => x.r.activityId === a.id).map((x) => toVersion(x.r)),

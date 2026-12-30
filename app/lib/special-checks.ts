@@ -10,6 +10,7 @@ export const POINTS_MAX = 100;
 export const CAP_COUNT_MAX = 20;
 export const UNIT_MAX = 20;
 export const TARGET_MAX = 100000;
+export const WEIGHT_LOSS_MAX = 100;
 const PERIODS: CapPeriod[] = ["day", "week", "month", "season"];
 
 export const POINTS_MESSAGE = `Enter a whole number from 0 to ${POINTS_MAX}.`;
@@ -17,6 +18,9 @@ export const CAP_COUNT_MESSAGE = `Enter how many times it counts, from 1 to ${CA
 export const UNIT_MESSAGE = `Enter the unit in letters, like miles, up to ${UNIT_MAX} characters.`;
 export const TARGET_MESSAGE = `Enter a target, a whole number from 1 to ${TARGET_MAX}.`;
 export const NO_TARGET_ON_TAP = "Only a challenge that adds up to a target has a target.";
+export const WEIGHT_LOSS_MESSAGE = `Enter the pounds to lose, a whole number from 1 to ${WEIGHT_LOSS_MAX}, or leave it empty.`;
+export const WEIGHT_NEEDS_ONCE = "Weight tracking works only on a one-tap special that counts once per season, with no AO.";
+export const WEIGHTS_IN = "PAX have already entered weights for this one, so the pounds to lose cannot change.";
 export const TYPE_LOCKED = "The type cannot change once points are set. Make a new special instead.";
 export const ALREADY_LOGGED = "PAX have already logged this one, so new points can start tomorrow at the earliest.";
 export const SET_POINTS_FIRST = "Set points before it goes live.";

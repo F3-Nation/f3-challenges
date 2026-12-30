@@ -7,7 +7,7 @@ import type { Db, Tx } from "./client";
 // transaction, and the conditions below stop it for good once a public season is loaded.
 
 /** What goes, children first. */
-const CLEARED = ["ledger_entry", "event_attendance", "attendance_hold", "pax_pin", "pax_token", "pax"] as const;
+const CLEARED = ["ledger_entry", "event_attendance", "attendance_hold", "weigh_in", "pax_pin", "pax_token", "pax"] as const;
 /** What must come out exactly as it went in. */
 const KEPT = ["ao", "activity", "activity_rule", "season", "gauntlet_month", "user"] as const;
 
@@ -48,7 +48,7 @@ export async function resetPax(db: Db, agreed: Preview): Promise<void> {
     // Give up rather than hang the site behind someone else's open transaction.
     await tx.execute(sql`set local lock_timeout = '15s'`);
     // Nobody can log or sign in between the count and the delete.
-    await tx.execute(sql`lock table pax, pax_token, pax_pin, ledger_entry, event_attendance, attendance_hold in access exclusive mode`);
+    await tx.execute(sql`lock table pax, pax_token, pax_pin, weigh_in, ledger_entry, event_attendance, attendance_hold in access exclusive mode`);
     const before = await previewReset(tx);
     if (!same(agreed.clear, before.clear) || !same(agreed.keep, before.keep))
       throw new Error("Something changed since the counts were shown.");
