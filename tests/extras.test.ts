@@ -116,7 +116,11 @@ describe("a season goal that tracks weight", () => {
   });
 
   it("says when an organizer took the points away, and shows no weights link where none are tracked", () => {
-    expect(open([], [weight({ removed: true })])).toContain("An organizer removed the award");
+    const text = open([], [weight({ removed: true })]);
+    // Mark done is still there and still pays, so only the weights are named.
+    expect(text).toContain("An organizer removed these points, so your weights will not add them again.");
+    expect(text).not.toContain("does not pay again");
+    expect(text).toContain("Mark done");
     expect(open([], [])).not.toContain("Track weight");
   });
 });

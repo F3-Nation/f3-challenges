@@ -29,10 +29,17 @@ class Refused extends Error {}
 
 const NOT_HERE = "Weights are not tracked for this one.";
 
-/** The first and last day of the line, and the last day its starting weight may change. */
-function daysOf(a: ActivityRow, s: SeasonRow) {
-  const opens = a.startsOn ?? s.startsOn;
-  return { opens, closes: a.endsOn ?? s.endsOn, startLastDay: addDays(opens, START_DAYS - 1) };
+/** The first and last day of the line. */
+const daysOf = (a: ActivityRow, s: SeasonRow) => ({ opens: a.startsOn ?? s.startsOn, closes: a.endsOn ?? s.endsOn });
+
+/**
+ * The last day a starting weight first saved on `day` may change: the end of
+ * the line's first days, or that same day for a PAX who joins after them.
+ */
+function startLastDayOf({ opens, closes }: ReturnType<typeof daysOf>, day: string) {
+  const last = addDays(opens, START_DAYS - 1);
+  const free = day > last ? day : last;
+  return free < closes ? free : closes;
 }
 
 /** Oldest day first. */
@@ -60,23 +67,29 @@ async function takenByOrganizer(tx: Tx | Db, paxId: string, activityId: string) 
  * weight does any more, which only a changed or deleted weight can cause:
  * gaining some back adds a weight and leaves the one that reached it. Only a
  * credit written here is ever taken back, never a tap or an organizer's credit.
+ *
+ * An organizer can move the line's dates past a weight already saved. Only a
+ * weight on the dates of today can pay, but one outside them still holds up
+ * points it paid before.
  */
-async function settle(tx: Tx, a: ActivityRow, paxId: string, now: Date): Promise<number> {
+async function settle(tx: Tx, a: ActivityRow, s: SeasonRow, paxId: string, now: Date): Promise<number> {
   const { start, later } = await weightsOf(tx, paxId, a.id);
-  const reached = start && later.find((w) => poundsLost(start.pounds, w.pounds) >= a.weightLoss!);
+  const reached = start ? later.filter((w) => poundsLost(start.pounds, w.pounds) >= a.weightLoss!) : [];
   const live = await tx
     .select()
     .from(ledgerEntry)
     .where(and(eq(ledgerEntry.paxId, paxId), eq(ledgerEntry.activityId, a.id), eq(ledgerEntry.kind, "credit"), notVoided));
 
-  if (reached) {
-    if (live.length || (await takenByOrganizer(tx, paxId, a.id))) return 0;
+  if (reached.length) {
+    const { opens, closes } = daysOf(a, s);
+    const first = reached.find((w) => w.day >= opens && w.day <= closes);
+    if (!first || live.length || (await takenByOrganizer(tx, paxId, a.id))) return 0;
     const paid = await creditIn(
       tx,
       {
         paxId,
         activityId: a.id,
-        day: reached.day,
+        day: first.day,
         source: "evaluator",
         actor: EVALUATOR,
         note: "Weight goal reached.",
@@ -129,7 +142,7 @@ async function change(
       const window = editableWindow(s, today);
       if (window.from > window.to) throw new Refused(LOGGING_CLOSED);
       await write(tx, a, s, today);
-      const points = await settle(tx, a, input.paxId, now);
+      const points = await settle(tx, a, s, input.paxId, now);
       const { start, later } = await weightsOf(tx, input.paxId, a.id);
       const newest = later.at(-1);
       return { ok: true, seasonId: s.id, goal: found.a.weightLoss, lost: start && newest ? poundsLost(start.pounds, newest.pounds) : 0, points };
@@ -143,17 +156,18 @@ async function change(
   }
 }
 
-/** The one starting weight. Free to change in the line's first days, then set once and fixed. */
+/** The one starting weight. Free to change in the line's first days or on the day it is first saved, then fixed. */
 export function saveStart(db: Db, input: { paxId: string; activityId: string; pounds: string }, now = new Date()) {
   return change(db, input, now, async (tx, a, s, today) => {
     const pounds = poundsOf(input.pounds);
     if (pounds === null) throw new Refused(POUNDS_MESSAGE);
-    const { opens, closes, startLastDay } = daysOf(a, s);
+    const days = daysOf(a, s);
     const { start } = await weightsOf(tx, input.paxId, a.id);
     // The same weight again is a save repeated after a dropped connection.
     if (start?.pounds === pounds) return;
-    if (start && today > startLastDay) throw new Refused(startFixed(startLastDay));
-    if (today < opens || today > closes) throw new Refused("That date is outside this challenge.");
+    const lastDay = startLastDayOf(days, start?.day ?? today);
+    if (start && today > lastDay) throw new Refused(startFixed(lastDay));
+    if (today < days.opens || today > days.closes) throw new Refused("That date is outside this challenge.");
     if (start)
       await tx
         .update(weighIn)
@@ -204,14 +218,15 @@ export async function loadWeights(db: Db, paxId: string, seasonId: string, today
   return Promise.all(
     lines.map(async ({ a, s }) => {
       const [{ start, later }, removed] = await Promise.all([weightsOf(db, paxId, a.id), takenByOrganizer(db, paxId, a.id)]);
-      const { opens, closes, startLastDay } = daysOf(a, s);
+      const days = daysOf(a, s);
+      const startLastDay = startLastDayOf(days, start?.day ?? today);
       const newest = later.at(-1);
       return {
         activityId: a.id,
         goal: a.weightLoss!,
         start: start?.pounds ?? null,
         startDay: start?.day ?? null,
-        startOpen: today >= opens && today <= closes && (!start || today <= startLastDay),
+        startOpen: today >= days.opens && today <= days.closes && (!start || today <= startLastDay),
         startLastDay,
         weights: later.map(({ day, pounds }) => ({ day, pounds })).reverse(),
         lost: start && newest ? poundsLost(start.pounds, newest.pounds) : 0,

@@ -17,6 +17,7 @@ import {
   TYPE_LOCKED,
   UNIT_MESSAGE,
   unitProblem,
+  WEIGHT_NEEDS_NEW,
   WEIGHT_NEEDS_ONCE,
   WEIGHTS_IN,
   type RuleInput,
@@ -440,7 +441,8 @@ export async function setWeightLoss(
     if (input.pounds !== null) {
       const rules = await tx.select().from(activityRule).where(eq(activityRule.activityId, a.id));
       const once = rules.every((r) => r.capCount === 1 && r.capPeriod === "season" && !r.perAo);
-      if (a.kind !== "claim" || a.aoKind !== null || !once) return no(WEIGHT_NEEDS_ONCE);
+      if (!once) return no(WEIGHT_NEEDS_NEW);
+      if (a.kind !== "claim" || a.aoKind !== null) return no(WEIGHT_NEEDS_ONCE);
     }
     await tx
       .update(activity)

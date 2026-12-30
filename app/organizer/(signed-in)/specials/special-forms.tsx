@@ -551,7 +551,7 @@ export function SpecialForm({
                 />
                 <p id="weight-loss-note" className="mt-1 text-sm text-ink-muted">
                   Leave empty for no weight tracking. A PAX who loses this much gets the points without tapping, once. Mark done
-                  still works. Only the PAX sees their weights. This cannot change once a PAX has entered one.
+                  still works. Organizer pages never show the weights. This cannot change once a PAX has entered one.
                 </p>
               </div>
             )}

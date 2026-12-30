@@ -20,6 +20,8 @@ export const TARGET_MESSAGE = `Enter a target, a whole number from 1 to ${TARGET
 export const NO_TARGET_ON_TAP = "Only a challenge that adds up to a target has a target.";
 export const WEIGHT_LOSS_MESSAGE = `Enter the pounds to lose, a whole number from 1 to ${WEIGHT_LOSS_MAX}, or leave it empty.`;
 export const WEIGHT_NEEDS_ONCE = "Weight tracking works only on a one-tap special that counts once per season, with no AO.";
+export const WEIGHT_NEEDS_NEW =
+  "This special has had a limit other than once per season, so it cannot track weight. Make a new special instead.";
 export const WEIGHTS_IN = "PAX have already entered weights for this one, so the pounds to lose cannot change.";
 export const TYPE_LOCKED = "The type cannot change once points are set. Make a new special instead.";
 export const ALREADY_LOGGED = "PAX have already logged this one, so new points can start tomorrow at the earliest.";

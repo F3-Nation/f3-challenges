@@ -88,9 +88,9 @@ export function WeightSheet({
             saving={saving}
             onSave={(pounds) => send({ what: "start", pounds }, () => setChanging(false))}
             note={
-              view.viewDay <= weight.startLastDay
-                ? `You can change it through ${longDay(weight.startLastDay)}.`
-                : "Check it first. It cannot be changed after you save it."
+              view.viewDay < weight.startLastDay
+                ? `You can change it through ${longDay(weight.startLastDay)}. Then it is fixed.`
+                : "You can change it until the end of today. Then it is fixed."
             }
           />
         ) : (

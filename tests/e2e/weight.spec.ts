@@ -44,11 +44,11 @@ test("an organizer turns on weights for a one-tap special, and a PAX tracks thei
   const markDone = line.getByRole("button", { name: `Mark ${name} done, 10 points` });
   await expect(markDone).toBeVisible();
 
-  // The seeded season is two weeks old, so the starting weight is set once.
+  // The seeded season is two weeks old, so the starting weight can change only today.
   await track.click();
   const panel = sheet(pax);
-  await expect(panel).toContainText("The app shows your weights only to you.");
-  await expect(panel).toContainText("It cannot be changed after you save it.");
+  await expect(panel).toContainText("Only this page shows your weights, and anyone who opens your personal link can see them.");
+  await expect(panel).toContainText("You can change it until the end of today. Then it is fixed.");
   const startBox = panel.getByLabel("Starting weight in pounds");
   const saveStart = panel.getByRole("button", { name: "Save starting weight" });
   for (const target of [track, startBox, saveStart]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -56,11 +56,18 @@ test("an organizer turns on weights for a one-tap special, and a PAX tracks thei
   await saveStart.click();
   await expect(panel.getByRole("alert")).toHaveText("Enter a weight in pounds from 80 to 700, like 201 or 201.5.");
   await expect(startBox).toHaveValue("23");
-  await startBox.fill("231.5");
+  await startBox.fill("321.5");
   await saveStart.click();
   await expect(panel.getByRole("status")).toHaveText("Saved.");
+  await expect(panel).toContainText("Start: 321.5 lbs");
+  // Mistyped, and fixed the same day.
+  const change = panel.getByRole("button", { name: "Change starting weight" });
+  await change.click();
+  await expect(startBox).toHaveValue("321.5");
+  await expect(panel).toContainText("You can change it until the end of today. Then it is fixed.");
+  await startBox.fill("231.5");
+  await change.click();
   await expect(panel).toContainText("Start: 231.5 lbs");
-  await expect(panel.getByRole("button", { name: "Change starting weight" })).toHaveCount(0);
 
   const box = panel.getByLabel(/^Weight for .+, in pounds$/);
   const save = panel.getByRole("button", { name: "Save weight" });
@@ -95,6 +102,15 @@ test("an organizer turns on weights for a one-tap special, and a PAX tracks thei
   await track.click();
   await expect(panel).toContainText("Pick that day or a later one to add a weight.");
   await expect(box).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close" }).click();
+
+  // The next day the starting weight is fixed.
+  await run(MAIN, "update weigh_in set day = day - 1 where is_start and activity_id = (select id from activity where name = $1)", [name]);
+  await pax.reload();
+  await openFold(pax, "Season goals");
+  await track.click();
+  await expect(panel).toContainText("Start: 231.5 lbs");
+  await expect(change).toHaveCount(0);
   await panel.getByRole("button", { name: "Close" }).click();
 
   // The organizer sees that it is done, and no weight.

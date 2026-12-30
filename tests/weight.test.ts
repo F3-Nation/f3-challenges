@@ -23,8 +23,8 @@ const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { credit, notVoided, totals, voidEntry } = await import("@/app/lib/ledger");
 const { deleteWeight, loadWeights, saveStart, saveWeight } = await import("@/app/lib/weight");
 const { POUNDS_MESSAGE, poundsLost, poundsOf } = await import("@/app/lib/weight-checks");
-const { addRule, createActivity, publish, setKind, setWeightLoss } = await import("@/app/lib/specials");
-const { WEIGHT_NEEDS_ONCE, WEIGHTS_IN } = await import("@/app/lib/special-checks");
+const { addRule, createActivity, publish, setKind, setWeightLoss, updateDetails } = await import("@/app/lib/specials");
+const { WEIGHT_NEEDS_ONCE, WEIGHT_NEEDS_NEW, WEIGHTS_IN } = await import("@/app/lib/special-checks");
 const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
 const { loadLatestRows, loadPaxHistory } = await import("@/app/lib/organizer-view");
 const { loadPaxPage } = await import("@/app/lib/pax-view");
@@ -133,12 +133,56 @@ describe("the starting weight", () => {
     expect(await weights(me, id, "2074-01-08")).toMatchObject({ start: 231.5, startOpen: false });
   });
 
-  it("is set once by a PAX who joins later", async () => {
+  it("can be fixed by a PAX who joins later through the day they entered it, then is fixed", async () => {
     const [me, id] = [await newPax(), await special()];
-    expect(await weights(me, id)).toMatchObject({ start: null, startOpen: true });
+    expect(await weights(me, id)).toMatchObject({ start: null, startOpen: true, startLastDay: LATER });
+    must(await start(me, id, "320", LATER));
     must(await start(me, id, "230", LATER));
-    expect(await start(me, id, "240", LATER)).toMatchObject({ ok: false });
-    expect(await weights(me, id)).toMatchObject({ start: 230, startOpen: false });
+    expect(await weights(me, id)).toMatchObject({ start: 230, startDay: LATER, startOpen: true, startLastDay: LATER });
+    expect(await start(me, id, "240", "2074-02-21")).toEqual({ ok: false, reason: "Your starting weight cannot change after February 20." });
+    expect(await weights(me, id, "2074-02-21")).toMatchObject({ start: 230, startOpen: false, startLastDay: LATER });
+  });
+
+  it("locks at midnight Central, both after the 7th day and after a later first entry", async () => {
+    const id = await special();
+    const save = (paxId: string, pounds: string, utc: string) => saveStart(db, { paxId, activityId: id, pounds }, new Date(utc));
+    const [early, seventh, eighth, late] = [await newPax(), await newPax(), await newPax(), await newPax()];
+    const fixedAfter = (day: string) => ({ ok: false, reason: `Your starting weight cannot change after ${day}.` });
+    // January 7, 11:59 pm Central, is still the 7th day. A first entry then gets no extra day.
+    must(await start(early, id, "230"));
+    must(await save(early, "231", "2074-01-08T05:59:59Z"));
+    must(await save(seventh, "230", "2074-01-08T05:59:59Z"));
+    for (const me of [early, seventh]) expect(await save(me, "240", "2074-01-08T06:00:00Z")).toEqual(fixedAfter("January 7"));
+    // First entered at midnight, so it has all of the 8th.
+    must(await save(eighth, "230", "2074-01-08T06:00:00Z"));
+    must(await save(eighth, "231", "2074-01-09T05:59:59Z"));
+    expect(await save(eighth, "240", "2074-01-09T06:00:00Z")).toEqual(fixedAfter("January 8"));
+    // Already February 21 in UTC, and still the 20th here.
+    must(await save(late, "230", "2074-02-21T05:58:00Z"));
+    must(await save(late, "231", "2074-02-21T05:59:59Z"));
+    expect(await save(late, "240", "2074-02-21T06:00:00Z")).toEqual(fixedAfter("February 20"));
+    const starts = await Promise.all([early, seventh, eighth, late].map(async (me) => (await weights(me, id)).start));
+    expect(starts).toEqual([231, 230, 231, 231]);
+  });
+
+  it("a late one entered on the last day locks when the special ends", async () => {
+    const [me, id] = [await newPax(), await special()];
+    must(await start(me, id, "230", "2074-03-31"));
+    must(await start(me, id, "231", "2074-03-31"));
+    expect(await start(me, id, "240", "2074-04-01")).toMatchObject({ ok: false });
+    expect(await weights(me, id, "2074-04-01")).toMatchObject({ start: 231, startOpen: false });
+  });
+
+  it("a late change settles the points, and later weights count from the new number", async () => {
+    const [me, id] = [await newPax(), await special()];
+    must(await start(me, id, "230", LATER));
+    expect(await weigh(me, id, LATER, "221")).toMatchObject({ points: 0, lost: 9 });
+    expect(await start(me, id, "231", LATER)).toMatchObject({ ok: true, points: 10, lost: 10 });
+    expect(await start(me, id, "225", LATER)).toMatchObject({ ok: true, points: -10, lost: 4 });
+    expect(await total(me)).toBe(0);
+    expect(await weigh(me, id, "2074-02-27", "215.1")).toMatchObject({ points: 0, lost: 9.9 });
+    expect(await weigh(me, id, "2074-02-28", "215")).toMatchObject({ points: 10, lost: 10 });
+    expect(await live(me)).toMatchObject([{ activityDate: "2074-02-28", points: 10 }]);
   });
 
   it("comes before any other weight, and cannot be set after the last day", async () => {
@@ -241,6 +285,54 @@ describe("a mistyped weight", () => {
   });
 });
 
+describe("when the organizer moves the dates", () => {
+  const move = async (activityId: string, startsOn: string | null, endsOn: string | null) =>
+    must(await updateDetails(db, { activityId, name: `Fake moved ${randomUUID().slice(0, 8)}`, hint: "", startsOn, endsOn, noteRequired: false, actor: ORGANIZER }));
+  const untap = async (paxId: string) => {
+    const [tapped] = await live(paxId);
+    must(await voidEntry(db, { entryId: tapped.id, actor: `pax:${paxId}`, source: "pax", requestId: randomUUID(), onlyOwn: { paxId } }, at(LATER)));
+  };
+
+  it("pays a weight on the new dates, past an earlier one that is now outside them", async () => {
+    const [me, id] = [await newPax(), await special()];
+    must(await start(me, id, "230"));
+    must(await tap(me, id, "2074-02-05"));
+    must(await weigh(me, id, "2074-02-10", "219"));
+    await move(id, "2074-02-15", null);
+    await untap(me);
+    // Not at the goal, so only the old weight reaches it: saved, and nothing paid.
+    expect(await weigh(me, id, "2074-02-18", "225", LATER)).toMatchObject({ ok: true, points: 0 });
+    expect(await weigh(me, id, LATER, "215")).toMatchObject({ ok: true, points: 10 });
+    expect(await live(me)).toMatchObject([{ activityDate: LATER, points: 10, source: "evaluator" }]);
+  });
+
+  it("keeps points already paid when another weight is then added, fixed or deleted", async () => {
+    for (const [startsOn, endsOn] of [["2074-02-15", null], [null, "2074-02-05"]] as const) {
+      const [me, id] = [await newPax(), await special()];
+      must(await start(me, id, "230"));
+      must(await weigh(me, id, "2074-02-03", "228"));
+      expect(await weigh(me, id, "2074-02-10", "219")).toMatchObject({ points: 10 });
+      const paid = await live(me);
+      await move(id, startsOn, endsOn);
+      const inside = startsOn ? "2074-02-16" : "2074-02-04";
+      expect(await weigh(me, id, inside, "226", LATER)).toMatchObject({ ok: true, points: 0 });
+      expect(await weigh(me, id, inside, "227", LATER)).toMatchObject({ ok: true, points: 0 });
+      expect(await remove(me, id, inside, LATER)).toMatchObject({ ok: true, points: 0 });
+      expect(await remove(me, id, "2074-02-03", LATER)).toMatchObject({ ok: true, points: 0 });
+      expect(await live(me)).toEqual(paid);
+    }
+  });
+
+  it("still takes the points back when the mistyped weight behind them is deleted", async () => {
+    const [me, id] = [await newPax(), await special()];
+    must(await start(me, id, "230"));
+    expect(await weigh(me, id, "2074-02-10", "129")).toMatchObject({ points: 10 });
+    await move(id, "2074-02-15", null);
+    expect(await remove(me, id, "2074-02-10", LATER)).toMatchObject({ ok: true, points: -10 });
+    expect(await total(me)).toBe(0);
+  });
+});
+
 describe("when weights are taken", () => {
   it("refuses a future day, a day outside the season, and everything after the last day to log", async () => {
     const [me, id] = [await newPax(), await special()];
@@ -275,7 +367,14 @@ describe("the organizer's setting", () => {
 
   it("needs a one-tap line that pays once a season, and keeps it one", async () => {
     const monthly = await special(null, { capPeriod: "month" });
-    expect(await save(monthly, "10")).toEqual({ ok: false, reason: WEIGHT_NEEDS_ONCE });
+    expect(await save(monthly, "10")).toEqual({ ok: false, reason: WEIGHT_NEEDS_NEW });
+    // Once a season from now on, but its older price could still pay twice.
+    must(await addRule(db, { activityId: monthly, points: 10, capCount: 1, capPeriod: "season", effectiveFrom: LATER, actor: ORGANIZER }));
+    expect(await save(monthly, "10")).toEqual({ ok: false, reason: WEIGHT_NEEDS_NEW });
+    expect(WEIGHT_NEEDS_NEW).toMatch(/has had .+ Make a new special/);
+    const atAo = randomUUID();
+    await db.insert(activity).values({ id: atAo, seasonId: SEASON, slug: atAo, section: "special", name: `Fake AO ${atAo}`, kind: "claim", aoKind: "any_post", updatedBy: "test" });
+    expect(await save(atAo, "10")).toEqual({ ok: false, reason: WEIGHT_NEEDS_ONCE });
     const id = await special();
     const rule = { activityId: id, points: 10, capCount: 1, effectiveFrom: LATER, actor: ORGANIZER };
     expect(await addRule(db, { ...rule, capPeriod: "month" })).toEqual({ ok: false, reason: WEIGHT_NEEDS_ONCE });

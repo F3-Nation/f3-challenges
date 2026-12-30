@@ -4,10 +4,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { CaretDown, CaretRight, Check } from "@phosphor-icons/react";
 import type { AwardProgress } from "@/app/lib/awards";
 import { periodKey } from "@/app/lib/claim-key";
-import { lostText, type WeightLine } from "@/app/lib/weight-checks";
+import { lostText, WEIGHT_POINTS_REMOVED, type WeightLine } from "@/app/lib/weight-checks";
 import {
   aosFor,
-  AWARD_REMOVED,
   goalState,
   isLoggedOut,
   LOGGED_BY,
@@ -335,7 +334,7 @@ export function GoalRow({
           ? []
           : [state.kind === "open" ? (state.logged ?? "") : "", ...goalDetails(shown)]),
     ...(weight && !done && weight.weights.length > 0 ? [`${lostText(weight.lost, weight.goal)}.`] : []),
-    ...(weight?.removed && !done ? [AWARD_REMOVED] : []),
+    ...(weight?.removed && !done ? [WEIGHT_POINTS_REMOVED] : []),
   ];
 
   return (
