@@ -149,9 +149,10 @@ export async function askForCode(page: Page, email: string): Promise<string> {
   return code!;
 }
 
-/** Signs in as an organizer through the sign-in page, with the code the server printed. */
+/** Signs in as an organizer through the sign-in page, with the code the server printed, and skips the passkey. */
 export async function signInOrganizer(page: Page, email: string) {
   await page.getByLabel("Code").fill(await askForCode(page, email));
   await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Skip for now" }).click();
   await page.waitForURL("**/organizer");
 }
