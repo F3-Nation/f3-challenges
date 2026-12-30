@@ -167,6 +167,7 @@ The AWS side. One file for each of staging and prod, and only this file may diff
 | `attendance_source` | `""` (no attendance data), `bigquery` or `api` |
 | `send_email` | `true` to email organizer sign-in codes with SendGrid. `false` prints the code in the Lambda log |
 | `budget` | `null`, or a `name` and a monthly `limit` in dollars as text, such as `"20"`. Alerts at 80% spent and 100% forecast |
+| `sheet_id` | Optional. The long id in a Google Sheet's address. The Sheet then holds a read-only copy of the ledger (`docs/runbook.md`, The Google Sheet). It is here and not in `region.json` because that file is built into the public JavaScript |
 | `disposable` | `true` lets the assets bucket be emptied and deleted on destroy. Keep `false` for a real site |
 
 Example for a staging site:

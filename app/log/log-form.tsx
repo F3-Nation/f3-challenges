@@ -40,6 +40,8 @@ const NO_ANSWER = "That did not save. Check your signal.";
 const ALREADY_THERE = /^(Already logged|Limit reached)/;
 
 type Props = {
+  /** Who can see what a PAX logs. */
+  seen: string;
   lines: LogLine[];
   aos: AoChoice[];
   /** The AOs the PAX last logged at, newest first. */
@@ -66,7 +68,7 @@ const focusLine = (lineId: string) => rowOf(lineId)?.focus({ preventScroll: true
  * so a notice and the focus survive the refresh; only the day goes back to the
  * new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, endsOn, awards, copy }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, endsOn, awards, copy, seen }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   const router = useRouter();
@@ -295,6 +297,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           credit={mine}
           what={what}
           unlogged={live.length === 0}
+          seen={seen}
           ignoreUndo={() => justSaved.current}
           onPick={openSheet}
           onSubmit={onSubmit}

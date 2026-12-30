@@ -38,6 +38,7 @@ locals {
   # The only parameters the web Lambda may read. All but FLAGS are required at a
   # cold start. DATABASE_URL_UNPOOLED never loads here. GOOGLE_SA_JSON reads F3
   # Nation's BigQuery. FLAGS is the feature flags (docs/runbook.md, Feature flags).
+  # GOOGLE_SA_JSON also writes the region's Google Sheet.
   # Keep the order: it is part of the Lambda's settings.
   ssm_required = concat(
     ["DATABASE_URL", "BETTER_AUTH_SECRET"],
@@ -46,6 +47,7 @@ locals {
     var.attendance_source == "bigquery" ? ["GOOGLE_SA_JSON"] : [],
     var.attendance_source == "api" ? ["F3_NATION_API_KEY"] : [],
   )
+  sheet     = var.production && var.sheet_id != ""
   ssm_names = concat(local.ssm_required, ["FLAGS"])
 
   # Every CloudFront distribution has this zone id, in every account.
@@ -155,6 +157,8 @@ resource "aws_lambda_function" "app" {
       var.send_email ? { SEND_EMAIL = "1" } : {},
       # Where the attendance sync reads from.
       var.attendance_source == "" ? {} : { ATTENDANCE_SOURCE = var.attendance_source },
+      # Read on the server only, so the public JavaScript never holds it.
+      local.sheet ? { SHEET_ID = var.sheet_id } : {},
     )
   }
 
@@ -347,7 +351,7 @@ resource "aws_cloudfront_distribution" "site" {
   }
 }
 
-# --- Daily attendance call, on production only -----------------------------
+# --- Scheduled calls, on production only -----------------------------
 
 data "archive_file" "cron" {
   type        = "zip"
@@ -410,7 +414,7 @@ resource "aws_lambda_function" "cron" {
   depends_on = [aws_cloudwatch_log_group.cron, aws_iam_role_policy.cron_ssm]
 }
 
-# Scheduler invokes asynchronously; one run a day, no retries (design choice 8).
+# Scheduler invokes asynchronously, with no retries (design choice 8).
 resource "aws_lambda_function_event_invoke_config" "cron" {
   count                  = var.production ? 1 : 0
   function_name          = aws_lambda_function.cron[0].function_name
@@ -453,6 +457,54 @@ resource "aws_scheduler_schedule" "attendance" {
     role_arn = aws_iam_role.scheduler[0].arn
     retry_policy { maximum_retry_attempts = 0 }
   }
+}
+
+# Copies the ledger to the region's Google Sheet and emails new comments. Every 30
+# minutes, not more: each run wakes the database, which is billed while awake. Off
+# without a Sheet, and never deleted, since a deploy refuses a plan that deletes.
+resource "aws_scheduler_schedule" "sheet" {
+  count                        = var.production ? 1 : 0
+  name                         = "${local.name}-sheet"
+  state                        = local.sheet ? "ENABLED" : "DISABLED"
+  schedule_expression          = "cron(10,40 * * * ? *)"
+  schedule_expression_timezone = "UTC"
+  flexible_time_window { mode = "OFF" }
+  target {
+    arn      = aws_lambda_function.cron[0].arn
+    role_arn = aws_iam_role.scheduler[0].arn
+    input    = jsonencode({ job = "sheet" })
+    retry_policy { maximum_retry_attempts = 0 }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "sheet_failed" {
+  count          = var.production ? 1 : 0
+  name           = "${local.name}-sheet-failed"
+  log_group_name = aws_cloudwatch_log_group.cron[0].name
+  pattern        = "\"sheet failed\""
+  metric_transformation {
+    name      = "${local.name}-sheet-failed"
+    namespace = var.name
+    value     = "1"
+  }
+}
+
+# Three failed runs out of four, so one bad answer from Google says nothing and a
+# lasting failure says it once.
+resource "aws_cloudwatch_metric_alarm" "sheet_failed" {
+  count               = var.production ? 1 : 0
+  alarm_name          = "${local.name}-sheet-failed"
+  alarm_description   = "The Google Sheet copy keeps failing. PAX can still log. See The Google Sheet in docs/runbook.md."
+  namespace           = var.name
+  metric_name         = "${local.name}-sheet-failed"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 4
+  datapoints_to_alarm = 3
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts[0].arn]
 }
 
 # --- Alerts and budget ----------------------------------------------------

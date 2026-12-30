@@ -1,5 +1,5 @@
 # Every value a region or an environment sets, in its stack.tfvars.json. There are
-# no defaults, so a missing one stops the plan. app/lib/region-schema.ts checks
+# no defaults, so a missing one stops the plan. Only sheet_id may be left out. app/lib/region-schema.ts checks
 # the same file before it is uploaded.
 
 variable "name" {
@@ -98,4 +98,15 @@ variable "disposable" {
   description = "True only for a trial stack that will be deleted: its assets bucket can then be destroyed with files in it."
   type        = bool
   nullable    = false
+}
+
+variable "sheet_id" {
+  description = "The id of the Google Sheet that shows PAX a copy of the ledger. Empty for none. Needs production."
+  type        = string
+  nullable    = false
+  default     = ""
+  validation {
+    condition     = var.sheet_id == "" || (var.production && var.send_email && var.attendance_source == "bigquery")
+    error_message = "sheet_id needs production and send_email to be true, and attendance_source to be bigquery, which loads the Google key."
+  }
 }

@@ -6,6 +6,8 @@ import { loadCopy } from "@/app/lib/load-copy";
 import { loadLogView, loadWing } from "@/app/lib/log-view";
 import { plateLine, wingFill } from "@/app/lib/path";
 import { currentPax } from "@/app/lib/pax-session";
+import { seenText } from "@/app/lib/privacy";
+import { sheetId } from "@/app/lib/sheet-url";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
 import { getDb } from "@/db/client";
@@ -59,6 +61,7 @@ export default async function Log() {
               endsOn={view.endsOn}
               awards={awards}
               copy={copy}
+              seen={seenText(Boolean(sheetId()))}
             />
           </>
         )}

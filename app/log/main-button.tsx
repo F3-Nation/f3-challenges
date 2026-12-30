@@ -3,7 +3,6 @@
 import type { FormEvent } from "react";
 import { Check } from "@phosphor-icons/react";
 import { LOGGED_BY, type LiveCredit, type MainState } from "@/app/lib/log-lines";
-import { SEEN } from "@/app/lib/privacy";
 import { UndoButton } from "./undo-button";
 
 const WORDS = {
@@ -29,6 +28,7 @@ export function MainButton({
   credit,
   what,
   unlogged,
+  seen,
   ignoreUndo,
   onPick,
   onSubmit,
@@ -45,6 +45,7 @@ export function MainButton({
   what: string;
   /** Nothing is logged this season, so the privacy sentence shows. */
   unlogged: boolean;
+  seen: string;
   ignoreUndo: () => boolean;
   onPick: (opener: HTMLElement) => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
@@ -89,7 +90,7 @@ export function MainButton({
             )}
           </>
         ) : (
-          unlogged && <p className="py-1">{SEEN}</p>
+          unlogged && <p className="py-1">{seen}</p>
         )}
       </div>
     </>

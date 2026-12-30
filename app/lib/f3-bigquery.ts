@@ -1,6 +1,6 @@
-import { createSign } from "node:crypto";
 import { z } from "zod";
 import { F3Error, f3FromEnv, type F3Api, type F3Attendance, type F3Event, type F3Settings } from "./f3-nation";
+import { TOKEN_URL, tokenRequest } from "./google-auth";
 import { region } from "./region";
 
 // F3 Nation's attendance, read from its BigQuery analytics views instead of its
@@ -11,7 +11,6 @@ import { region } from "./region";
 // all 27 closed in 2026 had none.
 
 const SCOPE = "https://www.googleapis.com/auth/bigquery.readonly";
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const WAIT_MS = 20_000;
 const RETRY_AFTER_MS = 2_000;
 const MAX_ROWS = 10_000;
@@ -77,12 +76,8 @@ export function f3BigQuery({ account, f3, fetch: send = fetch, retryAfterMs = RE
   /** Signs in as the service account, for reading BigQuery only. */
   async function signIn(): Promise<{ token: string; project: string }> {
     try {
-      const { client_email, private_key, project_id } = Account.parse(JSON.parse(account));
-      const at = Math.floor(now() / 1000);
-      const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-      const claim = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iss: client_email, scope: SCOPE, aud: TOKEN_URL, iat: at, exp: at + 600 })}`;
-      const assertion = `${claim}.${createSign("RSA-SHA256").update(claim).sign(private_key, "base64url")}`;
-      const body = new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion });
+      const { project_id, ...key } = Account.parse(JSON.parse(account));
+      const body = tokenRequest(key, SCOPE, now());
       return { token: (await post("Google sign-in", TOKEN_URL, { body }, Token)).access_token, project: project_id };
     } catch (e) {
       if (e instanceof F3Error) throw e;
