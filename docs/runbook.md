@@ -258,7 +258,7 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 
 An organizer can sign in to the organizer pages and gets the Google Sheet comments by email. At a terminal, with `DATABASE_URL` set for one command: `npm run organizer:add`.
 
-To approve it on a phone instead, put this script in `~/.claude/cf/manual/queue/` with the values filled in. From a clean checkout of `main`, request it with `approval_console.rb request --type run-script`, then run it with `cf_run_approved.rb`. The database, name and email are read from the approved text, so check them on the phone.
+To approve it on a phone instead, put this script in `~/.claude/cf/manual/queue/` with the values filled in. From a clean checkout of `main`, request it with `approval_console.rb request --type run-script --script <path> --title "Add an organizer" --account <account id> --profile <profile>`, then run it with `cf_run_approved.rb`. Sign in to AWS first: a run that fails uses up the approval. The database, name and email are read from the approved text, so check them on the phone.
 
 ```bash
 #!/usr/bin/env bash
@@ -266,7 +266,9 @@ To approve it on a phone instead, put this script in `~/.claude/cf/manual/queue/
 # name: <name>
 # email: <address>
 set -euo pipefail
-DATABASE_URL="$(aws ssm get-parameter --name /<region name>/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --region us-east-1)" npm run -s organizer:add
+DATABASE_URL="$(aws ssm get-parameter --name /<region name>/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --region us-east-1)"
+export DATABASE_URL
+npm run -s organizer:add
 ```
 
 ## The Google Sheet

@@ -47,9 +47,19 @@ describe("a phone approval", () => {
     ["one from the future", approval({ receipt: { accepted_at: "2041-03-05T18:06:00Z" } }), {}, "15 minutes"],
     ["another kind of approval", approval({ body: { type: "override" } }), {}, "does not approve a script"],
     ["a terminal approval", approval({ receipt: { channel: "terminal" } }), {}, "something else"],
+    ["one from a bundle", approval({ receipt: { bundle_sha256: "x" } }), {}, "something else"],
     ["none on record", undefined, {}, "not a phone approval"],
   ])("is refused for %s", (_what, proof, o, why) => {
     expect(() => check(proof, o)).toThrow(why);
+  });
+  it("still counts when another console's key cannot be read", () => {
+    expect(check(approval(), { keys: ["not a key", approver.publicKey] })).toBe(SCRIPT);
+  });
+  it.each(["  # email: two@example.com", "# Email: two@example.com", "#\u00a0email: two@example.com"])("refuses a second line like %j", (line) => {
+    expect(() => approvedValue(`${SCRIPT}${line}\n`, "email")).toThrow("needs one line");
+  });
+  it.each(["Good\r# name: Evil", "Good\u202eEvil", "Good\u2028Evil"])("refuses a name with a hidden character: %j", (name) => {
+    expect(() => approvedValue(`# name: ${name}\n`, "name")).toThrow("hidden character");
   });
   it("needs each value exactly once", () => {
     expect(approvedValue(SCRIPT, "email")).toBe("fake@example.com");
@@ -69,6 +79,6 @@ describe("the approved database", () => {
     expect(() => approvedTarget("db.example.com")).not.toThrow();
     expect(() => approvedTarget("other.example.com")).toThrow("another database");
     vi.stubEnv("DATABASE_URL", "");
-    expect(() => approvedTarget("localhost")).toThrow("another database");
+    expect(() => approvedTarget("localhost")).toThrow("DATABASE_URL is empty");
   });
 });

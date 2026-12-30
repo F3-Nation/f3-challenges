@@ -33,9 +33,8 @@ export async function confirmTarget(): Promise<void> {
 
 /** In place of confirmTarget when an approver approved the write on their phone: `approved` is the host their script names. */
 export function approvedTarget(approved: string): void {
-  if (!process.env.DATABASE_URL || host() !== approved)
-    throw new Error("The approval is for another database. Nothing was changed.");
-  console.log(`Writing to ${host()}, as approved.`);
+  namedTarget();
+  if (host() !== approved) throw new Error("The approval is for another database. Nothing was changed.");
 }
 
 /** For invented data: this machine only, or preview with SEED_ALLOW=1. */

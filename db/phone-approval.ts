@@ -27,6 +27,8 @@ const Receipt = z.object({
   request_id: z.string(),
   body_sha256: z.string(),
   accepted_at: z.iso.datetime(),
+  // Approved in a bundle: this does not check which of its items were ticked.
+  bundle_sha256: z.undefined().optional(),
 });
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -47,11 +49,15 @@ export function verifiedScript({ proof, request, keys, pinned, head, now = new D
   const { body: text, receipt } = p.data;
   // A key may come from anywhere on this machine: the fingerprint on main says whether it counts.
   const signed = keys.some((pem) => {
-    const key = createPublicKey(pem);
-    return (
-      pinned.includes(`sha256:${sha256(key.export({ type: "spki", format: "der" }))}`) &&
-      verify("sha256", Buffer.from(receipt.payload), key, Buffer.from(receipt.sig, "base64url"))
-    );
+    try {
+      const key = createPublicKey(pem);
+      return (
+        pinned.includes(`sha256:${sha256(key.export({ type: "spki", format: "der" }))}`) &&
+        verify("sha256", Buffer.from(receipt.payload), key, Buffer.from(receipt.sig, "base64url"))
+      );
+    } catch {
+      return false; // One unreadable key must not block the others.
+    }
   });
   if (!signed) return refuse("no approver in CHANGE.md signed it");
   const r = Receipt.safeParse(JSON.parse(receipt.payload));
@@ -65,14 +71,28 @@ export function verifiedScript({ proof, request, keys, pinned, head, now = new D
   return body.data.script_text;
 }
 
-/** The value on the script's one line "# <name>: <value>". */
+/** The value on the script's one line "# <name>: <value>". A second line that only looks like it, or a hidden character, refuses it. */
 export function approvedValue(script: string, name: string): string {
   const start = `# ${name}: `;
-  const found = script.split("\n").filter((l) => l.startsWith(start));
-  return found.length === 1 ? found[0].slice(start.length).trim() : refuse(`the script needs one line that starts "${start}"`);
+  const looksLikeIt = new RegExp(`^\\s*#\\s*${name}\\s*:`, "i");
+  const found = script.split("\n").filter((l) => looksLikeIt.test(l));
+  if (found.length !== 1 || !found[0].startsWith(start)) return refuse(`the script needs one line that starts "${start}"`);
+  const value = found[0].slice(start.length).trim();
+  return /[\p{C}\p{Zl}\p{Zp}]/u.test(value) ? refuse(`the ${name} has a hidden character`) : value;
 }
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+/** One field of a JSON file. Undefined when the file cannot be read, so one bad file blocks nothing. */
+const field = (file: string, name: string): unknown => {
+  try {
+    return (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)[name];
+  } catch {
+    return undefined;
+  }
+};
+const isFor = (request: string) => (proof: unknown) => {
+  const p = Proof.safeParse(proof);
+  return p.success && (JSON.parse(p.data.body) as { request_id?: unknown }).request_id === request;
+};
 const list = (dir: string) => {
   try {
     return readdirSync(dir).map((f) => join(dir, f));
@@ -89,14 +109,15 @@ export function approvedScript(): string | undefined {
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
   const proof = list(join(cf, "change", "run-scripts"))
     .filter((f) => f.endsWith(".json"))
-    .map((f) => json(f).proof as { body?: string } | undefined)
-    .find((p) => p?.body?.includes(request));
+    .map((f) => field(f, "proof"))
+    .find(isFor(request));
   // Each console's pins. Public keys only.
   const keys = list(join(cf, "secrets"))
     .flatMap((d) => list(join(d, "approval", "consoles")))
     .flatMap((d) => list(d).filter((f) => f.endsWith("/credentials.json")))
-    .map((f) => json(f).receipt_public_key)
+    .map((f) => field(f, "receipt_public_key"))
     .filter((k) => typeof k === "string");
+  if (git("status", "--porcelain")) return refuse("this checkout has changes that were not approved");
   git("fetch", "--quiet", "origin", "main");
   return verifiedScript({ proof, request, keys, pinned: pinnedKeys(git("show", "FETCH_HEAD:CHANGE.md")), head: git("rev-parse", "HEAD") });
 }
