@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/app/lib/auth-client";
+import { passkeyCancelled } from "@/app/lib/passkey-cancelled";
 import { readSignInLink } from "@/app/lib/sign-in-link";
 
 const input = "mt-1 min-h-11 w-full rounded-xl border-2 border-line-strong bg-raised px-3 text-base";
@@ -33,6 +34,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
   const [step, setStep] = useState<"email" | "code">(link ? "code" : "email");
   const [fromLink, setFromLink] = useState(link !== null);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Wrong tries on the code sent last.
   const [wrong, setWrong] = useState(0);
@@ -40,6 +42,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setSending(true);
     setError(null);
     try {
       const { error: failed } = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" });
@@ -56,6 +59,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
       setError("That did not send. Check your signal and try again.");
     } finally {
       setBusy(false);
+      setSending(false);
     }
   }
 
@@ -91,8 +95,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
     try {
       const { error: failed } = await authClient.signIn.passkey();
       if (failed) {
-        // Closing the device's own box needs no message.
-        if (!("code" in failed) || failed.code !== "AUTH_CANCELLED") setError("That passkey did not work. Use an emailed code.");
+        if (!passkeyCancelled(failed)) setError("That passkey did not work. Use an emailed code.");
         return;
       }
       router.replace("/organizer");
@@ -120,7 +123,7 @@ function Form({ link }: { link: { email: string; code: string } | null }) {
           className={input}
         />
         <button type="submit" disabled={busy} className={button}>
-          {busy ? "Sending" : "Send me a code"}
+          {sending ? "Sending" : "Send me a code"}
         </button>
         <button type="button" disabled={busy} onClick={() => void signInWithPasskey()} className={plainButton}>
           Use a passkey

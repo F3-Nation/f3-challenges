@@ -18,7 +18,12 @@ function build() {
     baseURL,
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
-    rateLimit: { enabled: true, storage: "database" },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      // Anyone can ask for these, and each one stores a row.
+      customRules: { "/passkey/generate-authenticate-options": { window: 60, max: 10 } },
+    },
     session: { expiresIn: 60 * 60 * 24 * 30 },
     plugins: [
       // Optional, beside the emailed code. Only a signed-in organizer can add

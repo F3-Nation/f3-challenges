@@ -49,18 +49,27 @@ test("an organizer adds a passkey, signs in with it alone, then removes it", asy
   await page.goto("/organizer/sign-in");
   // A device that cannot check who is holding it is refused.
   await device.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
-  await page.getByRole("button", { name: "Use a passkey" }).click();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/passkey/generate-authenticate-options")),
+    page.getByRole("button", { name: "Use a passkey" }).click(),
+  ]);
   await expect(page.getByRole("button", { name: "Use a passkey" })).toBeEnabled();
-  await expect(page).toHaveURL(/sign-in$/);
+  expect((await page.context().cookies()).filter((c) => c.name.includes("session_token"))).toEqual([]);
   await device.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: true });
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await page.waitForURL("**/organizer");
 
+  // Another phone, signed in with a code.
+  await run(
+    AWARDS,
+    "insert into session (id, token, user_id, expires_at) values ('e2e-lost-phone', 'e2e-lost-phone', 'e2e-organizer', now() + interval '1 day')",
+  );
   await page.goto("/organizer/more");
   await page.getByRole("button", { name: /^Remove / }).click();
   await page.getByRole("button", { name: /^Yes, remove / }).click();
   await expect(page.getByText("Passkey removed.")).toBeVisible();
   expect(await saved()).toHaveLength(0);
+  expect(await run(AWARDS, "select 1 from session where id = 'e2e-lost-phone'")).toHaveLength(0);
 
   // The device still holds its half, and it no longer opens anything.
   await page.context().clearCookies();

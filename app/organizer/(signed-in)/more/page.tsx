@@ -28,9 +28,20 @@ async function attendanceDetail() {
   }
 }
 
+/** Null when they cannot be read, for the same reason. */
+async function passkeysOrNull() {
+  try {
+    return await myPasskeys();
+  } catch (e) {
+    console.error(`Passkeys: ${e instanceof Error ? e.name : "failed"}`);
+    return null;
+  }
+}
+
 export default async function More() {
   const { name } = await requireOrganizer();
   const flags = await flagsOn();
+  const passkeys = await passkeysOrNull();
   const pages = [
     { href: "/organizer/aos", name: "AOs", detail: "Names, days and Outposts" },
     { href: "/organizer/activity", name: "Activity", detail: "The latest entries, with who made them" },
@@ -58,7 +69,7 @@ export default async function More() {
         <ThemeSwitch />
       </div>
       <div className="mt-6">
-        <Passkeys saved={await myPasskeys()} />
+        {passkeys ? <Passkeys saved={passkeys} /> : <p className="text-ink-muted">Your passkeys could not be read.</p>}
       </div>
       <div className="mt-6">
         <SignOut />
