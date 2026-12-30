@@ -31,6 +31,13 @@ export async function confirmTarget(): Promise<void> {
   await typeBack(`Writing to ${host()}. Type that host: `, host());
 }
 
+/** In place of confirmTarget when an approver approved the write on their phone: `approved` is the host their script names. */
+export function approvedTarget(approved: string): void {
+  if (!process.env.DATABASE_URL || host() !== approved)
+    throw new Error("The approval is for another database. Nothing was changed.");
+  console.log(`Writing to ${host()}, as approved.`);
+}
+
 /** For invented data: this machine only, or preview with SEED_ALLOW=1. */
 export async function fakeDataTarget(): Promise<void> {
   if (!isLocal() && process.env.SEED_ALLOW !== "1")

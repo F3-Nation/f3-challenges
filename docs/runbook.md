@@ -254,6 +254,21 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 - On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time or add someone new with their link, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 
+## Add an organizer
+
+An organizer can sign in to the organizer pages and gets the Google Sheet comments by email. At a terminal, with `DATABASE_URL` set for one command: `npm run organizer:add`.
+
+To approve it on a phone instead, put this script in `~/.claude/cf/manual/queue/` with the values filled in. From a clean checkout of `main`, request it with `approval_console.rb request --type run-script`, then run it with `cf_run_approved.rb`. The database, name and email are read from the approved text, so check them on the phone.
+
+```bash
+#!/usr/bin/env bash
+# database: <the database's host>
+# name: <name>
+# email: <address>
+set -euo pipefail
+DATABASE_URL="$(aws ssm get-parameter --name /<region name>/prod/DATABASE_URL --with-decryption --query Parameter.Value --output text --region us-east-1)" npm run -s organizer:add
+```
+
 ## The Google Sheet
 
 With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Google Sheet every 30 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`), at most once an hour. The app never reads points back from the Sheet.
