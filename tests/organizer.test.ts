@@ -183,6 +183,14 @@ describe("organizer sign-in", () => {
     }
   });
 
+  it("lets one address ask for passkey sign-in options 10 times a minute", async () => {
+    const from = someAddress();
+    const ask = () =>
+      GET(new Request(`${ORIGIN}/api/auth/passkey/generate-authenticate-options`, { headers: { "x-forwarded-for": from } }));
+    for (let i = 0; i < 10; i++) expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(429);
+  });
+
   it("refuses a wrong code and sets no cookie", async () => {
     organizerJar.clear();
     await send("/email-otp/send-verification-otp", { email: me.email, type: "sign-in" });

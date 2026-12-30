@@ -271,7 +271,7 @@ export DATABASE_URL
 npm run -s organizer:add
 ```
 
-An organizer can add a passkey under More, within a day of signing in, and then sign in without a code. The emailed code keeps working. For a lost phone, sign in with a code and remove its passkey under More, which also signs out every other device. A phone that still opens the organizer's email can ask for a new code, so lock that too.
+An organizer can add a passkey under More, within a day of signing in, and then sign in without a code. The emailed code keeps working. For a lost phone, sign in with a code and remove its passkey under More, which also signs out every other device. With no passkey saved, add one and remove it. A phone that still opens the organizer's email can ask for a new code, so lock that too.
 
 ## The Google Sheet
 
