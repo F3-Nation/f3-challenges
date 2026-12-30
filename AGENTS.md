@@ -8,7 +8,7 @@ Principles for anyone, person or agent, changing this repo. Each one names what 
 2. **No region's own values in the repo.** Names, domains, AWS and F3 ids, and art live in the region's private bucket (`docs/region-files.md`). The tree tracks only the made-up F3 Trailhead. Enforced by `tests/no-region-values.test.ts`, which compares hashes, so it does not hold the values it blocks.
 3. **The ledger only grows.** Points are rows; undo and corrections add rows. Enforced by database triggers on `ledger_entry` and `activity_rule`, and `tests/`.
 4. **Migrations only add.** Generate from `db/schema.ts` with `npm run db:generate`. Enforced by `drizzle-kit check` in CI.
-5. **A person writes to shared databases.** Seeds and imports aimed past localhost ask for the host to be typed back at a terminal. Enforced by `db/non-prod-guard.ts`. Do not script around it.
+5. **A person writes to shared databases.** Seeds and imports aimed past localhost ask for the host to be typed back at a terminal. Adding an organizer also takes a phone approval from an approver in `CHANGE.md`, and writes only what the approved text says. Enforced by `db/non-prod-guard.ts` and `db/phone-approval.ts`. Do not script around it.
 6. **Colors come from tokens.** See `DESIGN.md`. Enforced by `scripts/check-no-raw-colors.sh`.
 7. **Green before merge.** `npm run check` and `npm run test:e2e` are what CI runs. Run them locally first.
 8. **Change policy lives in `CHANGE.md`.** Phone approvals verify against its pins on `main`.

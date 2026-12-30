@@ -2,13 +2,15 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 import { newId } from "../app/lib/ids";
 import { getDb } from "../db/client";
-import { confirmTarget } from "../db/non-prod-guard";
+import { approvedTarget, confirmTarget } from "../db/non-prod-guard";
+import { approvedScript, approvedValue } from "../db/phone-approval";
 import { user } from "../db/schema";
 import { readFlags } from "./flags";
 
 // Adds one organizer to the sign-in list: a row in "user". It asks for the name
 // and the address on the keyboard, so the address is never in shell history or
-// a flag. Only a person runs this against production.
+// a flag. Against production, a person runs this at a terminal, or an approver
+// in CHANGE.md approves it on their phone (docs/runbook.md, Add an organizer).
 //   npm run organizer:add
 const USAGE = "npm run organizer:add";
 
@@ -31,9 +33,17 @@ function ask(): (question: string) => Promise<string> {
 
 async function main() {
   readFlags([], USAGE);
-  await confirmTarget();
-  const question = ask();
-  const parsed = Input.safeParse({ name: await question("Name: "), email: await question("Email: ") });
+  const script = approvedScript();
+  let given: { name: string; email: string };
+  if (script === undefined) {
+    await confirmTarget();
+    const question = ask();
+    given = { name: await question("Name: "), email: await question("Email: ") };
+  } else {
+    approvedTarget(approvedValue(script, "database"));
+    given = { name: approvedValue(script, "name"), email: approvedValue(script, "email") };
+  }
+  const parsed = Input.safeParse(given);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
 
   const db = getDb();
