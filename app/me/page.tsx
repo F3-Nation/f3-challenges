@@ -16,6 +16,7 @@ import { LIST_SEEN } from "@/app/lib/privacy";
 import { googleReminderUrl, reminderOpen } from "@/app/lib/reminder";
 import { region } from "@/app/lib/region";
 import { lineSlugs } from "@/app/lib/season";
+import { sheetUrl } from "@/app/lib/sheet-url";
 import { siteOrigin } from "@/app/lib/site";
 import { Frame } from "@/app/frame";
 import { Plate } from "@/app/plate";
@@ -69,6 +70,19 @@ export default async function Me() {
         <li className="border-b border-line">
           <MoreLink href="/scorecard" name="Scorecard" detail="Every way to earn points" />
         </li>
+        {region.sheet && (
+          <li className="border-b border-line">
+            <a href={sheetUrl(region.sheet.id, who.id)} target="_blank" rel="noreferrer" className={MORE_ROW}>
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                Your tab in the Google Sheet
+                <span className="block text-sm font-normal text-ink-muted">
+                  Updates about every 15 minutes. Something wrong? Comment on it there and organizers get an email.
+                </span>
+              </span>
+              <CaretRight size={20} weight="bold" aria-hidden className="shrink-0" />
+            </a>
+          </li>
+        )}
         <li className="border-b border-line py-3">
           <ThemeSwitch />
         </li>

@@ -83,6 +83,9 @@ export const RegionFile = z.strictObject({
     .regex(/^#[a-z0-9][a-z0-9_-]{0,79}$/, "must be # and a Slack channel name, such as #winter_grind, or null")
     .nullable(),
   prize: line(80).nullable(),
+  sheet: z
+    .strictObject({ id: z.string({ error: REQUIRED }).regex(/^[A-Za-z0-9_-]{20,100}$/, "must be the long id in the Google Sheet's address, between /d/ and /edit") })
+    .optional(),
   logo: z.strictObject({
     viewBox: z.string({ error: REQUIRED }).regex(/^(-?\d+(\.\d+)? ){3}-?\d+(\.\d+)?$/, "must be four numbers, such as 0 0 100 100"),
     withWing: z.strictObject({

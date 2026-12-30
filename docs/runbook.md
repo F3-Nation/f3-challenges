@@ -254,6 +254,17 @@ It ships switched off. In shadow mode it records who F3 Nation's backblasts say 
 - On the organizer Attendance page: "Run it now" (the nightly sync, without the awards), "Run key test" (30 days, totals only), "Find F3 names" to link PAX one confirmed pair at a time or add someone new with their link, Unlink for a mistake, the off or shadow switch, and the comparison with self-logged posts.
 - To stop it, set the mode to off. If the key leaks, the key's owner revokes it at admin.f3nation.com, then set the mode to off.
 
+## The Google Sheet
+
+With `sheet.id` in `region.json`, production copies the ledger to that Google Sheet every 15 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`). The app never reads points back from the Sheet.
+
+- Share the Sheet with the service account in `GOOGLE_SA_JSON` as an editor, and with "Anyone with the link" as a commenter. In the account's Google Cloud project, turn on the Sheets and Drive APIs. The key loads only with `"attendance_source": "bigquery"`, and comments are emailed only with `"send_email": true`.
+- Anyone with the link can read F3 names, posts and points. Notes and correction reasons are never copied.
+- An edit made by hand is overwritten at the next change, or the next day. Fix points on the organizer pages.
+- Hiding a PAX deletes their tab and its comments. Tabs the app did not make are left alone.
+- To look: `aws logs tail "/aws/lambda/$APP-cron" --since 1h`. Each run logs `sheet answered 200` with counts. A failure sets off the alarm, and the next run tries again.
+- To stop it, disable the `$APP-sheet` schedule, or take `sheet` out of `region.json` and deploy.
+
 ## 6 Pack and Gauntlet awards
 
 They are worked out from live posts (post, Outpost and DR), with source `evaluator` and actor `system:awards`. They need no F3 Nation key.

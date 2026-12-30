@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { evaluateEveryone } from "@/app/lib/awards";
 import { runAttendanceSync } from "@/app/lib/attendance-run";
+import { cronAllowed } from "@/app/lib/cron-auth";
 import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 
@@ -11,21 +11,11 @@ import { getDb } from "@/db/client";
 // the 6 Pack and Gauntlet awards for everyone. The answer holds counts, never a PAX.
 export const dynamic = "force-dynamic";
 
-const sha = (v: string) => createHash("sha256").update(v).digest();
-
-/** Equal-length hashes, so the comparison takes the same time for any input. */
-function allowed(header: string | null): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false; // unset means closed, never open
-  const given = /^Bearer (.+)$/.exec(header ?? "")?.[1] ?? "";
-  return timingSafeEqual(sha(given), sha(secret));
-}
-
 const reply = (status: number, body: Record<string, unknown>) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function GET(req: Request) {
-  if (!allowed(req.headers.get("authorization"))) return reply(401, { error: "Not allowed." });
+  if (!cronAllowed(req.headers.get("authorization"))) return reply(401, { error: "Not allowed." });
 
   const db = getDb();
   const s = await currentSeason(db);

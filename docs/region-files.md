@@ -37,6 +37,7 @@ The example files carry `"example": true`. A deploy refuses files that still hav
 | `f3.blackOpsNames`, `f3.outpostNames` | Names F3 Nation uses for black ops and outpost events, lowercase |
 | `slackChannel` | `#` and the channel name, or `null` |
 | `prize` | The prize, in a few words, or `null` |
+| `sheet.id` | Optional. The long id in a Google Sheet's address. The Sheet then holds a read-only copy of the ledger (`docs/runbook.md`, The Google Sheet) |
 | `logo` | The viewBox of `public/logo.svg`, and where the wing (the three Bronze, Silver and Gold bars) sits beside it. `withWing` has its own `viewBox`, an `x` and `y` for the wing, and a `scale` |
 | `opening` | The pixel `width` and `height` of `public/opening.jpg` |
 | `copy` | Optional. Text that replaces the app's built-in words, by name, such as `home.headline`. The names are in `app/lib/site-copy.ts`. A name the app does not have is refused. Each string is one line of plain text, up to 240 characters |

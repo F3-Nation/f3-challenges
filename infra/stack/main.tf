@@ -38,6 +38,7 @@ locals {
   # The only parameters the web Lambda may read. All but FLAGS are required at a
   # cold start. DATABASE_URL_UNPOOLED never loads here. GOOGLE_SA_JSON reads F3
   # Nation's BigQuery. FLAGS is the feature flags (docs/runbook.md, Feature flags).
+  # GOOGLE_SA_JSON also writes the region's Google Sheet.
   # Keep the order: it is part of the Lambda's settings.
   ssm_required = concat(
     ["DATABASE_URL", "BETTER_AUTH_SECRET"],
@@ -347,7 +348,7 @@ resource "aws_cloudfront_distribution" "site" {
   }
 }
 
-# --- Daily attendance call, on production only -----------------------------
+# --- Scheduled calls, on production only -----------------------------
 
 data "archive_file" "cron" {
   type        = "zip"
@@ -410,7 +411,7 @@ resource "aws_lambda_function" "cron" {
   depends_on = [aws_cloudwatch_log_group.cron, aws_iam_role_policy.cron_ssm]
 }
 
-# Scheduler invokes asynchronously; one run a day, no retries (design choice 8).
+# Scheduler invokes asynchronously, with no retries (design choice 8).
 resource "aws_lambda_function_event_invoke_config" "cron" {
   count                  = var.production ? 1 : 0
   function_name          = aws_lambda_function.cron[0].function_name
@@ -455,6 +456,22 @@ resource "aws_scheduler_schedule" "attendance" {
   }
 }
 
+# Copies the ledger to the region's Google Sheet and emails new comments. A
+# region with no sheet in region.json answers before the database wakes.
+resource "aws_scheduler_schedule" "sheet" {
+  count                        = var.production ? 1 : 0
+  name                         = "${local.name}-sheet"
+  schedule_expression          = "cron(7/15 * * * ? *)"
+  schedule_expression_timezone = "UTC"
+  flexible_time_window { mode = "OFF" }
+  target {
+    arn      = aws_lambda_function.cron[0].arn
+    role_arn = aws_iam_role.scheduler[0].arn
+    input    = jsonencode({ job = "sheet" })
+    retry_policy { maximum_retry_attempts = 0 }
+  }
+}
+
 # --- Alerts and budget ----------------------------------------------------
 
 # Each person subscribes their own address by hand (runbook, Alerts),
@@ -482,7 +499,7 @@ resource "aws_sns_topic_policy" "alerts" {
 resource "aws_cloudwatch_metric_alarm" "lambda_trouble" {
   count               = var.production ? 1 : 0
   alarm_name          = "${local.name}-lambda-trouble"
-  alarm_description   = "Prod Lambda throttled or failed, the daily attendance call failed or was throttled, or Scheduler could not deliver it."
+  alarm_description   = "Prod Lambda throttled or failed, a scheduled call failed or was throttled, or Scheduler could not deliver it."
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
   threshold           = 1
