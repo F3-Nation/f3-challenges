@@ -311,6 +311,8 @@ test("organizer forms keep what was typed when a save is refused, a correction c
   await answered;
   expect(await run(MAIN, "select meets_on from ao where id = $1", [unsetId])).toEqual([{ meets_on: [2, 4] }]);
   await run(MAIN, "update ao set meets_on = null where id = $1", [unsetId]);
+  // A sheet ignores Escape until its save is done, which is just after the answer lands.
+  await expect(sheet.locator('form[aria-busy="true"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
   const [{ name: westName }] = await run<{ name: string }>(MAIN, "select name from ao where id = 'fake-ao-4'");
   const openWest = () => page.getByRole("main").getByRole("button", { name: new RegExp(`^${westName}`) }).click();

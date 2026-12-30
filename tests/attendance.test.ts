@@ -33,7 +33,7 @@ vi.mock("@/app/lib/awards", async (load) => {
 });
 
 const { requireOrganizer } = await import("@/app/lib/auth");
-const { compare, keyTest, MAX_REMOVALS, removalHold, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
+const { compare, keyTest, MAX_REMOVALS, removalHolds, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
 const { findPax } = await import("@/app/lib/pax-session");
@@ -309,6 +309,12 @@ describe("removals held for an organizer to accept once", () => {
     Object.entries(fields).forEach(([k, v]) => f.set(k, v));
     f.set("requestId", randomUUID());
     return f;
+  };
+  /** The one held set, or null. */
+  const removalHold = async (from: typeof db) => {
+    const holds = await removalHolds(from);
+    expect(holds.length).toBeLessThan(2);
+    return holds.at(0) ?? null;
   };
   const accept = (fingerprint: string) => actions.acceptRemovalsAction(null, form({ fingerprint }));
   /** Alpha and Bravo as in the fixtures, plus the crowd at 820001. */
@@ -641,7 +647,9 @@ describe("organizer actions", () => {
     ["addF3PaxAction", { f3UserId: "740003", name: "  " }, "Enter a name."],
     ["addF3PaxAction", { f3UserId: "740003", name: "x".repeat(61) }, "Keep the name to 60 characters or fewer."],
     ["unlinkPaxAction", { paxId: "" }, "Pick a PAX."],
-    ["setModeAction", { seasonId: SEASON, mode: "on" }, "Pick Off or Shadow."],
+    ["setModeAction", { seasonId: SEASON, mode: "paused" }, "Pick Off, Shadow or On."],
+    ["previewCreditsAction", { seasonId: SEASON, from: "2033-02-30" }, "Reload the page and try again."],
+    ["creditBackAction", { seasonId: SEASON }, "Reload the page and try again."],
     ["setModeAction", { seasonId: "../x", mode: "off" }, "That season is not here."],
     ["keyTestAction", { requestId: "" }, "Reload the page and try again."],
     ["runSyncAction", { requestId: "" }, "Reload the page and try again."],
@@ -668,6 +676,8 @@ describe("organizer actions", () => {
       findF3NamesAction: {},
       acceptRemovalsAction: { fingerprint: "a".repeat(64) },
       runSyncAction: {},
+      previewCreditsAction: { seasonId: SEASON, from: "2033-01-01" },
+      creditBackAction: { seasonId: SEASON, from: "2033-01-01" },
     } as const satisfies Record<keyof typeof actions, Record<string, string>>;
     const [mode] = await db.select({ m: season.autopilot }).from(season).where(eq(season.id, SEASON));
     for (const [name, fields] of Object.entries(valid)) {

@@ -22,6 +22,7 @@
     "import:aos": "tsx scripts/import-aos.ts",
     "organizer:add": "tsx scripts/add-organizer.ts",
     "import:form": "tsx scripts/import-form.ts",
+    "void:run": "tsx scripts/void-run.ts",
     "copy:get": "tsx scripts/site-copy.ts get",
     "copy:publish": "tsx scripts/site-copy.ts publish",
     "copy:rollback": "tsx scripts/site-copy.ts rollback",

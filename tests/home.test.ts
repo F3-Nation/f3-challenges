@@ -148,6 +148,8 @@ describe("the attendance notice", () => {
   it("counts removals that wait, and nothing once they are accepted", async () => {
     await db.insert(attendanceHold).values({ fingerprint: tag, rows: 14, workouts: [] });
     expect(await find(HREF)).toMatchObject({ words: "14 attendance removals waiting", detail: "Check them, then accept" });
+    await db.insert(attendanceHold).values({ fingerprint: `${tag}-2`, rows: 11, workouts: [] });
+    expect(await find(HREF)).toMatchObject({ words: "2 lists of attendance removals waiting" });
     await db.update(attendanceHold).set({ acceptedAt: at("2011-02-09"), acceptedBy: "org:test" });
     expect(await find(HREF)).toBeUndefined();
   });

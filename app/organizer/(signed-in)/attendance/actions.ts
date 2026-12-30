@@ -1,13 +1,14 @@
 "use server";
 
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
+import { creditBack, creditPieces, creditSummary, onProblem, previewCredits, type CreditPreview, type CreditReport } from "@/app/lib/attendance-credit";
 import { runAttendanceSync } from "@/app/lib/attendance-run";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
 import { requireOrganizer } from "@/app/lib/auth";
-import { localToday } from "@/app/lib/dates";
+import { isRealDate, localToday } from "@/app/lib/dates";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
 import { region } from "@/app/lib/region";
 import { addFromF3, NAME_MAX } from "@/app/lib/roster";
@@ -32,8 +33,7 @@ const f3Name = z
   .transform((n) => n.trim().replace(/\s+/g, " "))
   .pipe(z.string().min(1, "Enter a name.").max(NAME_MAX, `Keep the name to ${NAME_MAX} characters or fewer.`));
 const fingerprint = z.string("Reload the page and try again.").regex(/^[0-9a-f]{64}$/, "Reload the page and try again.");
-// Phase 11 adds "on". Until then only these two can be picked.
-const mode = z.enum(["off", "shadow"], "Pick Off or Shadow.");
+const mode = z.enum(["off", "shadow", "on"], "Pick Off, Shadow or On.");
 
 type Failed = { ok: false; reason: string };
 export type Done<T = object> = ({ ok: true } & T) | Failed;
@@ -56,26 +56,27 @@ export async function setModeAction(_: unknown, form: FormData): Promise<Done> {
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
-  const rows = await getDb()
-    .update(season)
+  const result = await getDb().transaction(async (tx): Promise<Done> => {
+    // Held to the end, so On is judged on the mode it replaces.
+    const [s] = await tx.select().from(season).where(eq(season.id, input.data.seasonId)).for("no key update");
+    if (!s) return { ok: false, reason: "That season is not here." };
     // The banner counts a missing run from a real switch, not from a save that changed nothing.
-    .set({
-      autopilot: input.data.mode,
-      autopilotSince: sql`case when ${season.autopilot} = ${input.data.mode} then ${season.autopilotSince} else now() end`,
-    })
-    // A season already crediting is changed only by the Phase 11 switch.
-    .where(and(eq(season.id, input.data.seasonId), ne(season.autopilot, "on")))
-    .returning({ id: season.id });
-  if (!rows.length) return { ok: false, reason: "That season is not here." };
-  revalidatePath("/organizer", "layout");
-  return { ok: true };
+    if (s.autopilot === input.data.mode) return { ok: true };
+    const problem = input.data.mode === "on" ? await onProblem(tx, s) : null;
+    if (problem) return { ok: false, reason: problem };
+    await tx.update(season).set({ autopilot: input.data.mode, autopilotSince: sql`now()` }).where(eq(season.id, s.id));
+    return { ok: true };
+  });
+  if (result.ok) revalidatePath("/organizer", "layout");
+  return result;
 }
 
-export type RunDone = Done<{ workouts: number; added: number; removed: number }>;
+export type RunDone = Done<{ workouts: number; added: number; removed: number; credits?: string }>;
 
 /**
- * The nightly sync, run now. It does not run the awards, and writes no ledger
- * row. Two runs at once are safe: the sync takes a database lock.
+ * The nightly sync, run now, without the nightly check of everyone's awards. It
+ * writes ledger rows in on mode only. Two runs at once are safe: the sync takes
+ * a database lock, and each PAX is credited under their own.
  */
 export async function runSyncAction(_: unknown, form: FormData): Promise<RunDone> {
   const input = z.object({ requestId }).safeParse(Object.fromEntries(form));
@@ -87,7 +88,58 @@ export async function runSyncAction(_: unknown, form: FormData): Promise<RunDone
   // A failed run is recorded too, and the page shows it.
   revalidatePath("/organizer", "layout");
   if (!body.ran) return { ok: false, reason: String(body.reason ?? body.error) };
-  return { ok: true, workouts: Number(body.workouts), added: Number(body.added), removed: Number(body.removed) };
+  const done = { ok: true, workouts: Number(body.workouts), added: Number(body.added), removed: Number(body.removed) } as const;
+  if (body.mode !== "on") return done;
+  const [credited, voided, failed] = [Number(body.credited), Number(body.voided), Number(body.failed)];
+  return { ...done, credits: creditSummary({ credited, voided, failed }) };
+}
+
+/** One piece of the season done, and the first day of the next piece, or null after the last. */
+export type PieceDone<T> = ({ next: string | null } & T) | Failed;
+
+const pieceInput = z.object({
+  seasonId: id("That season is not here."),
+  from: z.string("Reload the page and try again.").refine(isRealDate, "Reload the page and try again."),
+});
+
+/** The F3 source and the piece of the running season that starts on `from`, or why not. */
+async function pieceOf(input: z.infer<typeof pieceInput>, modes: readonly string[]) {
+  const s = await currentSeason(getDb());
+  if (s?.id !== input.seasonId) return { ok: false, reason: "That season is not running." } as const;
+  if (!modes.includes(s.autopilot)) return { ok: false, reason: `The mode is not ${modes.includes("shadow") ? "Shadow or On" : "On"}. Reload the page.` } as const;
+  const source = attendanceSource();
+  if (!source.api) return noKey(source.missing);
+  const pieces = creditPieces(s, localToday(s.timezone));
+  const i = pieces.findIndex((p) => p.from === input.from);
+  if (i < 0) return { ok: false, reason: "Reload the page and try again." } as const;
+  return { ok: true, api: source.api, piece: pieces[i], next: pieces[i + 1]?.from ?? null } as const;
+}
+
+/** What Credit back would add for one piece of the season. It changes no points; too many removals are held for the page to show. */
+export async function previewCreditsAction(_: unknown, form: FormData): Promise<PieceDone<CreditPreview>> {
+  const input = pieceInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  await requireOrganizer();
+  const p = await pieceOf(input.data, ["shadow", "on"]);
+  if (!p.ok) return p;
+  const result = await previewCredits(getDb(), p.api, input.data.seasonId, p.piece);
+  if (!result.ok) revalidatePath("/organizer", "layout");
+  return result.ok ? { ...result, next: p.next } : result;
+}
+
+/** Credits one piece of the season from its backblasts, in on mode only. A second press adds nothing. */
+export async function creditBackAction(_: unknown, form: FormData): Promise<PieceDone<{ ok: true } & CreditReport>> {
+  const input = pieceInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(input.error);
+
+  await requireOrganizer();
+  const p = await pieceOf(input.data, ["on"]);
+  if (!p.ok) return p;
+  const result = await creditBack(getDb(), p.api, input.data.seasonId, p.piece);
+  // Held removals show on the page too.
+  revalidatePath("/organizer", "layout");
+  return result.ok ? { ...result, next: p.next } : result;
 }
 
 export type KeyTestDone = Done<KeyTest & { from: string; to: string }>;
