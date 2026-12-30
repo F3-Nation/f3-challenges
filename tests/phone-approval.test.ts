@@ -55,11 +55,11 @@ describe("a phone approval", () => {
   it("still counts when another console's key cannot be read", () => {
     expect(check(approval(), { keys: ["not a key", approver.publicKey] })).toBe(SCRIPT);
   });
-  it.each(["  # email: two@example.com", "# Email: two@example.com", "#\u00a0email: two@example.com"])("refuses a second line like %j", (line) => {
+  it.each(["  # email: two@example.com", "# Email: two@example.com", "#email : two@example.com"])("refuses a second line like %j", (line) => {
     expect(() => approvedValue(`${SCRIPT}${line}\n`, "email")).toThrow("needs one line");
   });
-  it.each(["Good\r# name: Evil", "Good\u202eEvil", "Good\u2028Evil"])("refuses a name with a hidden character: %j", (name) => {
-    expect(() => approvedValue(`# name: ${name}\n`, "name")).toThrow("hidden character");
+  it.each(["Good\r# name: Evil", "Good\u202eEvil", "Good\n# e\u200bmail: two@example.com", "Good\n# \u0435mail: two@example.com"])("refuses hidden and lookalike characters: %j", (name) => {
+    expect(() => approvedValue(`# name: ${name}\n`, "name")).toThrow("plain ASCII");
   });
   it("needs each value exactly once", () => {
     expect(approvedValue(SCRIPT, "email")).toBe("fake@example.com");

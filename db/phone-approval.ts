@@ -71,14 +71,18 @@ export function verifiedScript({ proof, request, keys, pinned, head, now = new D
   return body.data.script_text;
 }
 
-/** The value on the script's one line "# <name>: <value>". A second line that only looks like it, or a hidden character, refuses it. */
+/**
+ * The value on the script's one line "# <name>: <value>". Refused when a second
+ * line looks like it, or when the script holds anything but plain text, since a
+ * hidden or lookalike character could make the phone show something else.
+ */
 export function approvedValue(script: string, name: string): string {
+  if (/[^\n\x20-\x7e]/.test(script)) return refuse("the script may hold only plain ASCII text");
   const start = `# ${name}: `;
   const looksLikeIt = new RegExp(`^\\s*#\\s*${name}\\s*:`, "i");
   const found = script.split("\n").filter((l) => looksLikeIt.test(l));
   if (found.length !== 1 || !found[0].startsWith(start)) return refuse(`the script needs one line that starts "${start}"`);
-  const value = found[0].slice(start.length).trim();
-  return /[\p{C}\p{Zl}\p{Zp}]/u.test(value) ? refuse(`the ${name} has a hidden character`) : value;
+  return found[0].slice(start.length).trim();
 }
 
 /** One field of a JSON file. Undefined when the file cannot be read, so one bad file blocks nothing. */
@@ -90,8 +94,11 @@ const field = (file: string, name: string): unknown => {
   }
 };
 const isFor = (request: string) => (proof: unknown) => {
-  const p = Proof.safeParse(proof);
-  return p.success && (JSON.parse(p.data.body) as { request_id?: unknown }).request_id === request;
+  try {
+    return Body.parse(JSON.parse(Proof.parse(proof).body)).request_id === request;
+  } catch {
+    return false;
+  }
 };
 const list = (dir: string) => {
   try {
@@ -117,7 +124,8 @@ export function approvedScript(): string | undefined {
     .flatMap((d) => list(d).filter((f) => f.endsWith("/credentials.json")))
     .map((f) => field(f, "receipt_public_key"))
     .filter((k) => typeof k === "string");
-  if (git("status", "--porcelain")) return refuse("this checkout has changes that were not approved");
+  // Catches an accident. Someone who can edit files here can edit this too.
+  if (git("status", "--porcelain", "--untracked-files=all")) return refuse("this checkout has changes that were not approved");
   git("fetch", "--quiet", "origin", "main");
   return verifiedScript({ proof, request, keys, pinned: pinnedKeys(git("show", "FETCH_HEAD:CHANGE.md")), head: git("rev-parse", "HEAD") });
 }
