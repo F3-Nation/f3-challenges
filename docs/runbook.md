@@ -263,7 +263,7 @@ With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Goo
 - An edit made by hand is overwritten at that tab's next change, or the next day. Fix points on the organizer pages.
 - Hiding a PAX deletes their tab and its comments at the next run. If it is urgent, delete the tab by hand too. Tabs the app did not make are left alone.
 - To look: `aws logs tail "/aws/lambda/$APP-cron" --since 2h`. Each run logs `sheet answered 200` with counts. The alarm `$APP-sheet-failed` goes off after 3 failed runs out of 4.
-- To pause it, disable the `$APP-sheet` schedule. To stop it for good, turn off link sharing on the Sheet first, because it stays readable.
+- To pause it, disable the `$APP-sheet` schedule. The next infrastructure deploy turns it on again. To stop it, turn off link sharing on the Sheet if PAX should no longer read it, take `sheet_id` out of `stack.tfvars.json`, push and deploy.
 
 ## 6 Pack and Gauntlet awards
 
@@ -304,7 +304,7 @@ Price note: a catch-up log earns the price in force on the day it is for, not th
 4. Then turn off the nightly backup (disable the `$APP-backup` schedule in `backup.tf`) and the `health.yml` schedule.
 5. When your access to F3 Nation's BigQuery ends (ask F3 Nation when). Keep this order, because the app requires everything in `ssm_required` at a cold start:
    1. Set the attendance mode to off. In `infra/stack/main.tf`, disable the schedule (`state = "DISABLED"` on `aws_scheduler_schedule.attendance`).
-   2. In the same reviewed change, take `CRON_SECRET` out of `ssm_required`. In prod's `stack.tfvars.json`, set `"attendance_source": ""`, which drops `GOOGLE_SA_JSON`.
+   2. In the same reviewed change, take `CRON_SECRET` out of `ssm_required`. In prod's `stack.tfvars.json`, set `"attendance_source": ""`, which drops `GOOGLE_SA_JSON`, and take out `sheet_id`, which needs that key. The Sheet keeps its last copy.
    3. Merge, run `bash scripts/deploy.sh prod`, then `bash scripts/lambda/restart.sh prod`. Confirm `/api/health` answers from the app, with a `backupAgeHours` key, which shows a cold start succeeded. A 503 is expected once backups are off.
    4. Only then delete `/$REGION_NAME/$REGION_ENV/GOOGLE_SA_JSON` and `/$REGION_NAME/$REGION_ENV/CRON_SECRET`, and delete the service account's keys in Google Cloud.
 6. Revoke every personal link.
@@ -475,7 +475,8 @@ unset addr       # click the confirmation link in the email, then:
 aws sns publish --topic-arn "$topic" --subject "Alert test" --message "Test of the prod alert topic." --query MessageId --output text
 ```
 
-- The one alarm, `$APP-lambda-trouble`, watches app throttles and errors, cron caller throttles and errors, and Scheduler target errors and dropped invocations.
+- `$APP-sheet-failed` watches the Google Sheet copy (see "The Google Sheet").
+- `$APP-lambda-trouble` watches app throttles and errors, cron caller throttles and errors, and Scheduler target errors and dropped invocations.
 - The budget watches the whole account's monthly cost against the `budget` limit in `stack.tfvars.json`: 80% spent, or 100% forecast.
 
 ## Rollback

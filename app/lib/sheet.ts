@@ -54,11 +54,20 @@ const Comments = z.object({
 
 export type Google = (what: string, url: string, body?: unknown) => Promise<unknown>;
 
-/** Calls Google as the service account. One retry after a 429 or a 5xx. No message holds the key or a row. */
-export function google(account: string, send: typeof fetch = fetch, retryAfterMs = 2_000): Google {
+/**
+ * Calls Google as the service account. One retry after a 429 or a 5xx. No message
+ * holds the key or a row. All calls together stop after `totalMs`, inside the
+ * Lambda's 60 seconds, so a slow run fails as the Sheet's and not as the app's.
+ */
+export function google(account: string, send: typeof fetch = fetch, retryAfterMs = 2_000, totalMs = 40_000): Google {
+  const until = Date.now() + totalMs;
   let token: Promise<string> | undefined;
   async function call(what: string, url: string, init: RequestInit): Promise<unknown> {
-    const once = () => send(url, { ...init, signal: AbortSignal.timeout(WAIT_MS), cache: "no-store" });
+    const once = () => {
+      const left = until - Date.now();
+      if (left <= 0) throw new Error(`${what} was not called: out of time`);
+      return send(url, { ...init, signal: AbortSignal.timeout(Math.min(WAIT_MS, left)), cache: "no-store" });
+    };
     let res = await once();
     if (res.status === 429 || res.status >= 500) {
       await new Promise((r) => setTimeout(r, retryAfterMs));
@@ -223,12 +232,15 @@ export async function copyToSheet(db: Db, call: Google, sheetId: string, now = n
   const key = print([sheetId, s.id, localToday(s.timezone, now), tabs.map((t) => [t.id, t.title]), gone]);
   const last = Written.safeParse(JSON.parse((await marker(db, COPY_JOB))?.detail ?? "null"));
   const done: Record<string, string> = last.success && last.data.key === key ? last.data.tabs : {};
-  const changed = tabs.filter((t) => done[t.id] !== print(t.rows));
-  if (!changed.length) return { tabs: tabs.length, wrote: 0 };
+  const differs = (t: Tab) => done[t.id] !== print(t.rows);
+  if (!tabs.some(differs)) return { tabs: tabs.length, wrote: 0 };
 
   const api = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
   const meta = Meta.parse(await call("Google Sheets", `${api}?fields=sheets.properties(sheetId,title)`));
   const existing = meta.sheets.map(({ properties: p }) => ({ id: p.sheetId, title: p.title }));
+  // A tab someone deleted comes back empty, so it is written again too.
+  const there = new Set(existing.map((e) => e.id));
+  const changed = tabs.filter((t) => differs(t) || !there.has(t.id));
   await call("Google Sheets", `${api}:batchUpdate`, { requests: tabRequests(existing, tabs, gone) });
   for (let i = 0; i < changed.length; i += TABS_PER_WRITE) {
     const some = changed.slice(i, i + TABS_PER_WRITE);
@@ -242,13 +254,15 @@ export async function copyToSheet(db: Db, call: Google, sheetId: string, now = n
 
 /**
  * Emails every organizer the comments and replies that came since the last email,
- * at most once an hour. Marked only after the email is accepted. Anyone with the
+ * at most once an hour. Past the limit, the rest wait for the next email. Marked
+ * with the Sheet, and only after the email is accepted. Anyone with the
  * link can write one, so the email is plain text and says where it came from.
  */
 export async function sendComments(db: Db, call: Google, sheetId: string, email: typeof sendEmail = sendEmail, now = new Date()) {
   const last = await marker(db, COMMENTS_JOB);
   if (last && now.getTime() - last.at.getTime() < EMAIL_EVERY_MS) return { comments: 0 };
-  const since = last?.detail;
+  const [markedSheet, markedAt] = last?.detail?.split(" ") ?? [];
+  const since = markedSheet === sheetId ? markedAt : undefined;
   const found: { at: string; who: string; text: string; on?: string; link: string }[] = [];
   let page: string | undefined;
   do {
@@ -273,12 +287,16 @@ export async function sendComments(db: Db, call: Google, sheetId: string, email:
   const to = (await db.select({ email: user.email }).from(user)).map((u) => u.email);
   if (!to.length) throw new Error("There is no organizer to send Sheet comments to");
   found.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  // Two written at the same moment go together, since the marker is a time.
+  const cut = found[COMMENTS_PER_EMAIL - 1]?.at;
+  const sending = found.filter((f, i) => i < COMMENTS_PER_EMAIL || f.at === cut);
+  const later = found.length - sending.length;
   await email(
     to,
     `${region.shortName}: ${found.length} new ${found.length === 1 ? "comment" : "comments"} on the Google Sheet`,
-    `Anyone with the link can comment, so take care with links and requests below.\n\n${found.slice(0, COMMENTS_PER_EMAIL).map((f) => `${f.who} wrote:\n${f.text}\n${f.on ? `On: ${f.on}\n` : ""}${f.link}`).join("\n\n")}${found.length > COMMENTS_PER_EMAIL ? `\n\nAnd ${found.length - COMMENTS_PER_EMAIL} more on the Sheet.` : ""}\n\nReply on the Sheet. To change points, use the organizer pages: an edit on the Sheet is overwritten.`,
+    `Anyone with the link can comment, so take care with links and requests below.\n\n${sending.map((f) => `${f.who} wrote:\n${f.text}\n${f.on ? `On: ${f.on}\n` : ""}${f.link}`).join("\n\n")}${later ? `\n\n${later} more will come in the next email. They are on the Sheet now.` : ""}\n\nReply on the Sheet. To change points, use the organizer pages: an edit on the Sheet is overwritten.`,
     AbortSignal.timeout(10_000),
   );
-  await mark(db, COMMENTS_JOB, found.at(-1)!.at, now);
-  return { comments: found.length };
+  await mark(db, COMMENTS_JOB, `${sheetId} ${sending.at(-1)!.at}`, now);
+  return { comments: sending.length };
 }

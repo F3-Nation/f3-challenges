@@ -460,10 +460,12 @@ resource "aws_scheduler_schedule" "attendance" {
 }
 
 # Copies the ledger to the region's Google Sheet and emails new comments. Every 30
-# minutes, not more: each run wakes the database, which is billed while awake.
+# minutes, not more: each run wakes the database, which is billed while awake. Off
+# without a Sheet, and never deleted, since a deploy refuses a plan that deletes.
 resource "aws_scheduler_schedule" "sheet" {
-  count                        = local.sheet ? 1 : 0
+  count                        = var.production ? 1 : 0
   name                         = "${local.name}-sheet"
+  state                        = local.sheet ? "ENABLED" : "DISABLED"
   schedule_expression          = "cron(10,40 * * * ? *)"
   schedule_expression_timezone = "UTC"
   flexible_time_window { mode = "OFF" }
@@ -476,7 +478,7 @@ resource "aws_scheduler_schedule" "sheet" {
 }
 
 resource "aws_cloudwatch_log_metric_filter" "sheet_failed" {
-  count          = local.sheet ? 1 : 0
+  count          = var.production ? 1 : 0
   name           = "${local.name}-sheet-failed"
   log_group_name = aws_cloudwatch_log_group.cron[0].name
   pattern        = "\"sheet failed\""
@@ -490,7 +492,7 @@ resource "aws_cloudwatch_log_metric_filter" "sheet_failed" {
 # Three failed runs out of four, so one bad answer from Google says nothing and a
 # lasting failure says it once.
 resource "aws_cloudwatch_metric_alarm" "sheet_failed" {
-  count               = local.sheet ? 1 : 0
+  count               = var.production ? 1 : 0
   alarm_name          = "${local.name}-sheet-failed"
   alarm_description   = "The Google Sheet copy keeps failing. PAX can still log. See The Google Sheet in docs/runbook.md."
   namespace           = var.name

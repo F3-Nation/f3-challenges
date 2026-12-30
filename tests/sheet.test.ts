@@ -124,12 +124,28 @@ describe("the copy", () => {
 
 describe("a small change", () => {
   it("writes that PAX's tab and Standings, not the rest", async () => {
-    const call: Google = () => Promise.resolve({ sheets: [] });
+    // Remembers its tabs, as the Sheet does.
+    const there = new Map<number, object>();
+    const written: number[] = [];
+    const call: Google = (_w, _u, body) => {
+      for (const r of (body as { requests: { addSheet?: { properties: { sheetId: number } }; updateCells?: { range: { sheetId: number } } }[] } | undefined)?.requests ?? []) {
+        if (r.addSheet) there.set(r.addSheet.properties.sheetId, r.addSheet);
+        if (r.updateCells) written.push(r.updateCells.range.sheetId);
+      }
+      return Promise.resolve({ sheets: [...there.values()] });
+    };
     const extra = `sheet-c-${tag}`;
     await db.insert(pax).values({ id: extra, name: `Fake C ${tag}` });
     await copyToSheet(db, call, SHEET, NOW);
     await credit(db, { paxId: extra, activityId: `act-${tag}`, source: "pax", actor: `pax:${extra}`, day: "2041-03-04", requestId: randomUUID() }, NOW);
     expect((await copyToSheet(db, call, SHEET, NOW)).wrote).toBe(2);
+
+    // Someone deletes another PAX's tab: the next copy fills it again.
+    there.delete(tabId(A));
+    await credit(db, { paxId: extra, activityId: `act-${tag}`, source: "pax", actor: `pax:${extra}`, day: "2041-03-03", requestId: randomUUID() }, NOW);
+    written.length = 0;
+    expect((await copyToSheet(db, call, SHEET, NOW)).wrote).toBe(3);
+    expect(written).toContain(tabId(A));
   });
 });
 
@@ -156,6 +172,17 @@ describe("comments", () => {
     expect(await sendComments(db, answer({ ...comment, replies }), SHEET, email, hour)).toEqual({ comments: 1 });
     expect((email.mock.calls[1] as unknown as string[])[2]).not.toContain("I posted Tuesday");
   });
+  it("past the limit wait for the next email, and another Sheet starts over", async () => {
+    const other = `${SHEET}-other`;
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `m${i}`, createdTime: `2041-03-05T10:00:${String(i).padStart(2, "0")}.000Z`, content: `Fake ${i}` }));
+    const email = vi.fn(() => Promise.resolve());
+    const at = (hours: number) => new Date(Date.now() + hours * 61 * 60_000);
+    expect(await sendComments(db, answer(...many), other, email, at(2))).toEqual({ comments: 20 });
+    expect(await sendComments(db, answer(...many), other, email, at(4))).toEqual({ comments: 5 });
+    expect((email.mock.calls[1] as unknown as string[])[2]).toContain("Fake 24");
+    expect(await sendComments(db, answer(comment), SHEET, email, at(6))).toEqual({ comments: 1 });
+    await db.delete(heartbeat).where(eq(heartbeat.job, "sheet-comments"));
+  });
   it("are sent again after an email that failed", async () => {
     await expect(sendComments(db, answer(comment), SHEET, () => Promise.reject(new Error("down")))).rejects.toThrow("down");
     const email = vi.fn(() => Promise.resolve());
@@ -176,6 +203,9 @@ describe("Google", () => {
     expect(await call("X", "https://x.example")).toEqual({ ok: 1 });
     await call("X", "https://x.example");
     expect(urls.filter((u) => u.includes("oauth2"))).toHaveLength(1);
+  });
+  it("stops when the run is out of time", async () => {
+    await expect(google(account, fetch, 1, 0)("X", "https://x.example")).rejects.toThrow("out of time");
   });
   it("never repeats a bad key in its error", async () => {
     await expect(google("SECRET-KEY-TEXT")("X", "https://x.example")).rejects.toThrow(/^GOOGLE_SA_JSON is not a service account key$/);
