@@ -15,6 +15,11 @@ export const ROW =
 export const ROW_BUTTON =
   "ml-auto min-h-11 min-w-14 shrink-0 rounded-lg border border-line-strong px-3 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:border-line disabled:text-ink-muted";
 
+/** The way into the weight sheet, under the details of a line that tracks weight. */
+export const TRACK_WEIGHT = "Track weight";
+export const TRACK_LINK =
+  "-ml-1 flex min-h-11 items-center px-1 text-sm font-semibold text-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink disabled:text-ink-muted";
+
 /** A row button's words. "Saving" fits the same width, so the Undo beside it stays put. */
 export function RowWords({ saving = false, children }: { saving?: boolean; children: ReactNode }) {
   return (

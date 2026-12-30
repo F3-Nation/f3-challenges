@@ -112,7 +112,7 @@ A line:
 | `rule` | `points`, how many times (`capCount`) per `capPeriod` (`day`, `week`, `month` or `season`), `perAo` to count each AO on its own, `seasonCap` for a limit across the season, and `target` for a counter (required on a counter, refused on anything else). A published line needs a rule |
 | `award` | Optional, on a `kind: "award"` line: what an automatic award looks for (below) |
 
-Lines are loaded into the database once, by a person (`docs/new-region.md`, Load the season). Loading only adds. After that, an organizer edits a live line on the Specials page, and the file is not read again.
+Lines are loaded into the database once, by a person (`docs/new-region.md`, Load the season). Loading only adds. After that, an organizer edits a live line on the Specials page, and the file is not read again. Weight tracking on a one-tap line is set there too, under More options, not in this file.
 
 Example, a line that is tapped once a day for 2 points:
 

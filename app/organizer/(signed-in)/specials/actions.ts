@@ -17,6 +17,8 @@ import {
   TARGET_MESSAGE,
   UNIT_MAX,
   UNIT_MESSAGE,
+  WEIGHT_LOSS_MAX,
+  WEIGHT_LOSS_MESSAGE,
 } from "@/app/lib/special-checks";
 import {
   addRule,
@@ -26,6 +28,7 @@ import {
   retire,
   savedAs,
   setKind,
+  setWeightLoss,
   updateDetails,
   type NewActivity,
   type SpecialResult,
@@ -81,6 +84,13 @@ const target = z
   .regex(/^\d{1,6}$/, TARGET_MESSAGE)
   .transform(Number)
   .refine((n) => n >= 1 && n <= TARGET_MAX, TARGET_MESSAGE);
+// Empty turns weight tracking off.
+const weightLoss = z
+  .string(WEIGHT_LOSS_MESSAGE)
+  .trim()
+  .regex(/^\d{0,3}$/, WEIGHT_LOSS_MESSAGE)
+  .transform((v) => (v === "" ? null : Number(v)))
+  .refine((n) => n === null || (n >= 1 && n <= WEIGHT_LOSS_MAX), WEIGHT_LOSS_MESSAGE);
 // The one form sends only the parts that changed. `details` and `setType` mark
 // theirs, and a price is there when `points` is. `fromOpening` says it now opens
 // before its first price, and should pay from that day.
@@ -135,6 +145,9 @@ export async function saveSpecialAction(_: unknown, form: FormData): Promise<Don
   if (counted && !counted.success) return fail(counted.error);
   const price = fields.points === undefined ? null : Price.safeParse(fields);
   if (price && !price.success) return fail(price.error);
+  // Sent only when it changed, and only for a special that is already there.
+  const loss = made || fields.weightLoss === undefined ? null : z.object({ weightLoss }).safeParse(fields);
+  if (loss && !loss.success) return fail(loss.error);
 
   const { actor } = await requireOrganizer();
   const counter = kind === "counter";
@@ -167,10 +180,14 @@ export async function saveSpecialAction(_: unknown, form: FormData): Promise<Don
         special = madeId;
       } else {
         const activity = { activityId: existing, actor };
+        // Off comes first and on comes last, so each is checked against the price it leaves.
+        const weigh = loss && (() => setWeightLoss(tx, { ...activity, pounds: loss.data.weightLoss }));
+        if (weigh && loss.data.weightLoss === null) must(await weigh());
         if (setType && kind) must(await setKind(tx, { ...activity, kind, unit: counted?.data.unit ?? null }));
         if (details) must(await updateDetails(tx, { ...activity, ...details.data }));
         if (rule) must(await addRule(tx, { ...activity, ...rule, kind }));
         if (head.data.fromOpening) must(await payFromOpening(tx, activity));
+        if (weigh && loss.data.weightLoss !== null) must(await weigh());
       }
       if (live) {
         const [priced] = await tx.select({ id: activityRule.id }).from(activityRule).where(eq(activityRule.activityId, special!)).limit(1);

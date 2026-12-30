@@ -10,6 +10,8 @@ import { currentPax } from "@/app/lib/pax-session";
 import { crossedTier } from "@/app/lib/path";
 import { addProgress, amountField } from "@/app/lib/progress";
 import { type AwardChanges, awardNet, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
+import { lostText } from "@/app/lib/weight-checks";
+import { deleteWeight, saveStart, saveWeight, type WeightResult } from "@/app/lib/weight";
 import { getDb } from "@/db/client";
 import { activity, season } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -34,6 +36,12 @@ const ProgressInput = z.object({
   requestId: id("Reload the page and try again."),
   viewDay,
 });
+const pounds = z.string("Enter a weight.").max(20, "Enter a weight.");
+const WeightInput = z.discriminatedUnion("what", [
+  z.object({ what: z.literal("start"), activityId: id("Pick a challenge."), pounds, viewDay }),
+  z.object({ what: z.literal("day"), activityId: id("Pick a challenge."), day: z.iso.date("Pick a date."), pounds, viewDay }),
+  z.object({ what: z.literal("delete"), activityId: id("Pick a challenge."), day: z.iso.date("Pick a date."), viewDay }),
+]);
 const UndoInput = z.object({
   entryId: id("That entry is not here."),
   requestId: id("Reload the page and try again."),
@@ -175,6 +183,45 @@ export async function logProgress(_: unknown, form: FormData): Promise<LogResult
       removed: result.removed,
     },
   };
+}
+
+/** `text` says what the save did, such as "Saved. 4.5 of 10 lbs lost.", and holds no weight. */
+export type WeightAnswer = { ok: true; text: string } | { ok: false; reason: string };
+
+/**
+ * The PAX's own weights: the starting one, one for a day, or a day's deleted.
+ * Reaching the goal pays the line, and a correction can take that back.
+ */
+export async function changeWeight(_: unknown, form: FormData): Promise<WeightAnswer> {
+  const input = WeightInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { ok: false, reason: input.error.issues[0].message };
+
+  const pax = await currentPax();
+  if (!pax) return { ok: false, reason: SIGN_IN };
+  if (await isNewDay(input.data.viewDay)) return { ok: false, reason: NEW_DAY };
+  const db = getDb();
+  const { data } = input;
+  const who = { paxId: pax.id, activityId: data.activityId };
+  let result: WeightResult;
+  if (data.what === "start") result = await saveStart(db, { ...who, pounds: data.pounds });
+  else if (data.what === "day") result = await saveWeight(db, { ...who, day: data.day, pounds: data.pounds });
+  else result = await deleteWeight(db, { ...who, day: data.day });
+  if (!result.ok) return result;
+
+  revalidatePath("/log");
+  const said = [data.what === "delete" ? "Deleted." : "Saved."];
+  if (data.what !== "start" || result.lost > 0) said.push(`${lostText(result.lost, result.goal)}.`);
+  if (result.points) {
+    revalidatePath("/me");
+    revalidatePath("/board");
+    revalidatePath("/pax/[id]", "page");
+    const total = await totalFor(pax.id, result.seasonId);
+    if (result.points > 0) {
+      const tier = await crossedBy(result.seasonId, total, result.points, 0);
+      said.push(`Goal reached, +${result.points}.`, ...(tier ? [`You reached ${tier}.`] : []));
+    } else said.push(`The goal is no longer reached, so its points were taken back (${result.points}).`);
+  }
+  return { ok: true, text: said.join(" ") };
 }
 
 /** Undo is the PAX's own taps only, inside the log window. */

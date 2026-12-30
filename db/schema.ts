@@ -163,6 +163,9 @@ export const activity = pgTable(
     endsOn: date(),
     // The season file's award object. null: not an award, or one given by hand only.
     award: jsonb().$type<Award>(),
+    // On a one-tap line paid once a season: how many pounds a PAX loses to be
+    // paid without tapping. null: no weight tracking. See app/lib/weight.ts.
+    weightLoss: integer(),
     sort: integer().notNull().default(0),
     // The organizer's press that made it, so a repeated press returns this one.
     requestId: text().unique("activity_request_unq"),
@@ -182,6 +185,10 @@ export const activity = pgTable(
     check(
       "activity_unit_ck",
       sql`(${t.kind} = 'counter') = (${t.unit} is not null)`,
+    ),
+    check(
+      "activity_weight_loss_ck",
+      sql`${t.weightLoss} is null or (${t.kind} = 'claim' and ${t.weightLoss} between 1 and 100)`,
     ),
   ],
 );
@@ -280,6 +287,30 @@ export const ledgerEntry = pgTable(
       "ledger_void_ck",
       sql`(${t.kind} = 'void') = (${t.voidsId} is not null)`,
     ),
+  ],
+);
+
+// A PAX's weights for a line that tracks them: one starting weight, then at most
+// one a day. Only that PAX may ever see one, so nothing but app/lib/weight.ts
+// reads them (tests/weight.test.ts checks). Not ledger data: a row may be changed or deleted.
+export const weighIn = pgTable(
+  "weigh_in",
+  {
+    id: text().primaryKey(),
+    activityId: text()
+      .notNull()
+      .references(() => activity.id),
+    paxId: text()
+      .notNull()
+      .references(() => pax.id),
+    isStart: boolean().notNull(),
+    day: date().notNull(), // for the starting weight, the day it was first saved
+    pounds: numeric({ mode: "number", precision: 4, scale: 1 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("weigh_in_start_unq").on(t.activityId, t.paxId).where(sql`${t.isStart}`),
+    uniqueIndex("weigh_in_day_unq").on(t.activityId, t.paxId, t.day).where(sql`not ${t.isStart}`),
+    check("weigh_in_pounds_ck", sql`${t.pounds} between 80 and 700`),
   ],
 );
 

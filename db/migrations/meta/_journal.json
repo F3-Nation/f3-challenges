@@ -78,6 +78,13 @@
       "when": 1798211471998,
       "tag": "0010_award_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798645673776,
+      "tag": "0011_weigh_in",
+      "breakpoints": true
     }
   ]
 }

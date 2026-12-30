@@ -22,6 +22,7 @@ import {
 import { NEW_DAY, type SeasonPhase } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import type { AwardProgress } from "@/app/lib/awards";
+import type { WeightLine } from "@/app/lib/weight-checks";
 import { NAV_AGAIN } from "@/app/nav";
 import { logActivity, logProgress } from "./actions";
 import { AoSheet } from "./ao-sheet";
@@ -33,6 +34,7 @@ import { MainButton } from "./main-button";
 import { useViewDay } from "./new-day-check";
 import { UNDO_WAIT_MS } from "./undo-button";
 import { WeekStrip } from "./week-strip";
+import { WeightSheet } from "./weight-sheet";
 
 /** What a save that got no answer says. Try again sends the same request id, so it cannot count twice. */
 const NO_ANSWER = "That did not save. Check your signal.";
@@ -56,6 +58,8 @@ type Props = {
   endsOn: string;
   /** The 6 Pack and Gauntlet lines, until the season's last day has passed. */
   awards: AwardProgress | null;
+  /** This PAX's own weights, for each line that tracks them. */
+  weights: WeightLine[];
   /** The headings people may change. */
   copy: { moreWays: string; moreWaysList: string; goals: string };
 };
@@ -68,7 +72,7 @@ const focusLine = (lineId: string) => rowOf(lineId)?.focus({ preventScroll: true
  * so a notice and the focus survive the refresh; only the day goes back to the
  * new Today.
  */
-export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, endsOn, awards, copy, seen }: Props) {
+export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, live, endsOn, awards, weights, copy, seen }: Props) {
   // On a new day nothing may log until the new view lands.
   const view = useViewDay();
   const router = useRouter();
@@ -83,6 +87,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     setSelected({ day: d, viewDay: view.viewDay });
     // A sheet left from an earlier day must not open again when its day is picked.
     setSheet(null);
+    setWeighing(null);
     closeEntry();
     dropFailed();
   };
@@ -96,6 +101,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const [said, setSaid] = useState("");
   // The note or amount sheet. A refused save says so inside it, over the page it covers.
   const [entry, setEntry] = useState<{ lineId: string; opener: HTMLElement; day: string; viewDay: string; error?: string } | null>(null);
+  const [weighing, setWeighing] = useState<{ lineId: string; opener: HTMLElement; day: string; viewDay: string } | null>(null);
   // The line that sheet is for, as a save in flight reads it when its answer lands.
   const entryLine = useRef<string | null>(null);
   const closeEntry = () => {
@@ -265,6 +271,10 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   const openSheet = (opener: HTMLElement) => setSheet({ opener, day });
   // Hidden on a new day, whose message would sit behind it.
   const entryFor = entry && entry.day === day && entry.viewDay === view.viewDay && !view.locked ? lines.find((l) => l.id === entry.lineId) : undefined;
+  // The same for the weight sheet: never a weight saved to a day the page has left.
+  const weighed = weighing && weighing.day === day && weighing.viewDay === view.viewDay && !view.locked ? weighing : null;
+  const weighedLine = weighed && lines.find((l) => l.id === weighed.lineId);
+  const weight = weighed && weights.find((w) => w.activityId === weighed.lineId);
   const entryShown = entryFor && (lineOn(entryFor, day) ?? lineNewest(entryFor));
 
   return (
@@ -324,6 +334,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         from={from}
         endsOn={endsOn}
         awards={awards}
+        weights={weights}
         copy={copy}
         busy={busy}
         saving={saving ? sendingId : ""}
@@ -334,6 +345,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           setSaid("");
           setEntry({ lineId, opener, day, viewDay: view.viewDay });
         }}
+        onWeigh={(lineId, opener) => setWeighing({ lineId, opener, day, viewDay: view.viewDay })}
         ignoreUndo={() => justSaved.current}
         onUndone={(lineId, what, total, awards) => {
           setSaid(`Undone ${what}. ${pointsText(total)}.`);
@@ -356,6 +368,21 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
           onError={(error) => setEntry({ ...entry, error })}
           onSubmit={onSubmit}
           onClose={closeEntry}
+        />
+      )}
+
+      {weighed && weighedLine && weight && (
+        <WeightSheet
+          name={weighedLine.name}
+          weight={weight}
+          day={day}
+          opener={weighed.opener}
+          onNewDay={() => {
+            view.newDay();
+            setWeighing(null);
+            setNotice({ kind: "newDay" });
+          }}
+          onClose={() => setWeighing(null)}
         />
       )}
 

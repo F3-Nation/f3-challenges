@@ -9,3 +9,5 @@ export const seenText = (sheet: boolean) => (sheet ? seen("your F3 name and what
 export const listSeenText = (sheet: boolean) => (sheet ? seen("this list", true) : LIST_SEEN);
 export const NOTE_SEEN = "Only you and organizers see this.";
 export const notesOnlyFor = (name: string) => `Notes are only for ${name} and organizers.`;
+export const WEIGHT_SEEN =
+  "Only this page shows your weights, and anyone who opens your personal link can see them. Others can see that you finished, and that your weights earned the points.";

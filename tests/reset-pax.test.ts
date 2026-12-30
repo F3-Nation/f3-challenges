@@ -46,10 +46,11 @@ const adjust = (paxId: string, seasonId: string) => ({
 });
 beforeEach(async () => {
   await db.execute(sql`alter table ledger_entry disable trigger ledger_entry_no_change`);
-  for (const t of ["ledger_entry", "event_attendance", "attendance_hold", "pax_pin", "pax_token", "pax", "heartbeat"]) await db.execute(sql`delete from ${sql.identifier(t)}`);
+  for (const t of ["ledger_entry", "event_attendance", "attendance_hold", "weigh_in", "pax_pin", "pax_token", "pax", "heartbeat"]) await db.execute(sql`delete from ${sql.identifier(t)}`);
   await db.execute(sql`alter table ledger_entry enable trigger ledger_entry_no_change`);
   await db.insert(schema.pax).values([{ id: "a", name: "Fake Alpha" }, { id: "b", name: "Fake Bravo" }]);
   await db.insert(schema.paxPin).values({ paxId: "a", pinnedPaxId: "b" });
+  await db.insert(schema.weighIn).values({ id: "w", activityId: "pilot-post", paxId: "a", isStart: true, day: "2026-12-22", pounds: 200 });
   await db.insert(schema.paxToken).values({ id: "t", paxId: "a", kind: "session", tokenHash: "h", createdBy: "pax:a" });
   await db.insert(schema.eventAttendance).values({ eventInstanceId: 1, paxId: "a", aoId: "north", eventDate: "2026-12-22", role: "pax" });
   await db.insert(schema.ledgerEntry).values(adjust("a", "pilot"));
@@ -66,9 +67,9 @@ const refusal = async () => {
 describe("resetPax", () => {
   it("clears every PAX and what hangs on them, keeps the rest, and leaves the ledger guarded", async () => {
     const preview = await previewReset(db);
-    expect(preview.clear).toMatchObject({ pax: 2, pax_token: 1, pax_pin: 1, ledger_entry: 1, event_attendance: 1, attendance_hold: 1 });
+    expect(preview.clear).toMatchObject({ pax: 2, pax_token: 1, pax_pin: 1, weigh_in: 1, ledger_entry: 1, event_attendance: 1, attendance_hold: 1 });
     await resetPax(db, preview);
-    for (const t of ["pax", "pax_token", "pax_pin", "ledger_entry", "event_attendance", "attendance_hold"]) expect(await n(t)).toBe(0);
+    for (const t of ["pax", "pax_token", "pax_pin", "weigh_in", "ledger_entry", "event_attendance", "attendance_hold"]) expect(await n(t)).toBe(0);
     for (const t of ["ao", "season", "user", "activity", "activity_rule", "gauntlet_month"]) expect([t, await n(t)]).toEqual([t, 1]);
 
     await db.insert(schema.pax).values({ id: "c", name: "Fake Charlie" });
