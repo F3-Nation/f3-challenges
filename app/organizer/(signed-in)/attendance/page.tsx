@@ -1,11 +1,11 @@
 import { and, asc, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import { compare, removalHolds, runsAt, syncBanner, syncRange, syncStatus } from "@/app/lib/attendance";
-import { creditPieces, onProblem, stopIsFinal } from "@/app/lib/attendance-credit";
+import { creditPieces, onProblem } from "@/app/lib/attendance-credit";
 import { BackLink } from "@/app/back-link";
 import { requireOrganizer } from "@/app/lib/auth";
 import { attendanceSource, missingKeyText } from "@/app/lib/f3-bigquery";
-import { lastLoggableDay, localTime, localToday } from "@/app/lib/dates";
+import { localTime, localToday } from "@/app/lib/dates";
 import { monthDay, shortDay } from "@/app/lib/log-lines";
 import { organizerSeason } from "@/app/lib/organizer-view";
 import { region } from "@/app/lib/region";
@@ -58,8 +58,6 @@ export default async function Attendance() {
   // Run it now syncs the season that is on today, as the nightly run does.
   const running = await currentSeason(db);
   const notYet = s.autopilot === "on" ? null : await onProblem(db, s);
-  // Set when a stop today would be for good.
-  const lastDay = stopIsFinal(s) ? shortDay(lastLoggableDay(s)) : null;
   const canCreditBack = s.autopilot !== "off" && running?.id === s.id && !noKey && creditPieces(s, today).length > 0;
   const off = !running || running.autopilot === "off" ? "The sync is off." : noKey;
 
@@ -144,13 +142,8 @@ export default async function Attendance() {
           <h2 className="text-lg font-bold">Mode for {s.name}</h2>
           {s.autopilot === "on" && <p className="mt-1">Crediting posts from backblasts is on.</p>}
           <div className="mt-2">
-            <ModeForm seasonId={s.id} mode={s.autopilot} notYet={notYet} lastDay={lastDay} />
+            <ModeForm seasonId={s.id} mode={s.autopilot} notYet={notYet} />
           </div>
-          {s.autopilot === "on" && lastDay && (
-            <p className="mt-2 text-sm font-semibold">
-              If you stop now, On cannot open again this season. It needs 7 more days in Shadow, and the last day to log is {lastDay}.
-            </p>
-          )}
           {s.autopilot === "shadow" && !notYet && (
             <p className="mt-2 text-sm text-ink-muted">
               Before On: at least 90% of self-logged posts should have a matching attendance row, 8 to 10 PAX should have

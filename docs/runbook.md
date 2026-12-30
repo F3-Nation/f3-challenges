@@ -266,15 +266,15 @@ With the mode on, each good run ends by crediting the last 14 days, one PAX at a
 
 To turn it on, all of these must be true. The page refuses On until the first is:
 
-1. The season has had 7 days in Shadow since the last switch to it, counted from its first day at the earliest, a good run on at least 5 of those days, and the latest run is good and under 26 hours old.
+1. The season is in Shadow, and the latest run is good and under 26 hours old. A run from the season before counts, so On can be set before the first day. Days before the season never earn a credit.
 2. At least 90% of the posts linked PAX logged themselves, at workouts with a filed backblast, have a matching attendance row. Ask 8 to 10 PAX, across at least 3 AOs, about every mismatch.
 3. PAX were told that backblasts will credit posts.
 
-Good runs count only from the deploy of the version that counts them, so have it live, with the season in Shadow, by the season's first day. Otherwise On can open later.
+For a new season nobody has logged posts yet, so check the second one on the season before, or on a replay of recent backblasts in a local database.
 
 Then, on the Attendance page: press "Preview credits", which changes no points, and compare it with the shadow numbers. Set the mode to On, preview again, press "Credit back", and check three PAX's histories with them. Both go through the season in pieces of about 14 days, and a second press adds nothing.
 
-To stop, set the mode to Off or Shadow. Credits stay. On opens again after 7 more days in Shadow. With less than 7 days to the last day to log there is no time for that, so a stop is final for the season, and the page says so before you save. PAX and organizers can still log by hand until logging closes.
+To stop, set the mode to Off or Shadow. Credits stay. To start again, set it to Shadow, then On. PAX and organizers can still log by hand until logging closes.
 
 To undo a bad run, set the mode to Off or Shadow, then, in a person's own terminal with the right database URL loaded:
 
