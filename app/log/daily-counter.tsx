@@ -78,7 +78,7 @@ export function DailyCounter({
       <input type="hidden" name="day" value={day} />
       <input type="hidden" name="amount" value={value} />
       <button disabled={busy} aria-label={label} className={ROW_BUTTON}>
-        <RowWords saving={value === "rest" && saving}>{words}</RowWords>
+        <RowWords saving={value === "rest" && saving && Object.keys(tapped).length === 0}>{words}</RowWords>
       </button>
     </form>
   );
@@ -160,8 +160,8 @@ export function DailyCounter({
       <ol className="mt-1 grid grid-cols-7 gap-1">
         {month.days.map((d, i) => {
           const full = tapped[d.day] ?? d.done;
-          const part = !full && d.amount > 0 && d.state === "open";
-          const state = full ? "done" : d.amount > 0 ? `${amountText(d.amount)} of ${amountWithUnit(limit, line.unit)}` : "not done";
+          const part = !full && !d.done && d.amount > 0 && d.state === "open";
+          const state = full ? "done" : part ? `${amountText(d.amount)} of ${amountWithUnit(limit, line.unit)}` : "not done";
           return (
             <li key={d.day} style={i === 0 ? { gridColumnStart: month.blanks + 1 } : undefined}>
               <button
