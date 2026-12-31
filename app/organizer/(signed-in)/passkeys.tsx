@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/app/lib/auth-client";
 import { passkeyCancelled } from "@/app/lib/passkey-cancelled";
+import { addPasskey } from "@/app/lib/passkey-device";
 
 const link = "min-h-11 px-3 font-semibold text-ink underline disabled:opacity-60";
 
@@ -76,7 +77,7 @@ export function Passkeys({ saved }: { saved: { id: string; label: string }[] }) 
       <button
         type="button"
         disabled={busy}
-        onClick={() => void run(() => authClient.passkey.addPasskey(), "Passkey added. Use it the next time you sign in.", "The passkey was not added. Try again, or use Safari or Chrome.")}
+        onClick={() => void run(addPasskey, "Passkey added. Use it the next time you sign in.", "The passkey was not added. Try again, or use Safari or Chrome.")}
         className="mt-3 min-h-11 rounded-xl border-2 border-line-strong px-5 font-semibold disabled:opacity-60"
       >
         Add a passkey

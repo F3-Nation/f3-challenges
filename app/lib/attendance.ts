@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, between, desc, eq, gte, inArray, isNotNull, isNull, like, lte, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { ao, attendanceHold, eventAttendance, heartbeat, pax, season, type HeldWorkout } from "@/db/schema";
 import type { Candidate, KeyTest } from "./attendance-checks";
@@ -322,15 +322,7 @@ const beat = (db: Db, job: string, detail: string) =>
     .values({ job, detail })
     .onConflictDoUpdate({ target: heartbeat.job, set: { at: sql`now()`, detail } });
 
-const GOOD_DAY = "attendance-day:";
-/** A good run, and the day it was on. Each day has a row of its own, so the days in Shadow with a good run can be counted. */
-export async function recordRun(db: Db, detail: string, day: string) {
-  await beat(db, HEARTBEAT_JOB, detail);
-  await db.insert(heartbeat).values({ job: `${GOOD_DAY}${day}` }).onConflictDoNothing();
-}
-/** How many days from `from` on had a good run. */
-export const goodDays = (db: Db | Tx, from: string) =>
-  db.$count(heartbeat, and(like(heartbeat.job, `${GOOD_DAY}%`), gte(heartbeat.job, `${GOOD_DAY}${from}`)));
+export const recordRun = (db: Db, detail: string) => beat(db, HEARTBEAT_JOB, detail);
 /** The reason is plain words with no key and no PAX, as syncAttendance gives it. */
 export const recordFailure = (db: Db, reason: string) => beat(db, FAILED_JOB, reason);
 
@@ -500,6 +492,8 @@ export type SyncStatus = {
   none: boolean;
   /** Not off, and quiet for more than STALE_HOURS. */
   stale: boolean;
+  /** The latest run was good and under STALE_HOURS ago, whatever the mode was then. */
+  fresh: boolean;
 };
 
 /**
@@ -525,6 +519,7 @@ export function syncStatusOf(
     quietHours: Math.floor(quiet),
     none,
     stale: season.autopilot !== "off" && quiet > STALE_HOURS,
+    fresh: !!run && !failed && now.getTime() - run.at.getTime() <= STALE_HOURS * 3_600_000,
   };
 }
 

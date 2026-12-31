@@ -2,23 +2,18 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ao, eventAttendance, ledgerEntry, pax, season } from "@/db/schema";
-import { applyAttendance, goodDays, LATER, readAttendance, SYNC_DAYS, syncStatus, type Failed, type Role } from "./attendance";
+import { applyAttendance, LATER, readAttendance, SYNC_DAYS, syncStatus, type Failed, type Role } from "./attendance";
 import { evaluateAwardsIn } from "./awards";
-import { addDays, lastLoggableDay, localTime, localToday } from "./dates";
+import { addDays, localToday } from "./dates";
 import type { F3Api } from "./f3-nation";
 import { creditPlanned, entryProblem, freeKey, lockPax, SYNC_ACTOR, voidIn, type PlannedCredit } from "./ledger";
-import { outpostLineOf, postLineOf, rulesOn, shortDay } from "./log-lines";
+import { outpostLineOf, postLineOf, rulesOn } from "./log-lines";
 import { Q_SLUG } from "./pax-stats";
 
 // Points from backblasts, for a season whose attendance mode is on. For each
 // PAX it compares event_attendance with the ledger, then takes back what lost
 // its backblast and adds what is missing. It never touches a row a person made,
 // and never gives back a point a person undid.
-
-/** Days a season spends in Shadow before On opens. */
-export const SHADOW_DAYS = 7;
-/** How many of the days in Shadow need a good run. A missed night or two does not hold On back. */
-export const GOOD_DAYS = 5;
 
 type Range = { from: string; to: string };
 type Season = typeof season.$inferSelect;
@@ -344,31 +339,12 @@ export async function creditBack(db: Db, api: F3Api, seasonId: string, range: Ra
 // ---------------------------------------------------------------------------
 // The switch to On.
 
-const daysOn = (at: Date, days: number) => new Date(at.getTime() + days * 86_400_000);
-
-/** Whether a season stopped now could never be On again: logging closes before SHADOW_DAYS more are up. */
-export const stopIsFinal = (s: Season, now = new Date()) =>
-  localToday(s.timezone, daysOn(now, SHADOW_DAYS)) > lastLoggableDay(s);
-
 /**
- * Why On cannot be picked yet, or null. The season must have had SHADOW_DAYS in
- * Shadow since it was last switched there, counted from its first day when that
- * is later, with a good run on GOOD_DAYS of them, and its latest run must be
- * good and recent.
+ * Why On cannot be picked yet, or null. The season must be in Shadow, and the
+ * latest run good and recent. A run from the season before counts: it shows that
+ * F3 Nation can be read, and days outside a season never earn a credit.
  */
 export async function onProblem(db: Db | Tx, s: Season, now = new Date()): Promise<string | null> {
-  const never = `On cannot open this season: its last day to log, ${shortDay(lastLoggableDay(s))}, comes before ${SHADOW_DAYS} days in Shadow are up.`;
-  if (s.autopilot === "off") return stopIsFinal(s, now) ? never : `On opens after ${SHADOW_DAYS} days in Shadow. Pick Shadow first.`;
-  if (stopIsFinal(s, s.autopilotSince)) return never;
-  const status = await syncStatus(db, s, now);
-  const opens = daysOn(s.autopilotSince, SHADOW_DAYS);
-  const firstDay = addDays(s.startsOn, SHADOW_DAYS);
-  if (localToday(s.timezone, now) < firstDay && localToday(s.timezone, opens) < firstDay)
-    return `On opens ${shortDay(firstDay)}, after ${SHADOW_DAYS} days of the season in Shadow.`;
-  if (now < opens) return `On opens ${localTime(opens, s.timezone)}, after ${SHADOW_DAYS} days in Shadow.`;
-  if (status.none || status.stale || status.failed) return "On needs a good attendance run in the last day. Press Run it now, then try again.";
-  const since = localToday(s.timezone, s.autopilotSince);
-  const good = await goodDays(db, since > s.startsOn ? since : s.startsOn);
-  if (good < GOOD_DAYS) return `On needs a good run on ${GOOD_DAYS} different days in Shadow. So far: ${good}.`;
-  return null;
+  if (s.autopilot === "off") return "Pick Shadow first, then On.";
+  return (await syncStatus(db, s, now)).fresh ? null : "On needs a good attendance run in the last day. Press Run it now, then try again.";
 }
