@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 vi.mock("@/app/lib/auth", () => ({ requireOrganizer: () => Promise.resolve({ actor: "org:acr-organizer", name: "Fake Organizer" }) }));
 
 const { runAttendanceSync } = await import("@/app/lib/attendance-run");
-const { creditAttendance, creditPieces, GOOD_DAYS, SHADOW_DAYS, stopIsFinal } = await import("@/app/lib/attendance-credit");
+const { creditAttendance, creditPieces } = await import("@/app/lib/attendance-credit");
 const { MAX_REMOVALS, syncRange } = await import("@/app/lib/attendance");
 const { evaluateAwards, settleVoid } = await import("@/app/lib/awards");
 const { addDays, localToday } = await import("@/app/lib/dates");
@@ -755,73 +755,47 @@ describe("Credit back", () => {
 
 describe("the switch to On", () => {
   const NOW = evening(D("01-20"));
-  const DAY = 86_400_000;
   const turnOn = () => actions.setModeAction(null, form({ seasonId: SEASON, mode: "on" }));
-  /** `days` is how many days, up to yesterday, had a good run. */
-  const start = async (mode: "off" | "shadow", since: Date, run: Date | null, failed?: Date, days = SHADOW_DAYS) => {
+  const start = async (mode: "off" | "shadow", since: Date, run: Date | null, failed?: Date) => {
     vi.setSystemTime(NOW);
     await db.update(season).set({ autopilot: mode, autopilotSince: since }).where(eq(season.id, SEASON));
     await db.delete(heartbeat);
     if (run) await db.insert(heartbeat).values({ job: "attendance", at: run, detail: "ok" });
     if (failed) await db.insert(heartbeat).values({ job: "attendance-failed", at: failed, detail: "no" });
-    for (let i = 1; i <= days; i++) await db.insert(heartbeat).values({ job: `attendance-day:${addDays(localToday("America/Chicago"), -i)}` });
   };
   const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
   afterAll(() => db.delete(heartbeat));
 
   it.each([
-    ["from Off", "off", 30 * 24, 1, undefined, /Pick Shadow first/],
-    ["a minute short of 7 days", "shadow", SHADOW_DAYS * 24 - 1 / 60, 1, undefined, /^On opens Jan 20, .*after 7 days in Shadow/],
-    ["with no run since the switch", "shadow", 8 * 24, 9 * 24, undefined, /good attendance run/],
-    ["with a stale run", "shadow", 8 * 24, 27, undefined, /good attendance run/],
-    ["with a failed run after the good one", "shadow", 8 * 24, 5, 1, /good attendance run/],
-  ] as const)("is refused %s", async (_, mode, since, run, failed, reason) => {
-    await start(mode, hoursAgo(since), hoursAgo(run), failed && hoursAgo(failed));
+    ["from Off", "off", 1, undefined, /Pick Shadow first/],
+    ["with no run", "shadow", null, undefined, /good attendance run/],
+    ["with a stale run", "shadow", 27, undefined, /good attendance run/],
+    ["with a failed run after the good one", "shadow", 5, 1, /good attendance run/],
+  ] as const)("is refused %s", async (_, mode, run, failed, reason) => {
+    await start(mode, hoursAgo(8 * 24), run && hoursAgo(run), failed && hoursAgo(failed));
     expect(await turnOn()).toMatchObject({ ok: false, reason: expect.stringMatching(reason) as string });
     expect((await theSeason()).autopilot).toBe(mode);
   });
 
-  it("counts Shadow from the season's first day when it was switched before", async () => {
-    await start("shadow", new Date(Date.parse("2054-12-01T18:00:00Z")), new Date("2055-01-07T02:00:00Z"));
-    vi.setSystemTime(evening(D("01-07")).getTime() - 20 * 3_600_000);
-    expect(await turnOn()).toEqual({ ok: false, reason: "On opens Fri, Jan 8, after 7 days of the season in Shadow." });
-  });
-
-  it("needs a good run on 5 of the days since the switch, however many runs a day has", async () => {
-    await start("shadow", new Date(NOW.getTime() - 8 * DAY), null, undefined, 0);
-    // Good runs from before the switch are not counted.
-    await db.insert(heartbeat).values(["01-08", "01-09", "01-10", "01-11"].map((d) => ({ job: `attendance-day:${D(d)}` })));
-    const four = { ok: false, reason: `On needs a good run on ${GOOD_DAYS} different days in Shadow. So far: 4.` };
-    /** A run on `day`, then the switch, with the run's time read off this test's clock. */
-    const after = async (day: string, status = 200) => {
-      expect((await night(D(day))).status).toBe(status);
-      await db.update(heartbeat).set({ at: new Date() }).where(eq(heartbeat.job, "attendance"));
-      return turnOn();
+  it("opens the day before the season on a run from the season before, and credits only the season's days", async () => {
+    const eve = evening("2054-12-31");
+    const ago = (h: number) => new Date(eve.getTime() - h * 3_600_000);
+    // The good run is 24 hours old, and Shadow was picked an hour ago.
+    await start("shadow", ago(1), ago(24));
+    vi.setSystemTime(eve);
+    expect(await turnOn()).toEqual({ ok: true });
+    const a = await newPax();
+    workouts = {
+      1: { at: "north", day: "2054-12-31", who: [[a, "q"]] },
+      2: { at: "north", day: D("01-01"), who: [[a, "q"]] },
     };
-    for (const day of ["01-16", "01-17", "01-18"]) await after(day);
-    expect(await after("01-20")).toEqual(four);
-    expect(await after("01-20")).toEqual(four);
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
-    expect(await after("01-21", 502)).toEqual(four);
-    vi.stubGlobal("fetch", fakeF3(f3State()).fetch);
-    expect(await after("01-21")).toEqual({ ok: true });
+    expect(await ran("2054-12-31")).toMatchObject({ credited: 0 });
+    expect(await ran(D("01-01"))).toMatchObject({ credited: 2 });
+    expect(await live(a)).toEqual(["post 01-01 north f3nation", "q 01-01 north f3nation"]);
   });
 
-  it("says that a stop is final when logging closes before 7 more days are up", async () => {
-    const s = await theSeason();
-    // 4.6 is the last day to log.
-    expect(stopIsFinal(s, evening(D("03-30")))).toBe(false);
-    expect(stopIsFinal(s, evening(D("03-31")))).toBe(true);
-    const never = "On cannot open this season: its last day to log, Tue, Apr 6, comes before 7 days in Shadow are up.";
-    await start("shadow", evening(D("03-31")), null);
-    vi.setSystemTime(evening(D("04-02")));
-    expect(await turnOn()).toEqual({ ok: false, reason: never });
-    await setMode("off");
-    expect(await turnOn()).toEqual({ ok: false, reason: never });
-  });
-
-  it("opens after 7 days with a good run, stays on through a second save, and stops at once", async () => {
-    await start("shadow", new Date(NOW.getTime() - SHADOW_DAYS * DAY), hoursAgo(1));
+  it("stays on through a second save, stops at once, and opens again through Shadow", async () => {
+    await start("shadow", hoursAgo(2), hoursAgo(1));
     const a = await newPax();
     expect(await turnOn()).toEqual({ ok: true });
     const { autopilotSince } = await theSeason();
@@ -829,11 +803,15 @@ describe("the switch to On", () => {
     expect((await theSeason()).autopilotSince).toEqual(autopilotSince);
     workouts = { 1: { at: "north", day: D("01-19"), who: [[a, "pax"]] } };
     await ran(D("01-20"));
-    expect(await actions.setModeAction(null, form({ seasonId: SEASON, mode: "off" }))).toEqual({ ok: true });
+    const pick = (mode: string) => actions.setModeAction(null, form({ seasonId: SEASON, mode }));
+    expect(await pick("off")).toEqual({ ok: true });
     workouts[1].who = [];
     expect((await night(D("01-21"))).body).toMatchObject({ ran: false });
     expect(await total(a)).toBe(1); // credits stay
     expect(await turnOn()).toMatchObject({ ok: false });
+    await db.update(heartbeat).set({ at: new Date() }).where(eq(heartbeat.job, "attendance"));
+    expect(await pick("shadow")).toEqual({ ok: true });
+    expect(await turnOn()).toEqual({ ok: true });
   });
 });
 

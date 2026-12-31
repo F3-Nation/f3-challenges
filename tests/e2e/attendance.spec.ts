@@ -207,7 +207,7 @@ test("a preview refused for its removals shows the list without a reload, and Ac
   }
 });
 
-test("Preview changes no points, On opens after 7 days in Shadow, and Credit back adds each point once", async () => {
+test("Preview changes no points, On opens after a good run in Shadow, and Credit back adds each point once", async () => {
   const paxId = "e2e-backblast";
   const ledger = async () =>
     (await run<{ n: number; points: number }>(F3, "select count(*)::int as n, coalesce(sum(points), 0)::int as points from ledger_entry where pax_id = $1", [paxId]))[0];
@@ -231,19 +231,14 @@ test("Preview changes no points, On opens after 7 days in Shadow, and Credit bac
   await run(F3, "insert into pax (id, name, status, f3_user_id) values ($1, 'Fake Backblast', 'active', 730001) on conflict (id) do update set f3_user_id = 730001, status = 'active'", [paxId]);
   await run(F3, "update ao set f3_org_id = case id when 'fake-ao-1' then 910001 else 910002 end where id in ('fake-ao-1', 'fake-ao-2')");
   await run(F3, "update season set autopilot = 'shadow', autopilot_since = now()");
-  const [{ ends }] = await run<{ ends: string }>(F3, "select ends_on::text as ends from season");
   try {
     await page.reload();
     await expect(on).toBeDisabled();
-    await expect(page.getByText(/^On opens .+, after 7 days in Shadow\.$/)).toBeVisible();
+    await expect(page.getByText(/^On needs a good attendance run in the last day\./)).toBeVisible();
 
-    await run(F3, "update season set autopilot_since = now() - interval '8 days'");
     await runNow.click();
     await expect(page.getByRole("status").filter({ hasText: /^Done\. .+ new rows\.$/ })).toBeVisible();
-    await expect(page.getByText("On needs a good run on 5 different days in Shadow. So far: 1.")).toBeVisible();
-    await expect(on).toBeDisabled();
-    await run(F3, "insert into heartbeat (job) select 'attendance-day:' || (current_date - n) from generate_series(2, 5) n");
-    await page.reload();
+    await expect(on).toBeEnabled();
     await preview.click();
     const said = page.getByText("It would add 3 credits for 1 PAX: 2 posts and 1 Q, 4 points.");
     await expect(said).toBeVisible();
@@ -273,19 +268,10 @@ test("Preview changes no points, On opens after 7 days in Shadow, and Credit bac
     await expect(page.getByRole("status").filter({ hasText: "Credits: 0 added, 3 taken back." })).toBeVisible();
     expect((await ledger()).points).toBe(0);
 
-    // Two weeks from the end a stop can be undone. In the grace days it cannot, and the page says so.
-    const final = page.getByText(/^If you stop now, On cannot open again this season\./);
-    await run(F3, "update season set ends_on = current_date + 14");
-    await page.reload();
-    await expect(page.getByText("Crediting posts from backblasts is on.")).toBeVisible();
-    await expect(final).toHaveCount(0);
-    await run(F3, "update season set ends_on = current_date - 2");
-    await page.reload();
-    await expect(final).toBeVisible();
-    await save("off", /^Stop crediting\? .+ On cannot open again this season/);
+    await save("off", /^Stop crediting\? .+ pick Shadow, then On\.$/);
     await expect(preview).toHaveCount(0);
   } finally {
-    await run(F3, "update season set autopilot = 'off', ends_on = $1", [ends]);
+    await run(F3, "update season set autopilot = 'off'");
     await run(F3, "delete from event_attendance");
     await run(F3, "delete from heartbeat where job like 'attendance%'");
     await run(F3, "update ao set f3_org_id = null where id in ('fake-ao-1', 'fake-ao-2')");

@@ -52,8 +52,8 @@ export function RunNow({ off }: { off: string | null }) {
 
 type Mode = "off" | "shadow" | "on";
 
-/** `notYet` says why On cannot be picked. The server checks again. `lastDay` is set when a stop today is for good. A closed select cannot wrap, so each choice fits a phone. */
-export function ModeForm({ seasonId, mode, notYet, lastDay }: { seasonId: string; mode: Mode; notYet: string | null; lastDay: string | null }) {
+/** `notYet` says why On cannot be picked. The server checks again. A closed select cannot wrap, so each choice fits a phone. */
+export function ModeForm({ seasonId, mode, notYet }: { seasonId: string; mode: Mode; notYet: string | null }) {
   const [picked, setPicked] = useState<Mode>(mode);
   const question =
     picked === mode
@@ -61,7 +61,7 @@ export function ModeForm({ seasonId, mode, notYet, lastDay }: { seasonId: string
       : picked === "on"
         ? "Turn On? From the next run, posts and Qs are credited from the last 14 days of backblasts. PAX should know first."
         : mode === "on"
-          ? `Stop crediting? Credits already given stay. ${lastDay ? `On cannot open again this season: it needs 7 more days in Shadow, and the last day to log is ${lastDay}.` : "On opens again after 7 more days in Shadow."}`
+          ? "Stop crediting? Credits already given stay. To start again, pick Shadow, then On."
           : undefined;
   return (
     <OrgForm action={setModeAction} label="Save mode" outline confirm={question}>
