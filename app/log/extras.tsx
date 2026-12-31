@@ -8,6 +8,7 @@ import { lostText, WEIGHT_POINTS_REMOVED, type WeightLine } from "@/app/lib/weig
 import {
   aosFor,
   goalState,
+  isDaily,
   isLoggedOut,
   LOGGED_BY,
   lineNewest,
@@ -19,7 +20,9 @@ import {
   type DayLine,
   type LiveCredit,
   type LogLine,
+  type MonthDay,
 } from "@/app/lib/log-lines";
+import { DailyCounter } from "./daily-counter";
 import { counterDetails, goalDetails, lineDetail, Meter, pointsText, Row, ROW, ROW_BUTTON, RowWords, TRACK_LINK, TRACK_WEIGHT } from "./log-line";
 import { UndoButton } from "./undo-button";
 
@@ -49,10 +52,14 @@ type Props = RowActions & {
   awards: AwardProgress | null;
   weights: WeightLine[];
   copy: { moreWays: string; moreWaysList: string; goals: string };
+  /** A new day has begun, so nothing may log until the page is drawn again. */
+  locked: boolean;
+  /** A tap on a day of a daily counter. True when it is on its way. */
+  onDay: (line: LogLine, day: MonthDay) => boolean;
 };
 
 /** Everything under the main button: the common lines, then the rest and the season goals, both folded. */
-export function Extras({ lines, aos, live, from, endsOn, awards, weights, copy, ...actions }: Props) {
+export function Extras({ lines, aos, live, from, endsOn, awards, weights, copy, locked, onDay, ...actions }: Props) {
   const { day, today, place } = actions;
   // Kept here, so a fold stays open after a log.
   const [open, setOpen] = useState({ more: false, goals: false });
@@ -69,7 +76,8 @@ export function Extras({ lines, aos, live, from, endsOn, awards, weights, copy, 
   const rows = (group: DayLine[]) =>
     group.map((line) => <ExtraRow key={line.id} line={line} live={live} aos={aos} {...actions} />);
 
-  const goals = placed.goals.filter(fits).map((line) => ({ line, state: goalState(line, live, day) }));
+  const daily = placed.goals.filter((l) => isDaily(l, today));
+  const goals = placed.goals.filter((l) => fits(l) && !daily.includes(l)).map((line) => ({ line, state: goalState(line, live, day) }));
   const done = goals.filter((g) => g.state.kind === "done").length;
   const [next] = goals
     .filter((g) => g.state.kind === "open" && g.line.to < endsOn)
@@ -81,9 +89,25 @@ export function Extras({ lines, aos, live, from, endsOn, awards, weights, copy, 
 
   return (
     <div>
+      {daily.map((line) => (
+        <DailyCounter
+          key={line.id}
+          line={line}
+          day={day}
+          today={today}
+          busy={actions.busy}
+          locked={locked}
+          saving={actions.saving === line.id}
+          onSubmit={actions.onSubmit}
+          onOpenEntry={actions.onOpenEntry}
+          onDay={(d) => onDay(line, d)}
+          ignoreUndo={actions.ignoreUndo}
+          onUndone={actions.onUndone}
+        />
+      ))}
       {common.length > 0 && (
         <>
-          <h2 className="mt-8 text-xl min-[1200px]:mt-0">{day === today ? "Also today" : `Also on ${shortDay(day)}`}</h2>
+          <h2 className={`mt-8 text-xl ${daily.length > 0 ? "" : "min-[1200px]:mt-0"}`}>{day === today ? "Also today" : `Also on ${shortDay(day)}`}</h2>
           <ul className="mt-1">{rows(common)}</ul>
         </>
       )}

@@ -13,6 +13,9 @@ import {
   type LiveCredit,
   type LogLine,
   type StripWeek,
+  dailyMonth,
+  quickAmounts,
+  type DayAmount,
 } from "@/app/lib/log-lines";
 import { loadLogView } from "@/app/lib/log-view";
 import { readSeasonFile } from "@/db/season-file";
@@ -171,6 +174,8 @@ const logLine = (l: (typeof FILE.lines)[number]): LogLine => ({
   to: l.endsOn ?? FILE.season.endsOn,
   unit: l.unit,
   soFar: 0,
+  dailyLimit: null,
+  amounts: [],
   awardRemoved: false,
   rules: l.rule ? [{ activityId: l.slug, effectiveFrom: FILE.season.startsOn, version: 1, ...l.rule }] : [],
 });
@@ -286,4 +291,35 @@ describe("goalState", () => {
       entryId: null,
     });
   });
+});
+
+describe("dailyMonth", () => {
+  const line = { from: "2027-01-01", to: "2027-01-31", dailyLimit: 100, amounts: [] as DayAmount[] };
+
+  it("puts each day under its weekday, and opens only days that have come", () => {
+    // January 1, 2027 is a Friday, the fifth column.
+    const month = dailyMonth(line, "2027-01-20", "2027-01-20");
+    expect(month).toMatchObject({ name: "January", blanks: 4, of: 31, earlier: null, later: null });
+    expect(month.days.map((d) => d.state)).toEqual([...Array<string>(20).fill("open"), ...Array<string>(11).fill("later")]);
+  });
+
+  it("calls a day done at the limit and over it, not below it", () => {
+    const amounts = [99.5, 100, 500].map((amount, i) => ({ day: `2027-01-0${i + 1}`, amount, undoId: null }));
+    const month = dailyMonth({ ...line, amounts }, "2027-01-01", "2027-01-05");
+    expect(month.days.slice(0, 4).map((d) => d.done)).toEqual([false, true, true, false]);
+    expect(month.done).toBe(2);
+  });
+
+  it("moves between months only where the challenge has days", () => {
+    const long = { ...line, from: "2027-01-30", to: "2027-03-02" };
+    expect(dailyMonth(long, "2027-01-31", "2027-03-02")).toMatchObject({ of: 2, earlier: null, later: "2027-02-01" });
+    expect(dailyMonth(long, "2027-02-10", "2027-03-02")).toMatchObject({ of: 28, earlier: "2027-01-31", later: "2027-03-01" });
+    expect(dailyMonth(long, "2027-03-01", "2027-03-02")).toMatchObject({ of: 2, earlier: "2027-02-28", later: null });
+  });
+});
+
+it("quickAmounts leaves out a step that is not a whole number", () => {
+  expect(quickAmounts(100)).toEqual([10, 25]);
+  expect(quickAmounts(50)).toEqual([5]);
+  expect(quickAmounts(1)).toEqual([]);
 });

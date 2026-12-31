@@ -4,7 +4,7 @@ import { Medal, X } from "@phosphor-icons/react";
 import { NEW_DAY_MESSAGE } from "./new-day-check";
 
 /** One tap on its way to the server: what it sends and the form it came from. */
-export type Sent = { form: FormData; el: HTMLFormElement };
+export type Sent = { form: FormData; el?: HTMLFormElement };
 
 export type Notice =
   /** A tier reached, or an award paid or taken back. */

@@ -7,6 +7,7 @@ import { requireOrganizer } from "@/app/lib/auth";
 import {
   CAP_COUNT_MAX,
   CAP_COUNT_MESSAGE,
+  DAILY_LIMIT_MESSAGE,
   HINT_MAX,
   NAME_MAX,
   POINTS_MAX,
@@ -27,6 +28,7 @@ import {
   publish,
   retire,
   savedAs,
+  setDailyLimit,
   setKind,
   setWeightLoss,
   updateDetails,
@@ -91,6 +93,13 @@ const weightLoss = z
   .regex(/^\d{0,3}$/, WEIGHT_LOSS_MESSAGE)
   .transform((v) => (v === "" ? null : Number(v)))
   .refine((n) => n === null || (n >= 1 && n <= WEIGHT_LOSS_MAX), WEIGHT_LOSS_MESSAGE);
+// Empty means no limit.
+const dailyLimit = z
+  .string(DAILY_LIMIT_MESSAGE)
+  .trim()
+  .regex(/^\d{0,6}$/, DAILY_LIMIT_MESSAGE)
+  .transform((v) => (v === "" ? null : Number(v)))
+  .refine((n) => n === null || (n >= 1 && n <= TARGET_MAX), DAILY_LIMIT_MESSAGE);
 // The one form sends only the parts that changed. `details` and `setType` mark
 // theirs, and a price is there when `points` is. `fromOpening` says it now opens
 // before its first price, and should pay from that day.
@@ -148,6 +157,8 @@ export async function saveSpecialAction(_: unknown, form: FormData): Promise<Don
   // Sent only when it changed, and only for a special that is already there.
   const loss = made || fields.weightLoss === undefined ? null : z.object({ weightLoss }).safeParse(fields);
   if (loss && !loss.success) return fail(loss.error);
+  const daily = made || fields.dailyLimit === undefined ? null : z.object({ dailyLimit }).safeParse(fields);
+  if (daily && !daily.success) return fail(daily.error);
 
   const { actor } = await requireOrganizer();
   const counter = kind === "counter";
@@ -188,6 +199,8 @@ export async function saveSpecialAction(_: unknown, form: FormData): Promise<Don
         if (rule) must(await addRule(tx, { ...activity, ...rule, kind }));
         if (head.data.fromOpening) must(await payFromOpening(tx, activity));
         if (weigh && loss.data.weightLoss !== null) must(await weigh());
+        // After the dates and the target, which it is checked against.
+        if (daily) must(await setDailyLimit(tx, { ...activity, limit: daily.data.dailyLimit }));
       }
       if (live) {
         const [priced] = await tx.select({ id: activityRule.id }).from(activityRule).where(eq(activityRule.activityId, special!)).limit(1);

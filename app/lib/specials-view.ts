@@ -32,6 +32,8 @@ export type SpecialRow = {
   unit: string | null;
   /** The pounds to lose where PAX can track their weight, else null. */
   weightLoss: number | null;
+  /** The most of one day that counts toward a counter's target, else null. */
+  dailyLimit: number | null;
   startsOn: string | null;
   endsOn: string | null;
   /** Every version, oldest first. Empty means unpriced. */
@@ -92,6 +94,7 @@ export async function loadSpecials(db: Db, seasonId: string, today: string): Pro
       noteRequired: a.noteRequired,
       unit: a.unit,
       weightLoss: a.weightLoss,
+      dailyLimit: a.dailyLimit,
       startsOn: a.startsOn,
       endsOn: a.endsOn,
       rules: rules.filter((x) => x.r.activityId === a.id).map((x) => toVersion(x.r)),

@@ -24,10 +24,19 @@ export const amountField = z.string(AMOUNT_MESSAGE).transform((text, ctx) => {
   return n ?? 0;
 });
 
+/** The same, or "rest" to finish a day of a counter with a daily limit. */
+export const amountOrRest = z.string(AMOUNT_MESSAGE).transform((text, ctx) => {
+  if (text === "rest") return "rest" as const;
+  const n = amountOf(text);
+  if (n === null) ctx.addIssue({ code: "custom", message: AMOUNT_MESSAGE });
+  return n ?? 0;
+});
+
 export type ProgressInput = {
   paxId: string;
   activityId: string;
-  amount: number;
+  /** "rest" is what the day still needs to reach the counter's daily limit. */
+  amount: number | "rest";
   day: string;
   note?: string;
   source: Source;
@@ -54,20 +63,57 @@ export type ProgressResult =
 
 const no = (reason: string): ProgressResult => ({ ok: false, reason });
 
-/** The sum of a PAX's live amounts for one counter. Postgres adds them, so decimals stay exact. */
-export async function amountSoFar(tx: Tx | Db, paxId: string, activityId: string): Promise<number> {
-  const [row] = await tx
-    .select({ sum: sql<string>`coalesce(sum(${ledgerEntry.quantity}), 0)::text` })
+/** A PAX's live amounts, one row for each counter and day. Postgres adds them, so decimals stay exact. */
+const byDay = (tx: Tx | Db, paxId: string) =>
+  tx
+    .select({
+      activityId: ledgerEntry.activityId,
+      day: ledgerEntry.activityDate,
+      amount: sql<string>`sum(${ledgerEntry.quantity})`.as("amount"),
+      undoId: sql<string | null>`(array_agg(${ledgerEntry.id} order by ${ledgerEntry.createdAt} desc) filter (where ${ledgerEntry.source} = 'pax'))[1]`.as("undo_id"),
+    })
     .from(ledgerEntry)
-    .where(
-      and(
-        eq(ledgerEntry.paxId, paxId),
-        eq(ledgerEntry.activityId, activityId),
-        eq(ledgerEntry.kind, "progress"),
-        notVoided,
-      ),
-    );
+    .where(and(eq(ledgerEntry.paxId, paxId), eq(ledgerEntry.kind, "progress"), notVoided))
+    .groupBy(ledgerEntry.activityId, ledgerEntry.activityDate)
+    .as("by_day");
+
+/** Every day a PAX has an amount on, and what each counter has counted so far, with its daily limit applied. */
+export async function loadAmounts(db: Db, paxId: string, seasonId: string) {
+  const d = byDay(db, paxId);
+  const rows = await db
+    .select({
+      activityId: activity.id,
+      day: d.day,
+      amount: sql<string>`${d.amount}::text`,
+      undoId: d.undoId,
+      soFar: sql<string>`sum(least(${d.amount}, ${activity.dailyLimit})) over (partition by ${activity.id})::text`,
+    })
+    .from(d)
+    .innerJoin(activity, eq(activity.id, d.activityId))
+    .where(eq(activity.seasonId, seasonId))
+    .orderBy(d.day);
+  return rows.map((r) => ({ ...r, amount: Number(r.amount), soFar: Number(r.soFar) }));
+}
+
+/** What a PAX's live amounts for one counter count for. `least` skips a null, so no limit counts it all. */
+export async function amountSoFar(tx: Tx | Db, paxId: string, activityId: string): Promise<number> {
+  const d = byDay(tx, paxId);
+  const [row] = await tx
+    .select({ sum: sql<string>`coalesce(sum(least(${d.amount}, ${activity.dailyLimit})), 0)::text` })
+    .from(d)
+    .innerJoin(activity, eq(activity.id, d.activityId))
+    .where(eq(activity.id, activityId));
   return Number(row.sum);
+}
+
+/** What `day` still needs to reach the daily limit, 0 or less when it is there. */
+async function restOf(tx: Tx, paxId: string, activityId: string, day: string, limit: number): Promise<number> {
+  const d = byDay(tx, paxId);
+  const [row] = await tx
+    .select({ rest: sql<string>`(${limit}::numeric - coalesce(sum(${d.amount}), 0))::text` })
+    .from(d)
+    .where(and(eq(d.activityId, activityId), eq(d.day, day)));
+  return Number(row.rest);
 }
 
 /** The counter's live award for this PAX, with the target it was paid at. */
@@ -148,14 +194,21 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
     const { a, s } = found;
     if (a.kind !== "counter" || !a.unit)
       return no(input.source === "pax" ? "Tap Log for this one." : "This one takes no amount. Leave the amount empty.");
-    if (!Number.isFinite(input.amount) || input.amount <= 0) return no("Enter an amount above 0.");
     const bad = entryProblem(a, s, input, now);
     if (bad) return no(bad);
 
     const rule = await ruleOn(tx, a.id, input.day);
     if (!rule || rule.target === null) return no("This one has no points yet.");
-    if (input.amount > rule.target)
-      return no(`Enter at most ${amountWithUnit(rule.target, a.unit)} at a time.`);
+    let amount = input.amount;
+    if (amount === "rest") {
+      if (a.dailyLimit === null) return no("Enter an amount above 0.");
+      amount = await restOf(tx, input.paxId, a.id, input.day, a.dailyLimit);
+      if (amount <= 0) return no("Already logged. That day is done.");
+    }
+    if (!Number.isFinite(amount) || amount <= 0) return no("Enter an amount above 0.");
+    if (a.dailyLimit !== null && amount > a.dailyLimit)
+      return no(`Only ${amountWithUnit(a.dailyLimit, a.unit)} count each day. Enter that or less.`);
+    if (amount > rule.target) return no(`Enter at most ${amountWithUnit(rule.target, a.unit)} at a time.`);
 
     const [entry] = await tx
       .insert(ledgerEntry)
@@ -168,7 +221,7 @@ export async function addProgress(db: Db, input: ProgressInput, now = new Date()
         kind: "progress",
         source: input.source,
         activityDate: input.day,
-        quantity: input.amount,
+        quantity: amount,
         points: 0,
         note: input.note?.trim() || null,
         actor: input.actor,

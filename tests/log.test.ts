@@ -37,7 +37,7 @@ const rule = (version: number, effectiveFrom: string, points: number, more: Part
 });
 const line = (more: Partial<LogLine> = {}): LogLine => ({
   id: "x", slug: "x", name: "Fake line", hint: "", section: "special", kind: "claim", aoKind: null,
-  noteRequired: false, isPost: false, from: "2038-01-01", to: "2038-03-31", unit: null, soFar: 0, awardRemoved: false,
+  noteRequired: false, isPost: false, from: "2038-01-01", to: "2038-03-31", unit: null, soFar: 0, dailyLimit: null, amounts: [], awardRemoved: false,
   rules: [rule(1, "2038-01-01", 2), rule(2, "2038-02-01", 5, { capPeriod: "week" })],
   ...more,
 });

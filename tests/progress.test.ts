@@ -24,8 +24,8 @@ const { saveSpecialAction } = await import("@/app/organizer/(signed-in)/specials
 const { reissueLink, signInPhone } = await import("@/app/lib/pax-session");
 const { LOGGING_CLOSED, notVoided, totals, UNDO_CLOSED, voidEntry } = await import("@/app/lib/ledger");
 const { addProgress, settleProgress } = await import("@/app/lib/progress");
-const { addRule, createActivity, publish, setKind } = await import("@/app/lib/specials");
-const { NO_TARGET_ON_TAP, TARGET_MESSAGE, targetDropProblem, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
+const { addRule, createActivity, publish, setDailyLimit, setKind } = await import("@/app/lib/specials");
+const { DAILY_LIMIT_PAID, NO_TARGET_ON_TAP, TARGET_MESSAGE, targetDropProblem, TYPE_CHANGED, TYPE_LOCKED, UNIT_MESSAGE } = await import(
   "@/app/lib/special-checks"
 );
 const { loadHistory, loadLogView } = await import("@/app/lib/log-view");
@@ -838,5 +838,105 @@ describe("an organizer", () => {
     expect(await send({ activityId: tap, amount: "", requestId })).toEqual({ ok: true });
     expect(await send({ requestId })).toMatchObject({ ok: false, savedBefore: true });
     expect(await rowsOf(me)).toBe(2);
+  });
+});
+
+describe("a counter with a daily limit", () => {
+  /** Three days at 100 a day: February 18 to 20, and today is the 20th. */
+  async function daily({ limit = 100 }: { limit?: number | null } = {}) {
+    const { id } = must(
+      await createActivity(
+        db,
+        {
+          seasonId: SEASON, name: `Fake daily ${randomUUID().slice(0, 8)}`, hint: "", noteRequired: false,
+          startsOn: "2034-02-18", endsOn: "2034-02-20", actor: ORGANIZER, kind: "counter", unit: "reps",
+          rule: { points: 10, capCount: 1, capPeriod: "season", target: 300 },
+        },
+        NOW,
+      ),
+    );
+    must(await publish(db, { activityId: id, actor: ORGANIZER }));
+    if (limit !== null) must(await setDailyLimit(db, { activityId: id, limit, actor: ORGANIZER }));
+    return id;
+  }
+  const lineOf = async (paxId: string, id: string) => {
+    const view = await loadLogView(db, paxId, NOW);
+    if (view.state !== "open") throw new Error("expected open");
+    return view.lines.find((l) => l.id === id)!;
+  };
+
+  it("does not carry extra to another day, and pays only when every day is done", async () => {
+    const [me, id] = [await newPax(), await daily()];
+    // 60 and 90 on one day is 150, and 100 of it counts.
+    must(await add(me, id, 60, { day: "2034-02-18" }));
+    expect(must(await add(me, id, 90, { day: "2034-02-18" })).soFar).toBe(100);
+    expect(must(await add(me, id, 100, { day: "2034-02-19" })).soFar).toBe(200);
+    expect(must(await add(me, id, 99)).soFar).toBe(299);
+    expect(await total(me)).toBe(0);
+    expect(must(await add(me, id, 1))).toMatchObject({ soFar: 300, awarded: true });
+    expect(await total(me)).toBe(10);
+    expect(await lineOf(me, id)).toMatchObject({ soFar: 300, dailyLimit: 100 });
+  });
+
+  it("finishes a day with just what it still needs, and undoing that leaves what was there", async () => {
+    const [me, id] = [await newPax(), await daily()];
+    must(await add(me, id, 60.5));
+    const rest = must(await addProgress(db, { paxId: me, activityId: id, amount: "rest", day: TODAY, source: "pax", actor: `pax:${me}`, requestId: randomUUID() }, NOW));
+    expect(rest.entry.quantity).toBe(39.5);
+    expect((await lineOf(me, id)).amounts).toEqual([{ day: TODAY, amount: 100, undoId: rest.entry.id }]);
+    const before = await rowsOf(me);
+    expect(await addProgress(db, { paxId: me, activityId: id, amount: "rest", day: TODAY, source: "pax", actor: `pax:${me}`, requestId: randomUUID() }, NOW)).toMatchObject({ ok: false });
+    expect(await rowsOf(me)).toBe(before);
+    must(await undo(me, rest.entry.id));
+    expect((await lineOf(me, id)).amounts).toMatchObject([{ day: TODAY, amount: 60.5 }]);
+  });
+
+  it("takes the points back when an undo leaves a day short, though the other days have extra", async () => {
+    const [me, id] = [await newPax(), await daily()];
+    for (const day of ["2034-02-18", "2034-02-19"]) for (const n of [100, 100]) must(await add(me, id, n, { day }));
+    const last = must(await add(me, id, 100));
+    expect(await total(me)).toBe(10);
+    must(await undo(me, last.entry.id));
+    expect(await total(me)).toBe(0);
+  });
+
+  it("offers to undo only an amount the PAX added, not an organizer's", async () => {
+    const [me, id] = [await newPax(), await daily()];
+    const own = must(await add(me, id, 40));
+    must(await add(me, id, 60, { source: "organizer", actor: ORGANIZER }));
+    must(await add(me, id, 100, { day: "2034-02-19", source: "organizer", actor: ORGANIZER }));
+    expect((await lineOf(me, id)).amounts).toEqual([
+      { day: "2034-02-19", amount: 100, undoId: null },
+      { day: TODAY, amount: 100, undoId: own.entry.id },
+    ]);
+  });
+
+  it("refuses more than a day holds, and writes nothing", async () => {
+    const [me, id] = [await newPax(), await daily()];
+    expect(await add(me, id, 101)).toEqual({ ok: false, reason: "Only 100 reps count each day. Enter that or less." });
+    expect(await rowsOf(me)).toBe(0);
+  });
+
+  it("applies to days logged before it was set, and leaves their rows alone", async () => {
+    const [me, id] = [await newPax(), await daily({ limit: null })];
+    must(await add(me, id, 250, { day: "2034-02-18" }));
+    expect((await lineOf(me, id)).soFar).toBe(250);
+    const rows = () => db.select().from(ledgerEntry).where(eq(ledgerEntry.paxId, me));
+    const before = await rows();
+    must(await setDailyLimit(db, { activityId: id, limit: 100, actor: ORGANIZER }));
+    expect(await rows()).toEqual(before);
+    expect((await lineOf(me, id)).soFar).toBe(100);
+  });
+
+  it("cannot be set where the target is out of reach, on a one-tap line, or once a PAX was paid", async () => {
+    const id = await daily({ limit: null });
+    expect(await setDailyLimit(db, { activityId: id, limit: 99, actor: ORGANIZER })).toEqual({
+      ok: false, reason: "At 99 reps a day, 3 days reach 297 at most, below the target.",
+    });
+    const me = await newPax();
+    must(await add(me, id, 300));
+    expect(await setDailyLimit(db, { activityId: id, limit: 100, actor: ORGANIZER })).toEqual({ ok: false, reason: DAILY_LIMIT_PAID });
+    const [{ dailyLimit }] = await db.select({ dailyLimit: activity.dailyLimit }).from(activity).where(eq(activity.id, id));
+    expect(dailyLimit).toBeNull();
   });
 });

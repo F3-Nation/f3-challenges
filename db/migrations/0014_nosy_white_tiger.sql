@@ -1,0 +1,2 @@
+ALTER TABLE "activity" ADD COLUMN "daily_limit" numeric;--> statement-breakpoint
+ALTER TABLE "activity" ADD CONSTRAINT "activity_daily_limit_ck" CHECK ("activity"."daily_limit" is null or ("activity"."kind" = 'counter' and "activity"."daily_limit" > 0));
