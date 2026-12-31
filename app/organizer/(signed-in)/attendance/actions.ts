@@ -3,7 +3,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { acceptRemovals, keyTest, keyTestRange, syncRange, unlinkedUsers } from "@/app/lib/attendance";
+import { acceptRemovals, findRange, keyTest, keyTestRange, unlinkedUsers } from "@/app/lib/attendance";
 import { creditBack, creditPieces, creditSummary, onProblem, previewCredits, type CreditPreview, type CreditReport } from "@/app/lib/attendance-credit";
 import { runAttendanceSync } from "@/app/lib/attendance-run";
 import type { Candidate, KeyTest } from "@/app/lib/attendance-checks";
@@ -167,7 +167,7 @@ export async function findF3NamesAction(_: unknown, form: FormData): Promise<Fin
   await requireOrganizer();
   const source = attendanceSource();
   if (!source.api) return noKey(source.missing);
-  return unlinkedUsers(getDb(), source.api, syncRange(await today()));
+  return unlinkedUsers(getDb(), source.api, findRange(source.api, await today()));
 }
 
 /** Links one PAX to one F3 user, as an organizer confirmed. A PAX already linked is unlinked first. */
@@ -180,7 +180,7 @@ export async function linkPaxAction(_: unknown, form: FormData): Promise<Done> {
   try {
     const rows = await db
       .update(pax)
-      .set({ f3UserId: input.data.f3UserId })
+      .set({ f3UserId: input.data.f3UserId, f3LinkOff: false })
       .where(and(eq(pax.id, input.data.paxId), isNull(pax.f3UserId)))
       .returning({ id: pax.id });
     if (rows.length) {
@@ -211,14 +211,14 @@ export async function addF3PaxAction(_: unknown, form: FormData): Promise<AddDon
   return result;
 }
 
-/** Ends a link made by mistake. Their attendance rows are marked removed, so none is credited. */
+/** Ends a link made by mistake, and keeps the nightly run from making it again. Their attendance rows are marked removed, so none is credited. */
 export async function unlinkPaxAction(_: unknown, form: FormData): Promise<Done> {
   const input = z.object({ paxId, requestId }).safeParse(Object.fromEntries(form));
   if (!input.success) return fail(input.error);
 
   await requireOrganizer();
   const found = await getDb().transaction(async (tx) => {
-    const rows = await tx.update(pax).set({ f3UserId: null }).where(eq(pax.id, input.data.paxId)).returning({ id: pax.id });
+    const rows = await tx.update(pax).set({ f3UserId: null, f3LinkOff: true }).where(eq(pax.id, input.data.paxId)).returning({ id: pax.id });
     if (!rows.length) return false;
     await tx
       .update(eventAttendance)

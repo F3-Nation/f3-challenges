@@ -46,4 +46,10 @@ export function keyChecks(t: KeyTest): Check[] {
 }
 
 /** An F3 user at recent workouts whom no PAX is linked to. Shown, never stored. */
-export type Candidate = { userId: number; f3Name: string; workouts: number };
+export type Candidate = {
+  userId: number;
+  f3Name: string;
+  workouts: number;
+  /** The PAX typed on the backblasts of the workouts this account was at. */
+  likely?: { paxId: string; shared: number };
+};

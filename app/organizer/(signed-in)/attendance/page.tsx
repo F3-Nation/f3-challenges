@@ -13,7 +13,7 @@ import { currentSeason } from "@/app/lib/season";
 import { getDb } from "@/db/client";
 import { pax } from "@/db/schema";
 import { twoColumns } from "../styles";
-import { AcceptRemovals, CreditBack, KeyTestForm, LinkedList, LinkFinder, ModeForm, RunNow } from "./attendance-forms";
+import { AcceptRemovals, CreditBack, KeyTestForm, LinkedList, LinkFinder, ModeForm, NotLinkedList, RunNow } from "./attendance-forms";
 
 export const metadata: Metadata = {
   title: "Attendance",
@@ -25,6 +25,8 @@ export default async function Attendance() {
   const db = getDb();
   const s = await organizerSeason(db);
   const source = attendanceSource();
+  // Only BigQuery lists a region's accounts and what was typed on a backblast.
+  const matches = source.api !== null && "people" in source.api;
   const noKey = source.api ? null : missingKeyText(source.missing);
   const byName = asc(sql`lower(${pax.name})`);
   const linked = await db
@@ -82,8 +84,8 @@ export default async function Attendance() {
           <p className="mt-3 text-ink-muted">
             Once a day, {runsAt(s.timezone)}, the app reads the last 14 days of backblasts from F3 Nation.{" "}
             {s.autopilot === "on"
-              ? "Then it credits posts and Qs to linked PAX who have not logged them. A name taken off a backblast in those 14 days loses that credit. What a PAX logged or undid stays as they left it."
-              : "In shadow mode it only records who was at each workout, for linked PAX. No points change."}
+              ? "Then it credits posts and Qs to PAX who have not logged them. A name taken off a backblast in those 14 days loses that credit. What a PAX logged or undid stays as they left it."
+              : "In shadow mode it only records who was at each workout. No points change."}
           </p>
           {noKey && (
             <p className="mt-2 rounded-lg bg-warn-surface px-3 py-2 text-sm font-semibold text-warn-ink">
@@ -176,12 +178,14 @@ export default async function Attendance() {
         <section>
           <h2 className="text-lg font-bold">Link PAX</h2>
           <p className="mb-2 mt-1 text-sm text-ink-muted">
-            Lists F3 names at the last 14 days of workouts that no PAX is linked to. Pick the roster name for each one you
-            are sure of, then press Link. For someone new, press Add, then send them the link it shows. Names you do
+            {matches && "Each night, a PAX whose name matches just one F3 account here is linked. The rest are for you. "}
+            Find lists F3 names at recent workouts that no PAX is linked to. Pick the roster name for each one you are sure
+            of, then press Link. For someone new, press Add, then send them the link it shows. Names you do
             neither for are not saved.
             {s.autopilot === "on" && " After an Unlink, the next run takes back what backblasts credited them in the last 14 days."}
           </p>
           <LinkFinder roster={roster} />
+          <NotLinkedList roster={roster} typed={matches} />
           <LinkedList linked={linked.map((p) => ({ ...p, f3UserId: p.f3UserId! }))} />
         </section>
 

@@ -47,9 +47,9 @@ describe("F3 Nation's BigQuery", () => {
     for (const e of expected) {
       const head = [String(e.id), String(e.orgId), e.aoName, e.day, String(e.paxCount)];
       const who = await api.attendance(e.id);
-      if (!who.length) rows.push(row(...head, null, null, null, null, fresh));
+      if (!who.length) rows.push(row(...head, null, null, null, null, fresh, null));
       for (const r of who)
-        rows.push(row(...head, String(r.userId), r.user.f3Name, r.attendanceType === "q" ? "1" : "0", r.attendanceType === "co_q" ? "1" : "0", fresh));
+        rows.push(row(...head, String(r.userId), r.user.f3Name, r.attendanceType === "q" ? "1" : "0", r.attendanceType === "co_q" ? "1" : "0", fresh, null));
     }
     const { client } = fake(() => ok(rows));
     const events = await client.events(FROM, TO);
@@ -60,16 +60,26 @@ describe("F3 Nation's BigQuery", () => {
   it("reads each role, and a workout with no attendance", async () => {
     const { client } = fake(() =>
       ok([
-        row("1", "9", "Fake AO", "2033-02-02", "3", "11", "Fake Q", "1", "0", fresh),
-        row("1", "9", "Fake AO", "2033-02-02", "3", "12", null, "0", "1", fresh),
-        row("1", "9", "Fake AO", "2033-02-02", "3", "13", "Fake PAX", "0", "0", fresh),
-        row("2", "9", "Fake AO", "2033-02-03", "0", null, null, null, null, fresh),
+        row("1", "9", "Fake AO", "2033-02-02", "3", "11", "Fake Q", "1", "0", fresh, null),
+        row("1", "9", "Fake AO", "2033-02-02", "3", "12", null, "0", "1", fresh, null),
+        row("1", "9", "Fake AO", "2033-02-02", "3", "13", "Fake PAX", "0", "0", fresh, null),
+        row("2", "9", "Fake AO", "2033-02-03", "0", null, null, null, null, fresh, null),
       ]),
     );
     expect(await client.events(FROM, TO)).toHaveLength(2);
     expect((await client.attendance(1)).map((r) => [r.userId, r.attendanceType])).toEqual([[11, "q"], [12, "co_q"], [13, "pax"]]);
     expect(await client.attendance(2)).toEqual([]);
     await expect(client.attendance(3)).rejects.toMatchObject({ name: "F3Error" });
+  });
+
+  it("reads the names typed on the backblast's PAX line, and lists the region's accounts", async () => {
+    const line = (l: Cell) => fake(() => ok([row("1", "9", "Fake AO", "2033-02-02", "3", null, null, null, null, fresh, l)])).client.events(FROM, TO);
+    expect((await line(" Rocket, Fake Kid ,, Dune"))[0].typedPax).toEqual(["Rocket", "Fake Kid", "Dune"]);
+    expect((await line(null))[0].typedPax).toEqual([]);
+    const { client, calls } = fake(() => ok([row("11", "Rocket")]));
+    expect(await client.people!()).toEqual([{ userId: 11, f3Name: "Rocket" }]);
+    const body = JSON.parse(calls[1].init.body as string) as Query;
+    expect(body.queryParameters.map((p) => p.name)).toEqual(["region"]);
   });
 
   it("asks for this region and the given days only, with a spending limit and a read-only sign-in", async () => {
@@ -90,7 +100,7 @@ describe("F3 Nation's BigQuery", () => {
   });
 
   it("stops when F3 Nation's copy is more than a day old", async () => {
-    const at = (ms: number) => fake(() => ok([row("1", "9", "Fake AO", "2033-02-02", "0", null, null, null, null, String(NOW - ms))])).client;
+    const at = (ms: number) => fake(() => ok([row("1", "9", "Fake AO", "2033-02-02", "0", null, null, null, null, String(NOW - ms), null)])).client;
     await expect(at(25 * 3_600_000).events(FROM, TO)).rejects.toThrow("has not been updated for more than a day");
     expect(await at(23 * 3_600_000).events(FROM, TO)).toHaveLength(1);
   });

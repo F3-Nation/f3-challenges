@@ -61,6 +61,7 @@ export const pax = pgTable(
       .notNull()
       .default("active"),
     f3UserId: integer().unique(),
+    f3LinkOff: boolean().notNull().default(false), // an organizer unlinked them, so the nightly run leaves them alone
     createdAt: at().notNull().defaultNow(),
   },
   (t) => [

@@ -48,7 +48,13 @@ const AttendanceList = z.object({
   ),
 });
 
-export type F3Event = Omit<z.infer<typeof EventList>["eventInstances"][number], "startDate"> & { day: string };
+export type F3Event = Omit<z.infer<typeof EventList>["eventInstances"][number], "startDate"> & {
+  day: string;
+  /** The names on the backblast's PAX line, as typed. Only BigQuery has them. */
+  typedPax?: string[];
+};
+/** An F3 account that calls this region home, or was ever at a workout here. */
+export type F3Person = { userId: number; f3Name: string };
 export type F3Attendance = z.infer<typeof AttendanceList>["attendance"][number];
 
 const UNREADABLE = "F3 Nation sent an answer this app cannot read.";
@@ -88,6 +94,8 @@ export type F3Api = {
   events(from: string, to: string): Promise<F3Event[]>;
   /** Who was at one workout. Sign-ups (planned rows) are never asked for. */
   attendance(eventId: number): Promise<F3Attendance[]>;
+  /** Every F3 account tied to the region. Only BigQuery can list them. */
+  people?(): Promise<F3Person[]>;
 };
 
 type Options = { key: string; f3: F3Settings; fetch?: typeof fetch; base?: string; retryAfterMs?: number };
