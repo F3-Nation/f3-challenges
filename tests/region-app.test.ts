@@ -1,3 +1,5 @@
+// Loads the thousands of icon files here, where no test's time limit counts them.
+import "@phosphor-icons/react";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

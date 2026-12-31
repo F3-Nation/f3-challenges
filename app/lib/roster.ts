@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pax } from "@/db/schema";
 import { newId } from "./ids";
@@ -70,4 +70,30 @@ export async function addFromF3(
     ok: false,
     reason: linked ? "That F3 user is already linked to a PAX. For a link, press New link on that PAX." : "Another PAX already has that name. Link them instead, or change the name.",
   };
+}
+
+/** Reads "Old Name -> New Name", with "; " between several. Refuses the whole line if any part is unclear. */
+export function parseRenames(line: string): { from: string; to: string }[] {
+  return line.split(";").map((part) => {
+    const names = part.split("->").map((n) => n.replace(/\s+/g, " ").trim());
+    if (names.length !== 2 || names.some((n) => !n)) throw new Error(`Write it as "Old Name -> New Name", not "${part.trim()}".`);
+    const [from, to] = names;
+    if (to.length > NAME_MAX) throw new Error(`Keep the name to ${NAME_MAX} characters or fewer.`);
+    return { from, to };
+  });
+}
+
+/**
+ * Renames PAX found by the name they have now, in any letter case. All of them
+ * or none. Links, points and sign-ins hang off the id, so they do not change.
+ */
+export async function renamePax(db: Db, renames: { from: string; to: string }[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const { from, to } of renames) {
+      const [taken] = await tx.select({ name: pax.name }).from(pax).where(sql`lower(${pax.name}) = lower(${to}) and lower(${pax.name}) <> lower(${from})`);
+      if (taken) throw new Error(`Another PAX is already called ${taken.name}. Nobody was renamed.`);
+      const rows = await tx.update(pax).set({ name: to }).where(sql`lower(${pax.name}) = lower(${from})`).returning({ id: pax.id });
+      if (!rows.length) throw new Error(`No PAX is called ${from}. Nobody was renamed.`);
+    }
+  });
 }
