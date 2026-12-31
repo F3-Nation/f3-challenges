@@ -303,6 +303,18 @@ npm run -s organizer:add
 
 After an emailed code, an organizer with no passkey is asked to set one up, and can skip it. It can also be added under More, within a day of signing in. A device where a passkey has worked is asked for it as soon as the sign-in page opens, except right after Sign out. The emailed code keeps working. For a lost phone, sign in with a code and remove its passkey under More, which also signs out every other device. With no passkey saved, add one and remove it. A phone that still opens the organizer's email can ask for a new code, so lock that too.
 
+## Rename a PAX
+
+On the PAX's organizer page, or for several at once at a terminal with `DATABASE_URL` set for one command: `npx tsx scripts/rename-pax.ts`. It finds each PAX by the name they have now, and renames all of them or none. Links, points and sign-ins stay as they are. The Sheet follows at its next run.
+
+To approve it on a phone instead, follow "Add an organizer" with these two lines and this last command:
+
+```bash
+# database: <the database's host>
+# rename: <old name> -> <new name>; <old name> -> <new name>
+npx --no-install tsx scripts/rename-pax.ts
+```
+
 ## The Google Sheet
 
 With `sheet_id` in `stack.tfvars.json`, production copies the ledger to that Google Sheet every 30 minutes: one tab per active PAX, and Standings. New comments and replies are emailed to every organizer (`npm run organizer:add`), at most once an hour. The app never reads points back from the Sheet.
