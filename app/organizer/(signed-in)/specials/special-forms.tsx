@@ -247,6 +247,7 @@ type Typed = {
   from?: string;
   live?: boolean;
   weightLoss?: string;
+  dailyLimit?: string;
 };
 
 /**
@@ -287,6 +288,8 @@ export function SpecialForm({
   const live = typed.live ?? false;
   const savedLoss = String(special?.weightLoss ?? "");
   const weightLoss = typed.weightLoss ?? savedLoss;
+  const savedLimit = String(special?.dailyLimit ?? "");
+  const dailyLimit = typed.dailyLimit ?? savedLimit;
 
   const rules = (special?.rules ?? []).map((r) => ({ ...r, activityId: "" }));
   const ruleFrom = (day: string) => rulesOn(rules, day).get("");
@@ -405,6 +408,7 @@ export function SpecialForm({
     }
     if (fromOpening) out.set("fromOpening", "1");
     if (canWeigh && weightLoss.trim() !== savedLoss) send("weightLoss");
+    if (special && counter && dailyLimit.trim() !== savedLimit) send("dailyLimit");
     if (goingLive) out.set("live", "1");
     return saveSpecialAction(null, out);
   }
@@ -460,6 +464,25 @@ export function SpecialForm({
             </>
           ))}
         {counter && <TargetField id="special" value={target} set={set("target")} unit={unit} />}
+        {counter && special && (
+          <>
+            <label htmlFor="daily-limit" className={labelClass}>
+              Most that counts each day (optional)
+            </label>
+            <input
+              id="daily-limit"
+              name="dailyLimit"
+              inputMode="numeric"
+              aria-describedby="daily-limit-note"
+              value={dailyLimit}
+              onChange={(e) => set("dailyLimit")(e.target.value)}
+              className={field}
+            />
+            <p id="daily-limit-note" className="text-sm text-ink-muted">
+              For a challenge done day by day. PAX get a calendar to check off, and nothing over this carries to another day.
+            </p>
+          </>
+        )}
 
         <label htmlFor="points" className={labelClass}>
           {counter ? "Points when the target is reached" : "Points"}

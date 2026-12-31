@@ -18,6 +18,9 @@ export const CAP_COUNT_MESSAGE = `Enter how many times it counts, from 1 to ${CA
 export const UNIT_MESSAGE = `Enter the unit in letters, like miles, up to ${UNIT_MAX} characters.`;
 export const TARGET_MESSAGE = `Enter a target, a whole number from 1 to ${TARGET_MAX}.`;
 export const NO_TARGET_ON_TAP = "Only a challenge that adds up to a target has a target.";
+export const DAILY_LIMIT_MESSAGE = `Enter the most that counts each day, a whole number from 1 to ${TARGET_MAX}, or leave it empty.`;
+export const DAILY_LIMIT_PAID =
+  "A PAX already has the points for this one, so the daily limit cannot change. If that was a mistake, undo it on their page first.";
 export const WEIGHT_LOSS_MESSAGE = `Enter the pounds to lose, a whole number from 1 to ${WEIGHT_LOSS_MAX}, or leave it empty.`;
 export const WEIGHT_NEEDS_ONCE = "Weight tracking works only on a one-tap special that counts once per season, with no AO.";
 export const WEIGHT_NEEDS_NEW =

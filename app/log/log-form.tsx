@@ -18,13 +18,14 @@ import {
   type DayChoice,
   type LiveCredit,
   type LogLine,
+  type MonthDay,
 } from "@/app/lib/log-lines";
 import { NEW_DAY, type SeasonPhase } from "@/app/lib/dates";
 import { newRequestId } from "@/app/lib/request-id";
 import type { AwardProgress } from "@/app/lib/awards";
 import type { WeightLine } from "@/app/lib/weight-checks";
 import { NAV_AGAIN } from "@/app/nav";
-import { logActivity, logProgress } from "./actions";
+import { logActivity, logProgress, undoEntry } from "./actions";
 import { AoSheet } from "./ao-sheet";
 import { EntrySheet } from "./entry-sheet";
 import { Extras } from "./extras";
@@ -176,7 +177,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
       return false;
     }
     form.set("viewDay", view.viewDay);
-    const key = ["activityId", "aoId", "day", "note", "amount"].map((k) => field(form, k)).join("|");
+    const key = ["activityId", "aoId", "day", "note", "amount", "entryId"].map((k) => field(form, k)).join("|");
     // Try again sends the same form, which already carries its id.
     const id = field(form, "requestId") || (attempt.current?.key === key ? attempt.current.id : newRequestId());
     attempt.current = { key, id };
@@ -191,6 +192,25 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         ? setEntry((e) => e && { ...e, error: reason })
         : setNotice({ kind: "error", reason, viewDay: view.viewDay, retry });
     try {
+      if (form.has("entryId")) {
+        const result = await undoEntry(null, form);
+        if (result.ok) {
+          attempt.current = null;
+          holdUndo();
+          setSaid(`Undone ${field(form, "what")}. ${pointsText(result.total)}.`);
+          setNotice(result.awards ? { kind: "news", awards: result.awards } : null);
+          return true;
+        }
+        if (result.reason === NEW_DAY) {
+          view.newDay();
+          setNotice({ kind: "newDay" });
+        } else {
+          // Most often undone on another phone, so this page is behind.
+          router.refresh();
+          failed(result.reason);
+        }
+        return false;
+      }
       // A counter's form sends an amount; every other line is one tap.
       const result = form.has("amount") ? await logProgress(null, form) : await logActivity(null, form);
       if (result.ok) {
@@ -227,7 +247,7 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
   // the action ends.
   const [, act, saving] = useActionState(async (_: null, sent: Sent) => {
     // Emptied only after a save. A refused amount or note stays, to fix and send again.
-    if (await submit(sent)) sent.el.reset();
+    if (await submit(sent)) sent.el?.reset();
     return null;
   }, null);
   const dispatch = (sent: Sent) => {
@@ -247,6 +267,20 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
     dispatch({ form: new FormData(el), el });
   };
   const busy = saving || view.locked;
+
+  /** A tap on a day of a daily counter: finish it, or undo the last amount added there. */
+  const toggleDay = (line: LogLine, d: MonthDay) => {
+    if (d.done && justSaved.current) return false;
+    const form = new FormData();
+    form.set("activityId", line.id);
+    form.set("day", d.day);
+    if (d.done) {
+      form.set("entryId", d.undoId ?? "");
+      form.set("what", `${line.name}, ${d.day === today ? "today" : shortDay(d.day)}`);
+    } else form.set("amount", "rest");
+    dispatch({ form });
+    return true;
+  };
 
   const state = saving && sendingId === mainLine?.id ? "saving" : at;
   useEffect(() => {
@@ -336,6 +370,8 @@ export function LogForm({ lines, aos, recentAoIds, days, today, phase, lastDay, 
         awards={awards}
         weights={weights}
         copy={copy}
+        locked={view.locked}
+        onDay={toggleDay}
         busy={busy}
         saving={saving ? sendingId : ""}
         onSubmit={onSubmit}

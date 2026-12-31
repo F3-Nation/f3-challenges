@@ -8,7 +8,7 @@ import { amountWithUnit, counterNote } from "@/app/lib/log-lines";
 import { seasonToday } from "@/app/lib/log-view";
 import { currentPax } from "@/app/lib/pax-session";
 import { crossedTier } from "@/app/lib/path";
-import { addProgress, amountField } from "@/app/lib/progress";
+import { addProgress, amountOrRest } from "@/app/lib/progress";
 import { type AwardChanges, awardNet, awardsNotice, evaluateAwardsAfterLog, settleVoid } from "@/app/lib/awards";
 import { lostText } from "@/app/lib/weight-checks";
 import { deleteWeight, saveStart, saveWeight, type WeightResult } from "@/app/lib/weight";
@@ -30,7 +30,7 @@ const LogInput = z.object({
 });
 const ProgressInput = z.object({
   activityId: id("Pick a challenge."),
-  amount: amountField,
+  amount: amountOrRest,
   day: z.iso.date("Pick a date."),
   note: z.string().max(500, "Keep the note under 500 characters.").optional(),
   requestId: id("Reload the page and try again."),

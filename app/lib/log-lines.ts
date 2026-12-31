@@ -1,6 +1,6 @@
 // Pure helpers for the log screen. No database here, so the browser can import it.
 import { periodKey, type CapPeriod } from "./claim-key";
-import { addDays, editableWindow, weekStart, type SeasonDays } from "./dates";
+import { addDays, daysBetween, editableWindow, weekStart, type SeasonDays } from "./dates";
 
 /** One version of a line's rule: what it pays and how often, from `effectiveFrom`. */
 export type LineRule = {
@@ -14,6 +14,9 @@ export type LineRule = {
   seasonCap: number | null;
   target: number | null;
 };
+
+/** A PAX's live amounts on one day. `undoId` is the newest one they added themselves. */
+export type DayAmount = { day: string; amount: number; undoId: string | null };
 
 export type LogLine = {
   id: string;
@@ -32,6 +35,10 @@ export type LogLine = {
   /** A counter's unit, and how much this PAX has added. Null and 0 for the rest. */
   unit: string | null;
   soFar: number;
+  /** The most of one day that counts toward a counter's target. Null when all of it does. */
+  dailyLimit: number | null;
+  /** With a daily limit: what this PAX added on each day, oldest first. */
+  amounts: DayAmount[];
   /** An organizer took this counter's award away from this PAX, so it does not pay again. */
   awardRemoved: boolean;
   /** Every version of this line's rule. Read them for a day with `lineOn`. */
@@ -219,6 +226,61 @@ export function goalState(line: LogLine, live: LiveCredit[], day: string): GoalS
       ? `Pick a ${month} day to mark it`
       : `Pick a day from ${dates} to mark it`;
   return { kind: "other-day", dates, pick };
+}
+
+/** How long after its last day a daily counter stays in the open on the log page, to fill in days. */
+const CATCH_UP_DAYS = 7;
+
+/** Whether a counter is drawn as a calendar of days. One that asks for a note each time cannot be. */
+export const isDaily = (line: Pick<LogLine, "dailyLimit" | "noteRequired" | "to">, today: string) =>
+  line.dailyLimit !== null && !line.noteRequired && today <= addDays(line.to, CATCH_UP_DAYS);
+
+/** The one-tap amounts: a tenth and a quarter of the day, when those are whole numbers. */
+export const quickAmounts = (limit: number) => [limit / 10, limit / 4].filter(Number.isInteger);
+
+export type MonthDay = {
+  day: string;
+  amount: number;
+  /** open: may be tapped. later: not here yet. closed: outside the challenge. */
+  state: "open" | "later" | "closed";
+  done: boolean;
+  undoId: string | null;
+};
+export type Month = {
+  name: string;
+  /** Empty places before the first day, so it falls under its weekday. Weeks start on Monday. */
+  blanks: number;
+  days: MonthDay[];
+  /** How many of its days in the challenge are done, and how many there are. */
+  done: number;
+  of: number;
+  /** A day in the month before or after, when the challenge has days there. */
+  earlier: string | null;
+  later: string | null;
+};
+
+/** The month that holds `shown`, for a counter with a daily limit. */
+export function dailyMonth(line: Pick<LogLine, "from" | "to" | "amounts" | "dailyLimit">, shown: string, today: string): Month {
+  const first = `${shown.slice(0, 7)}-01`;
+  const next = `${addDays(first, 31).slice(0, 7)}-01`;
+  const at = new Map(line.amounts.map((a) => [a.day, a]));
+  const days: MonthDay[] = [];
+  for (let day = first; day < next; day = addDays(day, 1)) {
+    const mine = at.get(day);
+    const amount = mine?.amount ?? 0;
+    const state = day < line.from || day > line.to ? "closed" : day > today ? "later" : "open";
+    days.push({ day, amount, state, done: line.dailyLimit !== null && amount >= line.dailyLimit, undoId: mine?.undoId ?? null });
+  }
+  const own = days.filter((d) => d.state !== "closed");
+  return {
+    name: new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${first}T00:00:00Z`)),
+    blanks: daysBetween(weekStart(first), first),
+    days,
+    done: own.filter((d) => d.done).length,
+    of: own.length,
+    earlier: line.from < first ? addDays(first, -1) : null,
+    later: line.to >= next ? next : null,
+  };
 }
 
 export type StripDay = { day: string; state: "posted" | "none" | "closed" };

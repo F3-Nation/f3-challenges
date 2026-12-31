@@ -167,6 +167,8 @@ export const activity = pgTable(
     // On a one-tap line paid once a season: how many pounds a PAX loses to be
     // paid without tapping. null: no weight tracking. See app/lib/weight.ts.
     weightLoss: integer(),
+    // On a counter: the most of one day that counts toward the target. null: no limit.
+    dailyLimit: numeric({ mode: "number" }),
     sort: integer().notNull().default(0),
     // The organizer's press that made it, so a repeated press returns this one.
     requestId: text().unique("activity_request_unq"),
@@ -191,6 +193,7 @@ export const activity = pgTable(
       "activity_weight_loss_ck",
       sql`${t.weightLoss} is null or (${t.kind} = 'claim' and ${t.weightLoss} between 1 and 100)`,
     ),
+    check("activity_daily_limit_ck", sql`${t.dailyLimit} is null or (${t.kind} = 'counter' and ${t.dailyLimit} > 0)`),
   ],
 );
 

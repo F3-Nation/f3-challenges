@@ -107,7 +107,7 @@ A line:
 | `aoKind` | `any_post` or `outpost` if PAX pick an AO for this line, else `null` |
 | `isPost` | `true` if it counts as a post at an AO |
 | `noteRequired` | `true` if the PAX must add a note |
-| `unit` | A counter's unit, such as `steps`. Only on a counter |
+| `unit` | A counter's unit, such as `steps`. Only on a counter. The most that counts each day is set on the Specials page, not here |
 | `startsOn`, `endsOn` | Optional dates, both or neither, inside the season |
 | `rule` | `points`, how many times (`capCount`) per `capPeriod` (`day`, `week`, `month` or `season`), `perAo` to count each AO on its own, `seasonCap` for a limit across the season, and `target` for a counter (required on a counter, refused on anything else). A published line needs a rule |
 | `award` | Optional, on a `kind: "award"` line: what an automatic award looks for (below) |

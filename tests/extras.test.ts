@@ -13,7 +13,7 @@ const rule = (more: Partial<LineRule> = {}): LineRule =>
 const line = (id: string, rules: LineRule[], more: Partial<LogLine> = {}): LogLine =>
   ({
     id, slug: id, name: `Fake ${id}`, hint: "", section: "core", kind: "claim", aoKind: null, isPost: false,
-    noteRequired: false, unit: null, soFar: 0, awardRemoved: false, from: "2027-01-01", to: "2027-03-31", rules: rules.map((r) => ({ ...r, activityId: id })), ...more,
+    noteRequired: false, unit: null, soFar: 0, dailyLimit: null, amounts: [], awardRemoved: false, from: "2027-01-01", to: "2027-03-31", rules: rules.map((r) => ({ ...r, activityId: id })), ...more,
   });
 const credit = (activityId: string, day: string, aoId: string | null = null): LiveCredit => ({
   id: `${activityId}-${day}-${aoId}`, activityId, aoId, day, isPost: false, source: "pax", points: 3,
@@ -26,7 +26,7 @@ function words(lines: LogLine[], live: LiveCredit[], { day = "2027-01-07", place
   const html = renderToStaticMarkup(
     createElement(Extras, {
       lines, live, day, place, today: "2027-01-07", from: "2027-01-01", endsOn: "2027-03-31", aos: [north, ao("south")],
-      awards: null, weights, copy: { moreWays: "More", moreWaysList: "And more", goals: "Goals" }, busy: false, saving: "",
+      awards: null, weights, copy: { moreWays: "More", moreWaysList: "And more", goals: "Goals" }, locked: false, onDay: () => true, busy: false, saving: "",
       onSubmit: none, onPickAo: none, onOpenEntry: none, onWeigh: none, onUndone: none, ignoreUndo: () => false,
     }),
   );
@@ -46,6 +46,24 @@ describe("the rows under the main button", () => {
     expect(words(weekly, live)).toContain("Logged Mon, Jan 4");
     // The week before is open.
     expect(words(weekly, live, { day: "2027-01-02" })).not.toContain("Logged");
+  });
+
+  it("draw a daily counter in the open until a week after its last day, then fold it with the goals", () => {
+    const counter = (to: string) =>
+      line("burn", [rule({ capPeriod: "season", points: 10, target: 700 })], {
+        kind: "counter", unit: "reps", dailyLimit: 100, soFar: 160, to,
+        amounts: [{ day: "2027-01-01", amount: 100, undoId: "a" }, { day: "2027-01-07", amount: 60, undoId: "b" }],
+      });
+    const open = words([counter("2027-01-31")], []);
+    expect(open).toContain("Today: 60 of 100 reps");
+    expect(open).toContain("+10 +25 Other Finish day");
+    expect(open).toContain("January: 1 of 31 days done");
+    expect(open).not.toContain("Goals");
+    // Over, but still open to check off. No amount can go on a day after it.
+    const over = words([counter("2027-01-02")], []);
+    expect(over).toContain("January: 1 of 2 days done");
+    expect(over).not.toContain("Finish day");
+    expect(words([{ ...counter("2026-12-30"), from: "2026-12-01" }], [])).toContain("Goals");
   });
 
   it("count only the picked AO where the limit is per AO", () => {

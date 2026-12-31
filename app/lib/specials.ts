@@ -1,12 +1,14 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/db/client";
 import { activity, activityRule, ledgerEntry, season, weighIn } from "@/db/schema";
-import { addDays, isRealDate, localToday } from "./dates";
+import { addDays, daysBetween, isRealDate, localToday } from "./dates";
 import { newId } from "./ids";
-import { longDay, rulesOn } from "./log-lines";
+import { notVoided } from "./ledger";
+import { amountText, amountWithUnit, longDay, rulesOn } from "./log-lines";
 import {
   ALREADY_LOGGED,
   checkRule,
+  DAILY_LIMIT_PAID,
   HINT_MAX,
   NAME_MAX,
   NO_TARGET_ON_TAP,
@@ -410,7 +412,7 @@ export async function setKind(
       if (input.kind !== "claim" && found.a.weightLoss !== null) return no(WEIGHT_NEEDS_ONCE);
       await tx
         .update(activity)
-        .set({ kind: input.kind, unit, updatedBy: input.actor, updatedAt: new Date() })
+        .set({ kind: input.kind, unit, ...(input.kind === "claim" && { dailyLimit: null }), updatedBy: input.actor, updatedAt: new Date() })
         .where(eq(activity.id, found.a.id));
       return { ok: true };
     });
@@ -447,6 +449,43 @@ export async function setWeightLoss(
     await tx
       .update(activity)
       .set({ weightLoss: input.pounds, updatedBy: input.actor, updatedAt: new Date() })
+      .where(eq(activity.id, a.id));
+    return { ok: true };
+  });
+}
+
+/**
+ * The most of one day that counts toward a counter's target, or null for all of
+ * it. Amounts already logged keep their day, so a new limit applies to those
+ * days too. It cannot change once a PAX has been paid, because that could leave
+ * them paid below the target.
+ */
+export async function setDailyLimit(
+  db: Db | Tx,
+  input: { activityId: string; limit: number | null; actor: string },
+): Promise<SpecialResult> {
+  return db.transaction(async (tx) => {
+    const found = await lockActivity(tx, input.activityId);
+    if (!found) return no("That challenge is not here.");
+    const { a, s } = found;
+    if (a.dailyLimit === input.limit) return { ok: true };
+    if (a.kind !== "counter") return no("Only a challenge that adds up to a target has a daily limit.");
+    const [paid] = await tx
+      .select({ id: ledgerEntry.id })
+      .from(ledgerEntry)
+      .where(and(eq(ledgerEntry.activityId, a.id), eq(ledgerEntry.kind, "credit"), notVoided))
+      .limit(1);
+    if (paid) return no(DAILY_LIMIT_PAID);
+    if (input.limit !== null) {
+      const days = daysBetween(a.startsOn ?? s.startsOn, a.endsOn ?? s.endsOn) + 1;
+      const most = input.limit * days;
+      const rules = await tx.select({ target: activityRule.target }).from(activityRule).where(eq(activityRule.activityId, a.id));
+      if (rules.some((r) => r.target !== null && r.target > most))
+        return no(`At ${amountWithUnit(input.limit, a.unit)} a day, ${days} days reach ${amountText(most)} at most, below the target.`);
+    }
+    await tx
+      .update(activity)
+      .set({ dailyLimit: input.limit, updatedBy: input.actor, updatedAt: new Date() })
       .where(eq(activity.id, a.id));
     return { ok: true };
   });

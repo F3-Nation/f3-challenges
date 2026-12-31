@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db/client";
 import { activity, activityRule, ao, ledgerEntry, type Tier } from "@/db/schema";
 import { editableWindow, lastLoggableDay, localToday, seasonPhase, type SeasonPhase } from "./dates";
 import { newestFirst, notVoided, totals } from "./ledger";
 import { wingFill } from "./path";
-import { awardTakenBy } from "./progress";
+import { awardTakenBy, loadAmounts } from "./progress";
 import { region } from "./region";
 import {
   amountWithUnit,
@@ -133,26 +133,14 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       )
       .orderBy(desc(ledgerEntry.activityDate), desc(ledgerEntry.createdAt)),
     totals(db, s.id, [paxId]),
-    // How much this PAX has added to each counter. Postgres adds, so decimals stay exact.
-    db
-      .select({ activityId: ledgerEntry.activityId, sum: sql<string>`sum(${ledgerEntry.quantity})::text` })
-      .from(ledgerEntry)
-      .where(
-        and(
-          eq(ledgerEntry.paxId, paxId),
-          eq(ledgerEntry.seasonId, s.id),
-          eq(ledgerEntry.kind, "progress"),
-          notVoided,
-        ),
-      )
-      .groupBy(ledgerEntry.activityId),
+    loadAmounts(db, paxId, s.id),
     // Counters whose award an organizer took away from this PAX.
     db
       .selectDistinct({ activityId: ledgerEntry.activityId })
       .from(ledgerEntry)
       .where(and(awardTakenBy(paxId), eq(ledgerEntry.seasonId, s.id))),
   ]);
-  const soFar = new Map(amounts.map((r) => [r.activityId, Number(r.sum)]));
+  const soFar = new Map(amounts.map((r) => [r.activityId, r.soFar]));
   const removed = new Set(taken.map((r) => r.activityId));
 
   // Every version of each line's rule up to the newest day a PAX may pick. The
@@ -198,6 +186,8 @@ export async function loadLogView(db: Db, paxId: string, now = new Date()): Prom
       to,
       unit: a.unit,
       soFar: soFar.get(a.id) ?? 0,
+      dailyLimit: a.dailyLimit,
+      amounts: a.dailyLimit === null ? [] : amounts.flatMap((r) => (r.activityId === a.id ? [{ day: r.day, amount: r.amount, undoId: r.undoId }] : [])),
       awardRemoved: a.kind === "counter" && removed.has(a.id),
       rules: own,
     });
