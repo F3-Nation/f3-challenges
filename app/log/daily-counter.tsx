@@ -8,7 +8,6 @@ import {
   dailyMonth,
   lineNewest,
   lineOn,
-  longDay,
   progressText,
   quickAmounts,
   shortDay,
@@ -69,7 +68,7 @@ export function DailyCounter({
   const done = tapped[day] ?? amount >= limit;
   const when = day === today ? "today" : shortDay(day);
   const move = (label: string, to: string | null) => (
-    <button type="button" onClick={() => setShown(to)} disabled={!to} className={`${MOVE} ${to ? "" : "invisible"}`}>
+    <button type="button" aria-label={`${label} month of ${line.name}`} onClick={() => setShown(to)} disabled={!to} className={`${MOVE} ${to ? "" : "invisible"}`}>
       {label}
     </button>
   );
@@ -161,6 +160,7 @@ export function DailyCounter({
       <ol className="mt-1 grid grid-cols-7 gap-1">
         {month.days.map((d, i) => {
           const full = tapped[d.day] ?? d.done;
+          const part = !full && d.amount > 0 && d.state === "open";
           const state = full ? "done" : d.amount > 0 ? `${amountText(d.amount)} of ${amountWithUnit(limit, line.unit)}` : "not done";
           return (
             <li key={d.day} style={i === 0 ? { gridColumnStart: month.blanks + 1 } : undefined}>
@@ -168,7 +168,8 @@ export function DailyCounter({
                 type="button"
                 aria-pressed={full}
                 aria-current={d.day === today ? "date" : undefined}
-                aria-label={`${longDay(d.day)}, ${d.state === "open" ? state : "not open"}`}
+                // Starts with the number on the button, so voice control finds it.
+                aria-label={`${Number(d.day.slice(8))} ${month.name}, ${d.state === "open" ? state : "not open"}`}
                 // One an organizer logged has nothing of the PAX's own to undo.
                 disabled={locked || d.state !== "open" || (d.done && !d.undoId)}
                 onClick={() => {
@@ -179,9 +180,9 @@ export function DailyCounter({
                 }}
                 className="flex min-h-12 w-full flex-col items-center justify-center rounded-lg border border-line-strong text-sm font-semibold font-stretch-condensed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-[current=date]:border-2 aria-[current=date]:border-ink aria-pressed:bg-chip aria-pressed:text-on-chip disabled:not-aria-pressed:border-transparent disabled:not-aria-pressed:text-ink-muted"
               >
-                <span className="leading-tight">{Number(d.day.slice(8))}</span>
-                <span className="grid h-5 place-items-center leading-tight">
-                  {full ? <Check size={16} weight="bold" aria-hidden /> : d.amount > 0 && d.state === "open" ? amountText(d.amount) : ""}
+                <span className={`leading-tight ${part ? "font-normal text-ink-muted" : ""}`}>{Number(d.day.slice(8))}</span>{" "}
+                <span className="grid h-5 place-items-center font-bold leading-tight">
+                  {full ? <Check size={16} weight="bold" aria-hidden /> : part ? amountText(d.amount) : ""}
                 </span>
               </button>
             </li>

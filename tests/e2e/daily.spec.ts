@@ -1,8 +1,11 @@
 import { addDays, localToday } from "@/app/lib/dates";
-import { longDay } from "@/app/lib/log-lines";
 import { addOrganizer, BEHIND, clearOfTurn, MAIN, run, setZone } from "./db";
 import { expect, signIn, signInOrganizer, test } from "./fixtures";
 import { said, sheet } from "./log-page";
+
+/** The start of a day's name on the calendar, such as "4 January, ". */
+const dayName = (day: string) =>
+  `${Number(day.slice(8))} ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`))}, `;
 
 test("an organizer sets a daily limit, and a PAX logs today, checks off past days and undoes one", async ({ page, browser, baseURL }, testInfo) => {
   // The two browsers share one database, so each makes its own challenge.
@@ -40,7 +43,7 @@ test("an organizer sets a daily limit, and a PAX logs today, checks off past day
   const pax = await phone.newPage();
   await signIn(pax, process.env.E2E_TOKEN_MAIN);
   const box = pax.getByRole("region", { name });
-  const dayButton = (day: string) => box.getByRole("button", { name: new RegExp(`^${longDay(day)}, `) });
+  const dayButton = (day: string) => box.getByRole("button", { name: new RegExp(`^${dayName(day)}`) });
   await expect(box).toContainText("Today: 0 of 100 merkins");
   const finish = box.getByRole("button", { name: `Finish day for ${name}, today` });
   const ten = box.getByRole("button", { name: `+10, add 10 merkins to ${name}, today` });
@@ -79,9 +82,14 @@ test("an organizer sets a daily limit, and a PAX logs today, checks off past day
   await pax.waitForTimeout(1_100);
   await box.getByRole("button", { name: /^Undo the last amount/ }).click();
   await expect(box).toContainText("Today: 60 of 100 merkins");
-  await expect(dayButton(today)).toHaveAccessibleName(`${longDay(today)}, 60 of 100 merkins`);
+  await expect(dayButton(today)).toHaveAccessibleName(`${dayName(today)}60 of 100 merkins`);
   expect(await pax.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await pax.setViewportSize({ width: 320, height: 700 });
+  expect(await pax.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await dayButton(start).boundingBox())!.width).toBeGreaterThanOrEqual(34);
   await phone.close();
+  // The other specs count the page's days and buttons.
+  await run(MAIN, "update activity set status = 'retired' where name = $1", [name]);
 });
 
 test("a tap on a day that does not save leaves it unchecked and says so", async ({ page }, testInfo) => {
@@ -95,7 +103,7 @@ test("a tap on a day that does not save leaves it unchecked and says so", async 
   await run(MAIN, "update activity set status = 'published', daily_limit = 100 where id = $1", [id]);
   try {
     await signIn(page, process.env.E2E_TOKEN_MAIN);
-    const day = page.getByRole("region", { name }).getByRole("button", { name: new RegExp(`^${longDay(today)}, `) });
+    const day = page.getByRole("region", { name }).getByRole("button", { name: new RegExp(`^${dayName(today)}`) });
     await expect(day).toHaveAttribute("aria-pressed", "false");
     await page.context().setOffline(true);
     await day.click();
