@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Shows or sets which feature flags are on (docs/runbook.md, Feature flags).
-#   npm run flags -- staging
-#   npm run flags -- prod set "new-board:organizers flag-check"
-#   npm run flags -- prod set none
+#   npm run site -- staging flags
+#   npm run site -- prod flags set "new-board:organizers flag-check"
+#   npm run site -- prod flags set none
 # Setting restarts the app, which takes about a minute and drops no requests.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 env="${1:-}"
-usage() { echo 'usage: npm run flags -- staging|prod [set "flag flag:organizers flag:<PAX id>,<PAX id>" | set none]' >&2; exit 2; }
+usage() { echo 'usage: npm run site -- staging|prod flags [set "flag flag:organizers flag:<PAX id>,<PAX id>" | set none]' >&2; exit 2; }
 case "$env" in staging|prod) ;; *) usage ;; esac
 # The restart at the end uses the same pulled files.
 tmp="$(mktemp -d)"

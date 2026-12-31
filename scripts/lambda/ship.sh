@@ -20,9 +20,7 @@ commit="$(cat out/commit.txt)"
 pin="$(cat out/config.txt)"
 
 bucket="$REGION_NAME-assets-$env-$REGION_ACCOUNT"
-dist="$(aws cloudfront list-distributions \
-  --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '$REGION_DOMAIN')].Id | [0]" --output text)"
-[ -n "$dist" ] && [ "$dist" != "None" ] || { echo "No distribution for $REGION_DOMAIN." >&2; exit 1; }
+dist="$(bash scripts/lambda/distribution.sh)"
 
 # The pin goes up before the code, so a version never names one that is not there.
 config="${REGION_CONFIG#s3://}"

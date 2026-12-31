@@ -23,9 +23,9 @@ export type Io = {
 };
 
 export const USAGE = [
-  "npm run copy:get -- staging|prod|defaults <new file>",
-  "npm run copy:publish -- staging|prod <file>",
-  "npm run copy:rollback -- staging|prod [version id]",
+  "npm run site -- <staging|prod> text get|defaults <new file>",
+  "npm run site -- <staging|prod> text publish <file>",
+  "npm run site -- <staging|prod> text rollback [version id]",
 ].join("\n       ");
 
 const Versions = z.object({
@@ -57,17 +57,41 @@ async function withTempFile<T>(work: (path: string) => Promise<T>): Promise<T> {
   }
 }
 
-/** The file's text, or null when nothing is published. */
-function download({ s3 }: Bucket, version?: string): Promise<string | null> {
+const Got = z.object({ ETag: z.string() });
+type Published = { text: string; etag: string };
+
+/** The file's text and S3's mark for it, or null when nothing is published. */
+function download({ s3 }: Bucket, version?: string): Promise<Published | null> {
   return withTempFile(async (path) => {
+    let got: string;
     try {
-      await s3("get-object", "--key", COPY_KEY, ...(version ? ["--version-id", version] : []), path);
+      got = await s3("get-object", "--key", COPY_KEY, ...(version ? ["--version-id", version] : []), path);
     } catch (e) {
       if (!version && String(e).includes("(NoSuchKey)")) return null;
       throw e;
     }
-    return readFile(path, "utf8");
+    return { text: await readFile(path, "utf8"), etag: Got.parse(JSON.parse(got)).ETag };
   });
+}
+
+/**
+ * The line `get` adds to a saved file: the environment and the version it came
+ * from. `publish` uses it to refuse a file that is older than what is live, and
+ * takes it off. A file without it is compared with what is live at that moment.
+ */
+const FROM = "savedFrom";
+const markOf = (env: Env, now: Published | null) => `${env} ${now?.etag.replaceAll('"', "") ?? "nothing"}`;
+
+function splitMark(json: string): { mark: string | null; json: string } {
+  let file: unknown;
+  try {
+    file = JSON.parse(json);
+  } catch {
+    return { mark: null, json }; // readCopy says what is wrong
+  }
+  if (typeof file !== "object" || file === null || !(FROM in file)) return { mark: null, json };
+  const { [FROM]: mark, ...copy } = file;
+  return { mark: String(mark), json: JSON.stringify(copy) };
 }
 
 /** Stops on a name the app would ignore, which is nearly always a typo. */
@@ -87,28 +111,35 @@ export function diffCopy(from: SiteCopy, to: SiteCopy): string[] {
     .flatMap(([name, value]) => [name, `  - ${String(before.get(name))}`, `  + ${String(value)}`]);
 }
 
-const asFile = (copy: SiteCopy) => `${JSON.stringify(copy, null, 2)}\n`;
+const asFile = (copy: SiteCopy, mark?: string) => `${JSON.stringify(mark ? { [FROM]: mark, ...copy } : copy, null, 2)}\n`;
 
-/** Shows what changes, asks for prod, writes, and reads it back. */
-async function put(env: Env, bucket: Bucket, copy: SiteCopy, io: Io): Promise<void> {
+const stale = (env: Env) =>
+  new Error(`The text on ${env} changed after you saved your file. Nothing was written. Get it again into a new file and redo your change.`);
+
+/** Shows what changes, asks for prod, writes, and reads it back. Returns what is live then. */
+async function put(env: Env, bucket: Bucket, copy: SiteCopy, io: Io, mark: string | null = null): Promise<Published | null> {
   const versioning = await bucket.s3("get-bucket-versioning");
   if (!versioning.includes('"Enabled"'))
     throw new Error(`${bucket.bucket} keeps no earlier versions, so this could not be undone. Apply the ${env} Terraform first.`);
 
   const now = await download(bucket);
+  if (mark?.startsWith(`${env} `) && mark !== markOf(env, now)) throw stale(env);
   let shown = DEFAULT_COPY;
   let broken = false;
   if (now === null) io.print(`Nothing is published on ${env} yet. Compared with the text in the code:`);
   else
     try {
-      shown = readCopy(now);
+      shown = readCopy(now.text);
       io.print(`Compared with what is published on ${env}:`);
     } catch (e) {
       broken = true;
       io.print(`The file on ${env} is broken (${(e as Error).message}). Compared with the text in the code:`);
     }
   const changes = diffCopy(shown, copy);
-  if (!changes.length && !broken) return io.print("No change. Nothing was written.");
+  if (!changes.length && !broken) {
+    io.print("No change. Nothing was written.");
+    return now;
+  }
   for (const line of changes.length ? changes : ["(the same text)"]) io.print(line);
 
   if (env === "prod") await io.confirm(`Writing to ${bucket.bucket}. Type that bucket: `, bucket.bucket);
@@ -116,27 +147,44 @@ async function put(env: Env, bucket: Bucket, copy: SiteCopy, io: Io): Promise<vo
   const body = asFile(copy);
   await withTempFile(async (path) => {
     await writeFile(path, body);
-    await bucket.s3("put-object", "--key", COPY_KEY, "--body", path, "--content-type", "application/json");
+    // S3 itself refuses if someone published since the comparison above.
+    const only = now ? ["--if-match", now.etag] : ["--if-none-match", "*"];
+    try {
+      await bucket.s3("put-object", "--key", COPY_KEY, "--body", path, "--content-type", "application/json", ...only);
+    } catch (e) {
+      if (/PreconditionFailed|ConditionalRequestConflict/.test(String(e))) throw stale(env);
+      throw e;
+    }
   });
-  if ((await download(bucket)) !== body) throw new Error("What S3 holds now is not what was written. Someone else may have published.");
-  io.print(`Published to ${env}. Pages show it in about a minute. To undo: npm run copy:rollback -- ${env}`);
+  const live = await download(bucket);
+  if (live?.text !== body) throw new Error("What S3 holds now is not what was written. Someone else may have published.");
+  io.print(`Published to ${env}. Pages show it in about a minute. To undo: npm run site -- ${env} text rollback`);
+  return live;
 }
 
 async function get(env: Env | "defaults", file: string, io: Io): Promise<void> {
   const now = env === "defaults" ? null : await download(await openBucket(env, io));
+  const mark = env === "defaults" ? undefined : markOf(env, now);
   // wx: never replaces a file someone is editing.
-  await writeFile(file, asFile(now === null ? DEFAULT_COPY : readCopy(now)), { flag: "wx" });
+  await writeFile(file, asFile(now === null ? DEFAULT_COPY : readCopy(now.text), mark), { flag: "wx" });
   io.print(`Saved ${now === null ? "the text in the code" : `what is published on ${env}`} to ${file}`);
 }
 
 async function publish(env: Env, file: string, io: Io): Promise<void> {
   let copy: SiteCopy;
+  let mark: string | null;
+  let text: string;
   try {
-    copy = checkFile(await readFile(file, "utf8"));
+    text = await readFile(file, "utf8");
+    const given = splitMark(text);
+    mark = given.mark;
+    copy = checkFile(given.json);
   } catch (e) {
     throw new Error(`${file}: ${(e as Error).message}. Nothing was changed.`);
   }
-  await put(env, await openBucket(env, io), copy, io);
+  const live = await put(env, await openBucket(env, io), copy, io, mark);
+  // The file is now what is live, so the next edit can start from it, unless it was edited meanwhile.
+  if (mark?.startsWith(`${env} `) && (await readFile(file, "utf8")) === text) await writeFile(file, asFile(copy, markOf(env, live)));
 }
 
 /** Publishes an earlier version again: the one before this, or the one named. */
@@ -152,12 +200,12 @@ async function rollback(env: Env, version: string | undefined, io: Io): Promise<
     throw new Error(
       version
         ? `No version ${version} on ${env}.`
-        : `No earlier version on ${env}. For the text in the code: npm run copy:get -- defaults <new file>, then publish it.`,
+        : `No earlier version on ${env}. For the text in the code: npm run site -- ${env} text defaults <new file>, then publish it.`,
     );
   io.print(`Going back to ${target.VersionId}, from ${target.LastModified}.`);
   const earlier = await download(bucket, target.VersionId);
   if (earlier === null) throw new Error(`Version ${target.VersionId} is gone from ${env}.`);
-  await put(env, bucket, readCopy(earlier), io);
+  await put(env, bucket, readCopy(earlier.text), io);
 }
 
 export async function run(args: string[], io: Io): Promise<void> {

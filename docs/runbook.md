@@ -1,5 +1,7 @@
 # Runbook
 
+`npm run site -- <staging|prod> <command>` runs the common jobs: status, logs, site text, cache, rollback, restart, flags, region files and deploys. Run it with no command for the list. This file has the reasons, and the jobs a person does by hand.
+
 Steps for the people who run a region's challenge. This file holds no secrets and no PAX data, and no region's names: commands use the shell variables below, so they paste once you have set them. A region keeps its own calendar and real names in private notes (`config/<env>/notes/` in its bucket, never bundled). The first-time setup is in `docs/new-region.md`, and every region file is in `docs/region-files.md`.
 
 Set these in the shell before any command here. They come from your `stack.tfvars.json`. `scripts/region/env.sh` sets the first four for the deploy scripts, and these commands need them in your own shell:
@@ -305,7 +307,7 @@ After an emailed code, an organizer with no passkey is asked to set one up, and 
 
 ## Rename a PAX
 
-On the PAX's organizer page, or for several at once at a terminal with `DATABASE_URL` set for one command: `npx tsx scripts/rename-pax.ts`. It finds each PAX by the name they have now, and renames all of them or none. Links, points and sign-ins stay as they are. The Sheet follows at its next run.
+On the PAX's organizer page, or for several at once at a terminal: `npm run site -- prod rename`. It finds each PAX by the name they have now, and renames all of them or none. Links, points and sign-ins stay as they are. The Sheet follows at its next run.
 
 To approve it on a phone instead, follow "Add an organizer" with these two lines and this last command:
 
@@ -394,7 +396,7 @@ For prod it deploys only the merged `origin/main`, from a clean worktree pinned 
 What reached prod is deploy.sh's last line and the version list, where each version's description is its commit and config pin:
 
 ```bash
-aws lambda list-versions-by-function --function-name "$APP" --query 'Versions[].[Version,Description]' --output text
+npm run site -- prod status
 ```
 
 A branch goes only to staging, built with the files in `config/staging/`:
@@ -421,15 +423,15 @@ Run that in a subshell or a new terminal, because `env.sh` closes the shell when
 Names, words, pictures, F3 ids and the backup form link are not in this repo. `region/` and `public/region/` here are a made-up example. The real files are in S3 under `config/staging/` and `config/prod/`, and a deploy builds them in. To change one, pull, edit, push to staging, deploy staging and look, then do the same for prod:
 
 ```bash
-npx tsx scripts/region/config.ts pull prod ~/region-prod     # a new folder outside the repo
-npx tsx scripts/region/config.ts push prod ~/region-prod     # checks it and shows each change
+npm run site -- prod files pull ~/region-prod     # a new folder outside the repo
+npm run site -- prod files push ~/region-prod     # checks it and shows each change
 ```
 
 Nothing changes on the site until the next deploy.
 
 ### Scripts that need the region's files
 
-`scripts/roster.ts`, `npm run import:aos` and the `copy:` commands stop in a plain checkout, because it holds the example. Run them from a throwaway worktree with the region's files over it:
+`scripts/roster.ts` and `npm run import:aos` stop in a plain checkout, because it holds the example. Run them from a throwaway worktree with the region's files over it:
 
 ```bash
 git fetch origin
@@ -451,12 +453,12 @@ A flag hides unfinished work, so it can merge and reach prod switched off. Every
 | Who sees it | How |
 |---|---|
 | One device | Open any page with `?flag=new-board`. `?flag=-new-board` turns it off there, and `?flag=none` stops. A bar shows while it lasts, up to 30 days |
-| Organizers | `npm run flags -- prod set "new-board:organizers"` |
-| Some PAX | `npm run flags -- prod set "new-board:<PAX id>,<PAX id>"`. The id is in the address of the PAX's organizer page |
-| Everyone | `npm run flags -- prod set "new-board"` |
-| Nobody | Leave it out, or `npm run flags -- prod set none` |
+| Organizers | `npm run site -- prod flags set "new-board:organizers"` |
+| Some PAX | `npm run site -- prod flags set "new-board:<PAX id>,<PAX id>"`. The id is in the address of the PAX's organizer page |
+| Everyone | `npm run site -- prod flags set "new-board"` |
+| Nobody | Leave it out, or `npm run site -- prod flags set none` |
 
-- `set` replaces the whole list, so name every flag that should stay on. `npm run flags -- prod` shows it. It takes effect in about a minute, with no deploy. For staging, say `staging`.
+- `set` replaces the whole list, so name every flag that should stay on. `npm run site -- prod flags` shows it. It takes effect in about a minute, with no deploy. For staging, say `staging`.
 - The installed app keeps its own cookies, so `?flag=` in a browser does not reach it. Use a PAX id for that.
 - Anyone can read flag names in this public repo and try them. Use `link: false` for anything that writes points or shows what a stranger should not see.
 - The nightly jobs are nobody's device, so for them only "Everyone" counts.
@@ -471,24 +473,18 @@ The opening page, and the headings and help text on /log, /me and /scorecard, ca
 - Deploys never touch the file. The bucket keeps earlier versions; the script refuses to write until Terraform has turned that on.
 - The file is public text: no PAX data.
 
-Publish to staging, look at it, then publish the same file to prod. The script shows each change, and for prod a person types the bucket name back. Run each from a worktree that holds that environment's files (see "Scripts that need the region's files"): `staging` files for a `staging` command, `prod` files for a `prod` one. The script stops when they do not match.
+Publish to staging, look at it, then publish the same file to prod. Each publish shows every change, and for prod a person types the bucket name back.
 
 ```bash
-aws sso login
-npm run copy:get -- prod ~/site-copy.json          # what shows now; it never replaces a file
-npm run copy:publish -- staging ~/site-copy.json   # after editing it
-npm run copy:publish -- prod ~/site-copy.json
+npm run site -- prod text get ~/site-copy.json          # what shows now; it never replaces a file
+npm run site -- staging text publish ~/site-copy.json   # after editing it
+npm run site -- prod text publish ~/site-copy.json
+npm run site -- prod text rollback [version id]         # the version before this one, or one it lists
 ```
 
-To roll back to the version before this one, or to one from the list it prints:
-
-```bash
-npm run copy:rollback -- prod [version id]
-```
-
-A rollback publishes the earlier text as a new version, so running it twice returns to the version you just left. To go further back, name a version id. The first publish has nothing earlier to roll back to: publish the built-in text instead.
-
-To return to the built-in text, save it with `npm run copy:get -- defaults ~/defaults.json` and publish that file.
+- The first line of a saved file, `savedFrom`, names the version it came from. If someone has published there since, publishing the file stops and writes nothing: get the text again and redo the change.
+- A rollback publishes the earlier text as a new version, so running it twice returns to the version you just left.
+- To return to the built-in text, save it with `npm run site -- prod text defaults ~/defaults.json` and publish that file.
 
 ## Migrations
 
@@ -521,7 +517,7 @@ The nightly backup reads `BACKUP_DATABASE_URL` and `OPS_SECRET` at each run. To 
 read -rs v    # paste the value; nothing echoes
 aws ssm put-parameter --name /$REGION_NAME/$REGION_ENV/<NAME> --type SecureString --overwrite --value "$v" --query Version --output text
 unset v
-bash scripts/lambda/restart.sh prod
+npm run site -- prod restart
 ```
 
 ## Alerts
@@ -542,18 +538,15 @@ aws sns publish --topic-arn "$topic" --subject "Alert test" --message "Test of t
 
 ## Rollback
 
-For a bad deploy, at any time. Both hostnames stay up. If the last good version is older than the Google Sheet copy, disable the `$APP-sheet` schedule too. Find the last good version in the version list (see "Deploy"), then:
+For a bad deploy, at any time. Both hostnames stay up. If the last good version is older than the Google Sheet copy, disable the `$APP-sheet` schedule too. Find the last good version with `status`, then:
 
 ```bash
-curl -s -o /tmp/$APP-good.zip "$(aws lambda get-function --function-name "$APP" --qualifier <version> --query Code.Location --output text)"
-aws lambda update-function-code --function-name "$APP" --zip-file fileb:///tmp/$APP-good.zip
-aws lambda wait function-updated --function-name "$APP"
-aws lambda publish-version --function-name "$APP" --description "rollback to <version>"
+npm run site -- prod rollback <version>
 ```
 
-Run these with the deploy lock, so no deploy starts in between: save them as a file outside the repo, with the version filled in, then `bash scripts/region/lock.sh "$REGION_NAME" "$REGION_ENV" bash -e <that file>`. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
+It holds the deploy lock, and on prod a person types the site's name back. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
 
-If only a region file is bad, deploy the earlier files with the same code: `bash scripts/deploy.sh prod --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
+If only a region file is bad, deploy the earlier files with the same code: `npm run site -- prod deploy --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
 
 After a bad code change, revert it on `main` by PR before the next deploy.
 
