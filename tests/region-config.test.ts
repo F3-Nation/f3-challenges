@@ -190,6 +190,37 @@ describe("check on a folder", () => {
     expect((await checkFolder(dir)).join("\n")).toContain("public/opening.jpg: is 1024 x 1536, and must be 500 x 700");
   });
 
+  it("wants a video at the size the install page holds for it", async () => {
+    const box = (type: string, ...body: Buffer[]) => {
+      const all = Buffer.concat(body);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(all.length + 8);
+      head.write(type, 4, "latin1");
+      return Buffer.concat([head, all]);
+    };
+    const track = (w: number, h: number, turned = false) => {
+      const b = Buffer.alloc(84);
+      b.writeInt32BE(turned ? 0 : 0x10000, 40);
+      b.writeUInt32BE(w * 0x10000, 76);
+      b.writeUInt32BE(h * 0x10000, 80);
+      return box("trak", box("tkhd", b));
+    };
+    // The sound track comes first and has no size.
+    const video = (...of: Parameters<typeof track>) => Buffer.concat([box("ftyp", Buffer.from("mp42")), box("mdat", Buffer.alloc(9)), box("moov", track(0, 0), track(...of))]);
+    const dir = folder("videos");
+    const check = async (ios: Buffer, android: Buffer) => {
+      writeFileSync(join(dir, "public/install-ios.mp4"), ios);
+      writeFileSync(join(dir, "public/install-android.mp4"), android);
+      return (await checkFolder(dir)).filter((e) => e.includes("install-"));
+    };
+    expect(await check(video(720, 1710), video(1744, 720, true))).toEqual([]);
+    expect(await check(video(1080, 1920), video(720, 1710))).toEqual([
+      "public/install-ios.mp4: is 1080 x 1920, and must be 720 x 1710.",
+      "public/install-android.mp4: is 720 x 1710, and must be 720 x 1744.",
+    ]);
+    expect((await check(video(720, 1710).subarray(0, 40), Buffer.from("not a video"))).join()).toMatch(/ios.*not a readable MP4.*android.*not a readable MP4/);
+  });
+
   it("refuses a file over 5 MB", async () => {
     const dir = folder("big");
     writeFileSync(join(dir, "public/install-ios.mp4"), Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypmp42"), Buffer.alloc(6 * 1024 * 1024)]));

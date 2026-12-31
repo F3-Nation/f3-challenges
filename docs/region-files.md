@@ -65,17 +65,17 @@ Example, from the repo's `region/region.json`:
 
 ## Images
 
-All in `public/`, with these exact names. The check reads each one: the kind of file, and the size where one is fixed.
+All in `public/`, with these exact names. The check reads each one: the kind of file, and the size in pixels where one is fixed. `public/region/` has a made-up example of each, apart from the videos.
 
-| File | What |
-|---|---|
-| `logo.svg` | The logo, matching `logo.viewBox` |
-| `opening.jpg` | The picture on the front page, `opening.width` by `opening.height` |
-| `og-image.jpg` | The link preview, 1200 by 630 |
-| `icon-192x192.png`, `icon-384x384.png`, `icon-512x512.png` | The installed app's icons, square |
-| `apple-touch-icon.png` (180), `apple-touch-icon-120x120.png`, `apple-touch-icon-152x152.png`, `apple-touch-icon-167x167.png` | iPhone and iPad home screen icons |
-| `favicon.ico` | The browser tab icon |
-| `install-ios.mp4`, `install-android.mp4` | Optional short videos for the install page |
+| File | What | Where it shows |
+|---|---|---|
+| `logo.svg` | The logo, matching `logo.viewBox` | On the app's pages, alone or beside the wing that fills with points |
+| `opening.jpg` | The picture on the front page, `opening.width` by `opening.height` | On a dark page, up to 320 wide. It stands in for the title, so put the challenge's name in it |
+| `og-image.jpg` | The link preview, 1200 by 630 | In a chat, when someone shares a link |
+| `icon-192x192.png`, `icon-384x384.png`, `icon-512x512.png` | The installed app's icons, square | On Android, which may crop them to a circle. Keep the art in the middle 80% and fill the background |
+| `apple-touch-icon.png` (180), `apple-touch-icon-120x120.png`, `apple-touch-icon-152x152.png`, `apple-touch-icon-167x167.png` | iPhone and iPad icons | On the home screen, with the corners rounded for you |
+| `favicon.ico` | The browser tab icon | In a browser tab, very small |
+| `install-ios.mp4` (720 by 1710), `install-android.mp4` (720 by 1744) | Optional short screen recordings, up to 5 MB each | On the install page, muted and on a loop. Leave one out and the page shows only the steps |
 
 Use art you have the right to use. The F3 name and marks are not covered by this repo's license.
 
