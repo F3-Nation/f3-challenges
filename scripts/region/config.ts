@@ -44,7 +44,7 @@ const VERSIONS = "versions.json";
 
 type Kind = "svg" | "jpeg" | "png" | "icon" | "mp4";
 type Spec = { kind: Kind; size?: [number, number]; optional?: boolean };
-/** The fixed names in public/. The opening picture's size comes from region.json. */
+/** The fixed names in public/. The opening picture's size comes from region.json. The video sizes are the ones app/install/install-guide.tsx holds space for. */
 const IMAGES: Record<string, Spec> = {
   "logo.svg": { kind: "svg" },
   "opening.jpg": { kind: "jpeg" },
@@ -57,8 +57,8 @@ const IMAGES: Record<string, Spec> = {
   "apple-touch-icon-152x152.png": { kind: "png", size: [152, 152] },
   "apple-touch-icon-167x167.png": { kind: "png", size: [167, 167] },
   "favicon.ico": { kind: "icon" },
-  "install-ios.mp4": { kind: "mp4", optional: true },
-  "install-android.mp4": { kind: "mp4", optional: true },
+  "install-ios.mp4": { kind: "mp4", size: [720, 1710], optional: true },
+  "install-android.mp4": { kind: "mp4", size: [720, 1744], optional: true },
 };
 const TYPES: Record<string, string> = {
   ".json": "application/json",
@@ -92,11 +92,38 @@ function jpegSize(b: Buffer): [number, number] | null {
   return null;
 }
 
+/** The size a video plays at: its track header's, with the sides swapped when the phone recorded it turned. */
+function mp4Size(b: Buffer): [number, number] | null {
+  if (b.length < 12 || b.toString("latin1", 4, 8) !== "ftyp") return null;
+  const find = (from: number, end: number): [number, number] | null => {
+    for (let i = from; i + 8 <= end; ) {
+      const type = b.toString("latin1", i + 4, i + 8);
+      const long = b.readUInt32BE(i) === 1; // the length did not fit, so 8 more bytes hold it
+      if (long && i + 16 > end) return null;
+      const body = i + (long ? 16 : 8);
+      const size = long ? Number(b.readBigUInt64BE(i + 8)) : b.readUInt32BE(i) || end - i;
+      const next = i + size;
+      if (next < body || next > end) return null;
+      if (type === "moov" || type === "trak") {
+        const got = find(body, next);
+        if (got) return got;
+      } else if (type === "tkhd" && next - body >= 84) {
+        // It ends with a 36-byte matrix, then width and height as 16.16 numbers.
+        const [w, h] = [b.readUInt32BE(next - 8) >>> 16, b.readUInt32BE(next - 4) >>> 16];
+        if (w && h) return b.readInt32BE(next - 44) === 0 ? [h, w] : [w, h]; // sound has no size
+      }
+      i = next;
+    }
+    return null;
+  };
+  return find(0, b.length);
+}
+
 /** What is wrong with one public file, or null. */
 function imageProblem(name: string, spec: Spec, b: Buffer, opening: [number, number] | null): string | null {
   const want = spec.size ?? (name === "opening.jpg" ? opening : null);
   const sized = (got: [number, number] | null, label: string) => {
-    if (!got) return `is not a ${label} file. Export it again as a real ${label}.`;
+    if (!got) return `is not a readable ${label} file. Export it again as a real ${label}.`;
     if (want && (got[0] !== want[0] || got[1] !== want[1])) return `is ${got[0]} x ${got[1]}, and must be ${want[0]} x ${want[1]}.`;
     return null;
   };
@@ -108,7 +135,7 @@ function imageProblem(name: string, spec: Spec, b: Buffer, opening: [number, num
     case "icon":
       return b.length > 6 && b.readUInt16LE(0) === 0 && b.readUInt16LE(2) === 1 ? null : pngSize(b) ? null : "is not an icon or PNG file. Export it again.";
     case "mp4":
-      return b.length > 12 && b.subarray(4, 8).toString("latin1") === "ftyp" ? null : "is not an MP4 video. Export it again.";
+      return sized(mp4Size(b), "MP4");
     case "svg": {
       const text = b.toString("utf8");
       if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(text)) return "is not an SVG file: it must start with <svg>.";
