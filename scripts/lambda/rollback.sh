@@ -16,10 +16,12 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # The address is signed, so it is never printed.
-curl -sf -o "$tmp/code.zip" "$(aws lambda get-function --function-name "$fn" --qualifier "$version" --query Code.Location --output text)"
+curl -sSf -o "$tmp/code.zip" "$(aws lambda get-function --function-name "$fn" --qualifier "$version" --query Code.Location --output text)"
 aws lambda update-function-code --function-name "$fn" --zip-file "fileb://$tmp/code.zip" --query LastUpdateStatus --output text
 aws lambda wait function-updated --function-name "$fn"
 # Keeps the commit and config pin, which name what is live.
 new="$(aws lambda publish-version --function-name "$fn" --description "${was%% (rollback*} (rollback to $version)" --query Version --output text)"
 echo "Live as version $new."
-curl -s --max-time 30 "https://$REGION_DOMAIN/api/health"; echo
+health="$(curl -s --max-time 30 "https://$REGION_DOMAIN/api/health" || true)"
+echo "health: ${health:-no answer}"
+case "$health" in *'"database":true'*) ;; *) echo "The site is not healthy on version $new." >&2; exit 1 ;; esac

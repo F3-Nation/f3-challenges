@@ -73,8 +73,9 @@ npx --no-install tsx scripts/region/config.ts pull "$env" "$tmp/region" >/dev/nu
 fn="$REGION_NAME-$env"
 
 versions() {
-  aws lambda list-versions-by-function --function-name "$fn" --query "Versions[?Version!='\$LATEST'].[Version,LastModified,Description]" --output text | tail -n 5
+  aws lambda list-versions-by-function --function-name "$fn" --query "Versions[?Version!='\$LATEST'].[Version,LastModified,Description]" --output text | sort -n | tail -n 30
 }
+code() { aws lambda get-function-configuration --function-name "$fn" --qualifier "$1" --query CodeSha256 --output text; }
 errors() { # log group, minutes
   aws logs filter-log-events --log-group-name "/aws/lambda/$1" --start-time "$((($(date +%s) - $2 * 60) * 1000))" \
     --filter-pattern '?ERROR ?Error ?"Task timed out"' --query 'events[].[message]' --output text | sed '/^None$/d;/^$/d'
@@ -87,7 +88,11 @@ case "$job" in
     echo "https://$REGION_DOMAIN"
     echo "health: $(curl -s --max-time 30 "https://$REGION_DOMAIN/api/health" || echo "no answer")"
     echo "versions, the last one is live:"
-    versions
+    list="$(versions)"
+    echo "$list"
+    last="$(tail -n 1 <<<"$list" | cut -f1)"
+    [ "$(code "$last")" = "$(code '$LATEST')" ] ||
+      echo "WARNING: what is live is not version $last. A deploy or rollback stopped halfway: run it again." >&2
     for g in $(groups); do
       found="$(errors "$g" 60)"
       echo "$g, error lines in the last hour: $(grep -c . <<<"$found" || true)"

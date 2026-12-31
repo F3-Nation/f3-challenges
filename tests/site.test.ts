@@ -20,14 +20,18 @@ const FAKES: Record<string, string> = {
     "cloudfront create-invalidation") echo INV1 ;;
     "s3api put-object") echo v1 ;;
     "s3api delete-object") ;;
-    "lambda get-function-configuration") echo "abc123 config:def456 (rollback to 3)" ;;
+    "lambda get-function-configuration") case "$*" in
+      *LATEST*CodeSha256*) echo "\${FAKE_LATEST:-sha4}" ;; *CodeSha256*) echo sha4 ;;
+      *) echo "abc123 config:def456 (rollback to 3)" ;; esac ;;
+    "lambda list-versions-by-function") printf '10\\tday\\tlast\\n9\\tday\\tbefore\\n' ;;
+    "logs filter-log-events") echo None ;;
     "lambda get-function") echo https://signed.example.com/code ;;
     "lambda update-function-code") echo InProgress ;;
     "lambda wait") ;;
     "lambda publish-version") echo 9 ;;
     *) echo "unexpected: $*" >&2; exit 1 ;;
   esac`,
-  curl: `case "$*" in *"-o "*) echo zip > "$3" ;; *) echo '{"ok":true}' ;; esac`,
+  curl: `case "$*" in *"-o "*) echo zip > "$3" ;; *) echo "\${FAKE_HEALTH:-{\\"ok\\":true,\\"database\\":true\}}" ;; esac`,
 };
 
 let fake: string;
@@ -109,6 +113,19 @@ describe("site.sh", () => {
     expect(calls().indexOf("--key locks/trailhead-staging")).toBeLessThan(calls().indexOf("update-function-code"));
     expect(calls()).toContain("s3api delete-object");
     expect(r.out + r.err).not.toContain("signed.example.com");
+  });
+
+  it("fails when the site is not healthy after a rollback", () => {
+    const r = site(["staging", "rollback", "4"], { FAKE_HEALTH: '{"ok":false,"database":false}' });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not healthy on version 9");
+  });
+
+  it.each([["sha4", false], ["sha5", true]])("status warns only when the live code is not the last version (%s)", (live, warns) => {
+    const r = site(["staging", "status"], { FAKE_LATEST: live });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("error lines in the last hour: 0");
+    expect(r.err.includes("what is live is not version 10")).toBe(warns);
   });
 
   it("does not roll prod back without a person at a terminal", () => {

@@ -46,7 +46,7 @@ function fakeAws(published: string[] = [], options: { account?: string; files?: 
       }
       case "put-object":
         // As S3 does: --if-match is for the version it names, --if-none-match for no file at all.
-        if (args.includes("--if-match") ? `"${after("--if-match")}"` !== etag(versions.at(-1)) : versions.length)
+        if (args.includes("--if-match") ? after("--if-match") !== etag(versions.at(-1)) : versions.length)
           return Promise.reject(new Error("An error occurred (PreconditionFailed) when calling the PutObject operation"));
         versions.push(readFileSync(after("--body"), "utf8"));
         return Promise.resolve("{}");

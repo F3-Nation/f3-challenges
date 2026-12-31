@@ -70,7 +70,7 @@ function download({ s3 }: Bucket, version?: string): Promise<Published | null> {
       if (!version && String(e).includes("(NoSuchKey)")) return null;
       throw e;
     }
-    return { text: await readFile(path, "utf8"), etag: Got.parse(JSON.parse(got)).ETag.replaceAll('"', "") };
+    return { text: await readFile(path, "utf8"), etag: Got.parse(JSON.parse(got)).ETag };
   });
 }
 
@@ -80,7 +80,7 @@ function download({ s3 }: Bucket, version?: string): Promise<Published | null> {
  * takes it off. A file without it is compared with what is live at that moment.
  */
 const FROM = "savedFrom";
-const markOf = (env: Env, now: Published | null) => `${env} ${now?.etag ?? "nothing"}`;
+const markOf = (env: Env, now: Published | null) => `${env} ${now?.etag.replaceAll('"', "") ?? "nothing"}`;
 
 function splitMark(json: string): { mark: string | null; json: string } {
   let file: unknown;
@@ -173,16 +173,18 @@ async function get(env: Env | "defaults", file: string, io: Io): Promise<void> {
 async function publish(env: Env, file: string, io: Io): Promise<void> {
   let copy: SiteCopy;
   let mark: string | null;
+  let text: string;
   try {
-    const given = splitMark(await readFile(file, "utf8"));
+    text = await readFile(file, "utf8");
+    const given = splitMark(text);
     mark = given.mark;
     copy = checkFile(given.json);
   } catch (e) {
     throw new Error(`${file}: ${(e as Error).message}. Nothing was changed.`);
   }
   const live = await put(env, await openBucket(env, io), copy, io, mark);
-  // The file is now what is live, so the next edit can start from it.
-  if (mark?.startsWith(`${env} `)) await writeFile(file, asFile(copy, markOf(env, live)));
+  // The file is now what is live, so the next edit can start from it, unless it was edited meanwhile.
+  if (mark?.startsWith(`${env} `) && (await readFile(file, "utf8")) === text) await writeFile(file, asFile(copy, markOf(env, live)));
 }
 
 /** Publishes an earlier version again: the one before this, or the one named. */

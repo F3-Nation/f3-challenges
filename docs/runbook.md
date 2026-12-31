@@ -541,13 +541,12 @@ aws sns publish --topic-arn "$topic" --subject "Alert test" --message "Test of t
 For a bad deploy, at any time. Both hostnames stay up. If the last good version is older than the Google Sheet copy, disable the `$APP-sheet` schedule too. Find the last good version with `status`, then:
 
 ```bash
-npm run site -- prod status
 npm run site -- prod rollback <version>
 ```
 
 It holds the deploy lock, and on prod a person types the site's name back. Old static chunks and pictures are still in S3, and each version holds its own `public/`.
 
-If only a region file is bad, deploy the earlier files with the same code: `bash scripts/deploy.sh prod --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
+If only a region file is bad, deploy the earlier files with the same code: `npm run site -- prod deploy --config <pin id>`, with the pin from the version list. Then push the good files again, or the next deploy brings the bad one back.
 
 After a bad code change, revert it on `main` by PR before the next deploy.
 

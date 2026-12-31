@@ -13,7 +13,7 @@ Every job is `npm run site -- <staging|prod> <command>`. Run it with no command 
 4. Deploy to prod only when the person asked for that deploy.
 5. Never print or read a secret, and never put a PAX's name in site text or in this repo.
 
-To change text: `text get <new file outside the repo>`, edit the file, then `text publish <file>`. If it says the text changed after you saved, get it again into a new file and redo the edit.
+To change text on prod: `prod text get <new file outside the repo>`, edit it, then publish that same file to staging, and to prod after a look. A file saved from staging gets no check against prod. If it says the text changed after you saved, get it again into a new file and redo the edit.
 
 To change a picture or the region's names: `files pull <new folder outside the repo>`, edit, `files push <folder>`, then `deploy`. `docs/region-files.md` has every file and size.
 
