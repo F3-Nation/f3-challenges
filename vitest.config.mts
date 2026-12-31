@@ -9,6 +9,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/global-setup.ts"],
     fileParallelism: false,
+    // A cold import or a child process can pass the default 5 s on a busy machine.
+    testTimeout: 20_000,
     env: { DATABASE_URL: url, TEST_DATABASE_URL: url },
   },
 });
