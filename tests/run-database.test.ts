@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { newRun } from "./helpers/run-database";
 
 // Starts a second real test run while this one is going, as another checkout would.
 vi.setConfig({ testTimeout: 60_000 });
-const LEFTOVER = "f3_challenges_run_00000000_test";
+const LEFTOVER = `${newRun()}_test`;
 const db = new Client({ connectionString: process.env.DATABASE_URL });
 
 beforeAll(() => db.connect());
@@ -18,7 +19,6 @@ function secondRun(url?: string) {
 }
 
 it("leaves this run's database alone, and drops one that a killed run left", async () => {
-  await db.query(`drop database if exists ${LEFTOVER}`);
   await db.query(`create database ${LEFTOVER}`);
 
   const second = secondRun();

@@ -293,7 +293,7 @@ describe("taps and the sync", () => {
     const start = { tap: () => tap(a, D("01-08")), sync: () => creditAttendance(db, SEASON, syncRange(D("01-08"))) };
     const waiting = async (n: number) => {
       for (;;) {
-        const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`);
+        const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`);
         if (rows[0].n >= n) return;
       }
     };
