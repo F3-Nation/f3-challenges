@@ -222,9 +222,9 @@ export function KeyTestForm() {
 }
 
 /**
- * Lists F3 names from the last 14 days that no PAX is linked to. An organizer
+ * Lists F3 names from recent workouts that no PAX is linked to. An organizer
  * picks the roster name for each and presses Link, or adds them as a new PAX.
- * Nothing links by name alone.
+ * The nightly run links the names that can only be one PAX, so these are the rest.
  * Each Link form sits beside the Find form, never inside it: a form inside a
  * form is dropped by the browser, and Link would reload the page instead.
  */
@@ -244,7 +244,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
         done={(r) =>
           r.candidates.length === 0 ? (
             <p role="status" className="font-semibold text-ok-ink">
-              Every F3 name at the last 14 days of workouts is linked.
+              Every F3 name at recent workouts is linked.
             </p>
           ) : (
             <p role="status" className="font-semibold">
@@ -272,6 +272,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
         <ul aria-label="F3 names not linked" className="mt-2 space-y-3">
           {found.candidates.map((c) => {
             const same = found.roster.find((p) => p.name.toLowerCase() === c.f3Name.toLowerCase());
+            const likely = found.roster.find((p) => p.id === c.likely?.paxId);
             return (
               <li key={c.userId} className="min-w-0 rounded-xl border border-line bg-raised p-3 wrap-anywhere">
                 <p className="font-semibold">
@@ -280,9 +281,14 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
                     (F3 user {c.userId}, {workoutsText(c.workouts)})
                   </span>
                 </p>
+                {likely && (
+                  <p className="mt-1 text-sm">
+                    Probably {likely.name}, whose name is typed on the backblasts of {c.likely!.shared} of the same workouts.
+                  </p>
+                )}
                 <OrgForm action={linkPaxAction} label={`Link ${c.f3Name}`} outline className="mt-2 space-y-3">
                   <input type="hidden" name="f3UserId" value={c.userId} />
-                  <Select id={`link-${c.userId}`} name="paxId" label={`Roster name for ${c.f3Name}`} defaultValue={same?.id ?? ""}>
+                  <Select id={`link-${c.userId}`} name="paxId" label={`Roster name for ${c.f3Name}`} defaultValue={(same ?? likely)?.id ?? ""}>
                     <option value="">Pick a PAX</option>
                     {found.roster.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -291,7 +297,7 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
                     ))}
                   </Select>
                 </OrgForm>
-                {!same && (
+                {!same && !likely && (
                   <OrgForm
                     action={addF3PaxAction}
                     label={`Add ${c.f3Name} as a new PAX`}
@@ -316,6 +322,27 @@ export function LinkFinder({ roster }: { roster: RosterPax[] }) {
           })}
         </ul>
       )}
+    </>
+  );
+}
+
+/** PAX with no F3 account linked. That is fine for good: a kid with no Slack has none. */
+export function NotLinkedList({ roster, typed }: { roster: RosterPax[]; typed: boolean }) {
+  if (!roster.length) return null;
+  return (
+    <>
+      <h3 className="mt-6 font-bold">Not linked ({roster.length})</h3>
+      <p className="mt-1 text-sm text-ink-muted">
+        They log with their personal link.
+        {typed && " A backblast counts for them when the Q types their name on the PAX line just as it is here."}
+      </p>
+      <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-raised">
+        {roster.map((p) => (
+          <li key={p.id} className="px-3 py-2 font-semibold wrap-anywhere">
+            {p.name}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

@@ -5,7 +5,9 @@ import { ao, attendanceHold, eventAttendance, heartbeat, pax, season, type HeldW
 import type { Candidate, KeyTest } from "./attendance-checks";
 import { addDays, localTime } from "./dates";
 import { shortDay } from "./log-lines";
+import { likelyLinks, sureLinks, typedPax } from "./f3-match";
 import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-nation";
+import { region } from "./region";
 
 // The attendance sync. It reads F3 Nation and writes only to event_attendance,
 // never to the ledger, so in shadow mode no point moves. When the season's mode
@@ -15,6 +17,8 @@ import { F3Error, type F3Api, type F3Attendance, type F3Event } from "./f3-natio
 export const SYNC_DAYS = 14;
 /** Days the key test covers. */
 export const KEY_TEST_DAYS = 30;
+/** Days Find F3 names covers when one query reads them all. The API takes a call for each workout, so it gets SYNC_DAYS. */
+const FIND_DAYS = 90;
 /**
  * More removals than this in one run looks like F3 Nation broke, not like edits.
  * Such a run changes nothing and holds the set for an organizer to accept once.
@@ -33,7 +37,7 @@ export type SyncReport = {
   closed: number;
   /** AOs F3 Nation listed that no AO here carries the F3 id of. Their workouts are skipped. */
   unknownAos: { orgId: number; name: string }[];
-  /** Rows for linked PAX in this run, then how many of them were new. */
+  /** Rows for PAX in this run, then how many of them were new. */
   rows: number;
   added: number;
   removed: number;
@@ -106,9 +110,13 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
   const aoByOrg = new Map(
     (await tx.select({ id: ao.id, orgId: ao.f3OrgId }).from(ao).where(isNotNull(ao.f3OrgId))).map((r) => [r.orgId!, r.id]),
   );
-  const paxByUser = new Map(
-    (await tx.select({ id: pax.id, userId: pax.f3UserId }).from(pax).where(isNotNull(pax.f3UserId))).map((r) => [r.userId!, r.id]),
-  );
+  const roster = await tx.select({ id: pax.id, name: pax.name, status: pax.status, userId: pax.f3UserId }).from(pax);
+  const paxByUser = new Map(roster.flatMap((p) => (p.userId === null ? [] : [[p.userId, p.id]])));
+  const stored = await tx
+    .select()
+    .from(eventAttendance)
+    .where(and(between(eventAttendance.eventDate, range.from, range.to), isNull(eventAttendance.removedAt)));
+  const kept = new Set(stored.map(keyOf));
 
   const unknown = new Map<number, string>();
   const looked = new Set<number>(); // workouts whose attendance this run read and can store
@@ -132,15 +140,17 @@ export async function applyAttendance(tx: Tx, { range, events, found }: Attendan
       const row = { eventInstanceId: e.id, paxId, aoId, eventDate: e.day, role: r.attendanceType };
       seen.set(keyOf(row), row);
     }
+    // A PAX with no F3 account counts when their name is typed on the backblast.
+    // Once linked, they keep the rows they got that way.
+    for (const p of typedPax(roster, e, found.get(e.id) ?? [], region.region)) {
+      const row = { eventInstanceId: e.id, paxId: p.id, aoId, eventDate: e.day, role: "pax" as const };
+      if (p.userId === null ? p.status === "active" : kept.has(keyOf(row))) seen.set(keyOf(row), row);
+    }
   }
 
   // A stored row goes when its workout was read and no longer has it, or when
   // the workout is gone, closed or no longer active. A workout at an AO that
   // is not matched here was not read, so its rows are left as they are.
-  const stored = await tx
-    .select()
-    .from(eventAttendance)
-    .where(and(between(eventAttendance.eventDate, range.from, range.to), isNull(eventAttendance.removedAt)));
   const gone = stored.filter(
     (r) => !seen.has(keyOf(r)) && (looked.has(r.eventInstanceId) || !listedLive.has(r.eventInstanceId)),
   );
@@ -304,7 +314,7 @@ const MODE_NAME: Record<Mode, string> = { off: "Off", shadow: "Shadow", on: "On"
 export function syncSummary(mode: Mode, r: SyncReport, extra = ""): string {
   const parts = [
     `${MODE_NAME[mode]}: ${plural(r.workouts, "workout", "workouts")}`,
-    `${plural(r.rows, "row", "rows")} for linked PAX (${r.added} new)`,
+    `${plural(r.rows, "row", "rows")} for PAX (${r.added} new)`,
     `${r.removed} removed`,
     `${plural(r.unlinked, "row", "rows")} for F3 users not linked`,
   ];
@@ -377,8 +387,36 @@ export async function keyTest(api: F3Api, range: { from: string; to: string }): 
 // Linking PAX to their F3 user id, which an organizer confirms pair by pair.
 
 /**
+ * Links each PAX whose name is the only match for one F3 account tied to the
+ * region, and returns how many. It leaves alone anyone an organizer unlinked.
+ */
+export async function linkByName(db: Db, api: F3Api): Promise<number> {
+  if (!api.people) return 0;
+  const people = await api.people();
+  const roster = await db.select({ id: pax.id, name: pax.name, status: pax.status, userId: pax.f3UserId, off: pax.f3LinkOff }).from(pax);
+  const open = new Set(roster.filter((p) => p.userId === null && p.status === "active" && !p.off).map((p) => p.id));
+  const linked = new Set(roster.flatMap((p) => p.userId ?? []));
+  let done = 0;
+  for (const { paxId, userId } of sureLinks(roster, open, people, linked, region.region)) {
+    // Checked again in the write: an organizer may have linked either one since.
+    const rows = await db
+      .update(pax)
+      .set({ f3UserId: userId })
+      .where(
+        and(eq(pax.id, paxId), isNull(pax.f3UserId), eq(pax.f3LinkOff, false), sql`not exists (select 1 from pax other where other.f3_user_id = ${userId})`),
+      )
+      .returning({ id: pax.id });
+    done += rows.length;
+  }
+  return done;
+}
+
+/** The days Find F3 names looks at, ending `today`. */
+export const findRange = (api: F3Api, today: string) => ({ from: addDays(today, 1 - (api.people ? FIND_DAYS : SYNC_DAYS)), to: today });
+
+/**
  * F3 users at the region's workouts in the range who are not linked to a PAX,
- * by F3 name. Shown to an organizer and never stored.
+ * by F3 name, with the PAX each may be. Shown to an organizer and never stored.
  */
 export async function unlinkedUsers(
   db: Db,
@@ -388,20 +426,26 @@ export async function unlinkedUsers(
   try {
     const events = (await api.events(range.from, range.to)).filter(live);
     const found = await attendanceFor(api, events);
-    const linked = new Set(
-      (await db.select({ userId: pax.f3UserId }).from(pax).where(isNotNull(pax.f3UserId))).map((r) => r.userId),
-    );
+    const roster = await db.select({ id: pax.id, name: pax.name, status: pax.status, userId: pax.f3UserId }).from(pax);
+    const linked = new Set(roster.map((p) => p.userId));
+    const at = new Map<number, Set<number>>();
+    const typedAt = new Map<string, Set<number>>();
     const byUser = new Map<number, Candidate>();
-    for (const rows of found.values()) {
+    for (const e of events) {
+      const rows = found.get(e.id) ?? [];
+      for (const p of typedPax(roster, e, rows, region.region))
+        if (p.userId === null && p.status !== "hidden") typedAt.set(p.id, (typedAt.get(p.id) ?? new Set()).add(e.id));
       for (const r of new Map(rows.map((x) => [x.userId, x])).values()) {
         const name = r.user.f3Name?.trim();
         if (!name || linked.has(r.userId)) continue;
         const c = byUser.get(r.userId) ?? { userId: r.userId, f3Name: name, workouts: 0 };
         c.workouts++;
         byUser.set(r.userId, c);
+        at.set(r.userId, (at.get(r.userId) ?? new Set()).add(e.id));
       }
     }
-    const candidates = [...byUser.values()].sort((a, b) => a.f3Name.localeCompare(b.f3Name));
+    const likely = likelyLinks(at, typedAt);
+    const candidates = [...byUser.values()].map((c) => ({ ...c, ...(likely.has(c.userId) && { likely: likely.get(c.userId) }) })).sort((a, b) => a.f3Name.localeCompare(b.f3Name));
     return { ok: true, candidates };
   } catch (e) {
     return { ok: false, reason: reasonOf(e, LATER.action) };

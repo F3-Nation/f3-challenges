@@ -1,0 +1,1 @@
+ALTER TABLE "pax" ADD COLUMN "f3_link_off" boolean DEFAULT false NOT NULL;

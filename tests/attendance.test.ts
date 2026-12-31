@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { region } from "@/app/lib/region";
+import type { F3Api } from "@/app/lib/f3-nation";
 import { getDb } from "@/db/client";
 import { activity, activityRule, ao, attendanceHold, eventAttendance, heartbeat, ledgerEntry, pax, paxToken, season } from "@/db/schema";
 import { fakeF3, fixtureState, type FakeAttendance, type FakeState } from "./helpers/fake-f3";
@@ -33,7 +34,7 @@ vi.mock("@/app/lib/awards", async (load) => {
 });
 
 const { requireOrganizer } = await import("@/app/lib/auth");
-const { compare, keyTest, MAX_REMOVALS, removalHolds, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary } = await import("@/app/lib/attendance");
+const { compare, findRange, keyTest, linkByName, MAX_REMOVALS, removalHolds, runsAt, syncAttendance, syncBanner, syncStatus, syncStatusOf, syncSummary, unlinkedUsers } = await import("@/app/lib/attendance");
 const { f3Nation } = await import("@/app/lib/f3-nation");
 const { localToday } = await import("@/app/lib/dates");
 const { findPax } = await import("@/app/lib/pax-session");
@@ -65,6 +66,12 @@ const stored = () =>
   db.select().from(eventAttendance).orderBy(eventAttendance.eventInstanceId, eventAttendance.paxId, eventAttendance.role);
 const live = async () =>
   (await stored()).filter((r) => r.removedAt === null).map((r) => `${r.eventInstanceId} ${r.paxId} ${r.role}`);
+const form = (fields: Record<string, string>) => {
+  const f = new FormData();
+  Object.entries(fields).forEach(([k, v]) => f.set(k, v));
+  return f;
+};
+const rid = () => ({ requestId: randomUUID() });
 const ledgerCount = () => db.$count(ledgerEntry);
 const row = (userId: number, type = "pax", planned = false): FakeAttendance => ({
   id: Math.floor(Math.random() * 1e9),
@@ -141,7 +148,7 @@ describe("syncAttendance", () => {
     expect(fake.calls.every((c) => c.method === "GET")).toBe(true);
     expect(await ledgerCount()).toBe(ledger);
     expect(syncSummary("shadow", result as Extract<typeof result, { ok: true }>)).toBe(
-      "Shadow: 4 workouts, 5 rows for linked PAX (5 new), 0 removed, 2 rows for F3 users not linked. " +
+      "Shadow: 4 workouts, 5 rows for PAX (5 new), 0 removed, 2 rows for F3 users not linked. " +
         "Not matched to an AO here, so skipped: Fake AO Elsewhere (910003).",
     );
   });
@@ -300,6 +307,77 @@ describe("syncAttendance", () => {
       const { result } = await sync(fewer);
       expect(result).toMatchObject({ ok: true, removed: MAX_REMOVALS });
     });
+  });
+});
+
+describe("PAX typed on a backblast, and links by name", () => {
+  const KID = { id: "att-kid", name: `Fake Kid ${tag}` };
+  const EVENT = 820002;
+  /** The fake API with what only BigQuery has: the PAX line of one workout, and the accounts of the region. */
+  const rich = (typed: string[], people: { userId: number; f3Name: string }[] = [], state = fixtureState()): F3Api => {
+    const { client } = api(state);
+    return {
+      ...client,
+      events: async (from, to) => (await client.events(from, to)).map((e) => (e.id === EVENT ? { ...e, typedPax: typed } : e)),
+      people: () => Promise.resolve(people),
+    };
+  };
+  const kidRows = async () => (await live()).filter((r) => r.includes(KID.id));
+  const kid = async () => (await db.select().from(pax).where(eq(pax.id, KID.id)))[0];
+
+  beforeEach(async () => {
+    await db.insert(pax).values(KID).onConflictDoUpdate({ target: pax.id, set: { f3UserId: null, f3LinkOff: false, status: "active" } });
+  });
+  afterEach(() => db.update(pax).set({ status: "hidden", f3UserId: null }).where(eq(pax.id, KID.id)));
+
+  it("counts a PAX with no F3 account when their name is typed, and stops when it is taken off", async () => {
+    expect(await syncAttendance(db, rich(["Fake Q", KID.name.toUpperCase()]), RANGE)).toMatchObject({ ok: true, rows: 6, added: 6 });
+    expect(await kidRows()).toEqual([`${EVENT} ${KID.id} pax`]);
+    expect(await syncAttendance(db, rich(["Fake Q"]), RANGE)).toMatchObject({ ok: true, removed: 1 });
+    expect(await kidRows()).toEqual([]);
+  });
+
+  it("counts nobody for a linked PAX's typed name, but keeps the rows they had before they were linked", async () => {
+    await db.update(pax).set({ f3UserId: 739999 }).where(eq(pax.id, KID.id));
+    await syncAttendance(db, rich([KID.name]), RANGE);
+    expect(await kidRows()).toEqual([]);
+
+    await db.update(pax).set({ f3UserId: null }).where(eq(pax.id, KID.id));
+    await syncAttendance(db, rich([KID.name]), RANGE);
+    await db.update(pax).set({ f3UserId: 739999 }).where(eq(pax.id, KID.id));
+    expect(await syncAttendance(db, rich([KID.name]), RANGE)).toMatchObject({ ok: true, removed: 0 });
+    expect(await kidRows()).toEqual([`${EVENT} ${KID.id} pax`]);
+  });
+
+  it("links a PAX by name once, and never again after an organizer unlinks them", async () => {
+    const people = [{ userId: 739998, f3Name: `${KID.name} (Trailhead)` }];
+    expect(await linkByName(db, rich([], people))).toBe(1);
+    expect((await kid()).f3UserId).toBe(739998);
+    expect(await linkByName(db, rich([], people))).toBe(0);
+
+    expect(await actions.unlinkPaxAction(null, form({ paxId: KID.id, ...rid() }))).toEqual({ ok: true });
+    expect(await linkByName(db, rich([], people))).toBe(0);
+    expect((await kid()).f3UserId).toBeNull();
+
+    // An organizer's own link lifts that.
+    expect(await actions.linkPaxAction(null, form({ paxId: KID.id, f3UserId: "739998", ...rid() }))).toEqual({ ok: true });
+    expect(await kid()).toMatchObject({ f3UserId: 739998, f3LinkOff: false });
+  });
+
+  it("links nobody from the API, which cannot list a region's accounts", async () => {
+    const { client } = api(fixtureState());
+    expect(await linkByName(db, client)).toBe(0);
+    expect(findRange(client, "2033-02-14").from).toBe("2033-02-01");
+    expect(findRange(rich([]), "2033-02-14").from).toBe("2032-11-17");
+  });
+
+  it("suggests the PAX typed wherever an unlinked account was", async () => {
+    const state = fixtureState();
+    for (const id of [820001, 820002, 820005]) state.attendance[id] = [...state.attendance[id], { ...row(739997), eventInstanceId: id, user: { id: 739997, f3Name: "FNG" } }];
+    const { client } = api(state);
+    const typed: F3Api = { ...client, events: async (from, to) => (await client.events(from, to)).map((e) => ({ ...e, typedPax: [820001, 820002, 820005].includes(e.id) ? [KID.name] : [] })) };
+    const found = await unlinkedUsers(db, typed, RANGE);
+    expect(found.ok && found.candidates.find((c) => c.userId === 739997)).toEqual({ userId: 739997, f3Name: "FNG", workouts: 3, likely: { paxId: KID.id, shared: 3 } });
   });
 });
 
@@ -620,12 +698,6 @@ describe("the comparison with self-logged posts", () => {
 });
 
 describe("organizer actions", () => {
-  const form = (fields: Record<string, string>) => {
-    const f = new FormData();
-    Object.entries(fields).forEach(([k, v]) => f.set(k, v));
-    return f;
-  };
-  const rid = () => ({ requestId: randomUUID() });
   const LINKER = { id: "att-linker", userId: 740001 };
   const OTHER = { id: "att-other", userId: 740002 };
   const links = async () =>

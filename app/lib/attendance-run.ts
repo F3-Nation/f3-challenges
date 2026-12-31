@@ -1,8 +1,9 @@
 import type { Db } from "@/db/client";
 import { creditAttendance, creditSummary } from "./attendance-credit";
-import { recordFailure, recordRun, syncAttendance, syncRange, syncSummary } from "./attendance";
+import { linkByName, recordFailure, recordRun, syncAttendance, syncRange, syncSummary } from "./attendance";
 import { localToday } from "./dates";
 import { attendanceSource } from "./f3-bigquery";
+import { F3Error } from "./f3-nation";
 import type { currentSeason } from "./season";
 
 type Season = Awaited<ReturnType<typeof currentSeason>>;
@@ -19,6 +20,15 @@ export async function runAttendanceSync(db: Db, s: Season): Promise<{ status: nu
   if (!source.api) return { status: 503, body: { ran: false, error: `${source.missing} is not set.` } };
 
   const range = syncRange(localToday(s.timezone));
+  // Before the sync, so a PAX linked tonight is credited tonight. The sync does
+  // not need it, so a failure here waits for the next run.
+  const names = await linkByName(db, source.api).then(
+    (n) => (n ? `Linked ${n} PAX by F3 name.` : ""),
+    (e: unknown) => {
+      console.error(`Linking by F3 name: ${e instanceof F3Error ? e.detail : String((e as Error)?.name ?? e)}`);
+      return "F3 names could not be checked for new links. The next run tries again.";
+    },
+  );
   const result = await syncAttendance(db, source.api, range);
   if (!result.ok) {
     // The good-run heartbeat is left alone, so the organizer's sync notice shows
@@ -30,12 +40,12 @@ export async function runAttendanceSync(db: Db, s: Season): Promise<{ status: nu
   const { workouts, closed, rows, added, removed, unlinked } = result;
   const body = { ran: true, mode: s.autopilot, workouts, closed, unknownAos: result.unknownAos.length, rows, added, removed, unlinked };
   if (s.autopilot !== "on") {
-    await recordRun(db, syncSummary(s.autopilot, result));
+    await recordRun(db, syncSummary(s.autopilot, result, names));
     return { status: 200, body };
   }
   try {
     const credits = await creditAttendance(db, s.id, range);
-    await recordRun(db, syncSummary("on", result, creditSummary(credits)));
+    await recordRun(db, syncSummary("on", result, [names, creditSummary(credits)].filter(Boolean).join(" ")));
     const { credited, voided, failed } = credits;
     return { status: failed ? 500 : 200, body: { ...body, credited, voided, failed } };
   } catch (e) {
