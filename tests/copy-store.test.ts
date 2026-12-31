@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,8 @@ const draft = (text: string) => {
   writeFileSync(path, text);
   return path;
 };
+
+const etag = (body = "") => `"${createHash("md5").update(body).digest("hex")}"`;
 
 /** An S3 bucket in memory, behind the few AWS CLI commands the script runs. */
 function fakeAws(published: string[] = [], options: { account?: string; files?: Env; versioning?: string } = {}) {
@@ -39,9 +42,12 @@ function fakeAws(published: string[] = [], options: { account?: string; files?: 
         if (body === undefined)
           return Promise.reject(new Error("An error occurred (NoSuchKey) when calling the GetObject operation"));
         writeFileSync(args[args.length - 1], body);
-        return Promise.resolve("{}");
+        return Promise.resolve(JSON.stringify({ ETag: etag(body) }));
       }
       case "put-object":
+        // As S3 does: --if-match is for the version it names, --if-none-match for no file at all.
+        if (args.includes("--if-match") ? `"${after("--if-match")}"` !== etag(versions.at(-1)) : versions.length)
+          return Promise.reject(new Error("An error occurred (PreconditionFailed) when calling the PutObject operation"));
         versions.push(readFileSync(after("--body"), "utf8"));
         return Promise.resolve("{}");
       case "list-object-versions":
@@ -141,6 +147,13 @@ describe("copy:publish", () => {
     expect(s3.confirm).not.toHaveBeenCalled();
   });
 
+  it("does not overwrite what someone publishes while a person is confirming", async () => {
+    const s3 = fakeAws([saying("Old")], { files: "prod" });
+    s3.confirm.mockImplementation(() => Promise.resolve(void s3.versions.push(saying("Theirs"))));
+    await expect(run(["publish", "prod", draft(saying("Mine"))], s3.io)).rejects.toThrow("changed after you saved your file");
+    expect(s3.versions).toHaveLength(2);
+  });
+
   it("replaces a broken published file, even with the text in the code", async () => {
     const s3 = fakeAws(["{"]);
     await run(["publish", "staging", draft('{"version":1}')], s3.io);
@@ -178,6 +191,39 @@ describe("copy:get", () => {
     expect(readCopy(readFileSync(file, "utf8")).home.headline).toBe("Live");
     await run(["publish", "prod", file], s3.io);
     expect(s3.out()).toContain("No change");
+  });
+
+  it("refuses a saved file once someone else has published", async () => {
+    const s3 = fakeAws([saying("Live")]);
+    const file = join(dir, "got.json");
+    await run(["get", "staging", file], s3.io);
+    writeFileSync(file, readFileSync(file, "utf8").replace("Live", "Mine"));
+    s3.versions.push(saying("Theirs"));
+    await expect(run(["publish", "staging", file], s3.io)).rejects.toThrow("changed after you saved your file");
+    expect(s3.versions.at(-1)).toBe(saying("Theirs"));
+  });
+
+  it("publishes one saved file twice in a row, and never publishes its mark", async () => {
+    const s3 = fakeAws([saying("Live")]);
+    const file = join(dir, "got.json");
+    await run(["get", "staging", file], s3.io);
+    for (const [from, to] of [["Live", "One"], ["One", "Two"]]) {
+      writeFileSync(file, readFileSync(file, "utf8").replace(from, to));
+      await run(["publish", "staging", file], s3.io);
+    }
+    expect(readCopy(s3.versions[2]).home.headline).toBe("Two");
+    expect(s3.versions[2]).not.toContain("savedFrom");
+  });
+
+  it("lets a file saved from prod go to staging first", async () => {
+    const prod = fakeAws([saying("Live")], { files: "prod" });
+    const file = join(dir, "got.json");
+    await run(["get", "prod", file], prod.io);
+    writeFileSync(file, readFileSync(file, "utf8").replace("Live", "New"));
+    const staging = fakeAws([saying("Older")]);
+    await run(["publish", "staging", file], staging.io);
+    await run(["publish", "prod", file], prod.io);
+    expect([staging, prod].map((s) => readCopy(s.versions[1]).home.headline)).toEqual(["New", "New"]);
   });
 
   it("never replaces a file that is there", async () => {
