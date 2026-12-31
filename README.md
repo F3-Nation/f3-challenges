@@ -41,8 +41,8 @@ DATABASE_URL=$FAKE npm run dev
 | Script | What it does |
 |---|---|
 | `npm run check` | Type check, lint, tests, PAX data guard and build. Needs `npm run db:local:up` first. This is what CI runs. |
-| `npm run test:e2e` | Browser tests in Chromium and WebKit at 390 px, on a production build. Run `npx playwright install chromium webkit` once. It rebuilds the fake databases `f3_challenges_e2e` and `f3_challenges_e2e_opens` each run and starts `next start` on port 3217 (`E2E_PORT` to change it). |
-| `npm test` | Vitest. It rebuilds `f3_challenges_test` from the real migrations on every run, and refuses to run on any database that is not local and named `*_test`. |
+| `npm run test:e2e` | Browser tests in Chromium and WebKit at 390 px, on a production build. Run `npx playwright install chromium webkit` once. Each run makes its own fake databases, drops them at the end, and starts `next start` on a free port (`E2E_PORT` to pick one). One run at a time in a checkout, because runs share `.next`. |
+| `npm test` | Vitest. Each run builds its own database from the real migrations and drops it at the end, so checkouts can test at the same time; only the backup tests wait their turn. `TEST_DATABASE_URL` names one to rebuild and keep instead, and it must be local and named `*_test`. |
 | `npm run db:generate` | Write a migration from `db/schema.ts`. Migrations only add. |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL_UNPOOLED`, or `DATABASE_URL`, or the local database. It does not ask for the host. Prod migrations are run by a person before a deploy; see `docs/runbook.md`, Migrations. |
 | `npm run seed:scorecard` | Load the example season into the local database. `-- --file season.json` loads a region's own, into the database `DATABASE_URL` names. It only adds: what is already there stays, and any difference from the file is printed. `-- --season pilot --from 2026-12-27 --to 2026-12-30` loads the same lines as a hidden pilot season. |

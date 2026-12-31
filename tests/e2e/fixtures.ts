@@ -8,7 +8,16 @@ import { readSeasonFile } from "@/db/season-file";
 import { fixtureState, serveFakeF3 } from "../helpers/fake-f3";
 import { dbUrl, MAIN, SEASON_FILE } from "./db";
 
-const PORT = Number(process.env.E2E_PORT ?? 3217);
+/** E2E_PORT, or one that nothing on this machine is using. */
+async function freePort(): Promise<number> {
+  if (process.env.E2E_PORT) return Number(process.env.E2E_PORT);
+  const probe = createServer().listen(0);
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return port;
+}
 
 // What the server prints, kept in memory and never shown: organizer sign-in
 // codes are printed there outside production.
@@ -63,10 +72,11 @@ export const test = base.extend<object, { database: string; fakeF3: boolean; pub
   publishedCopy: ["", { option: true, scope: "worker" }],
   server: [
     async ({ database, fakeF3, publishedCopy }, provide) => {
-      const url = `http://localhost:${PORT}`;
       const f3 = fakeF3 ? await fakeF3Api() : null;
       const copy = publishedCopy ? await fakeCopyFile(publishedCopy) : null;
-      const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], {
+      const port = await freePort();
+      const url = `http://localhost:${port}`;
+      const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port)], {
         env: {
           ...process.env,
           DATABASE_URL: dbUrl(database),

@@ -2,18 +2,19 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 
-// Fake-only databases for the browser tests, apart from f3_challenges and
-// f3_challenges_test. Each run drops and rebuilds them.
-export const MAIN = "f3_challenges_e2e";
-export const OPENS = "f3_challenges_e2e_opens";
+// Fake-only databases for the browser tests. playwright.config.ts names the run,
+// so no two runs share one (tests/helpers/run-database.ts).
+const RUN = process.env.E2E_RUN;
+export const MAIN = `${RUN}_e2e`;
+export const OPENS = `${RUN}_e2e_opens`;
 /** For the attendance page with a fake F3 Nation API and key. Its own sign-in limits. */
-export const F3 = "f3_challenges_e2e_f3";
+export const F3 = `${RUN}_e2e_f3`;
 /** The scorecard every browser test runs on. */
 export const SEASON_FILE = "tests/fixtures/season.json";
 /** For the 6 Pack and Gauntlet progress and Me's history, with their own fake PAX. */
-export const AWARDS = "f3_challenges_e2e_awards";
+export const AWARDS = `${RUN}_e2e_awards`;
 /** Missing at first, so every page fails, then made, so they work again. */
-export const DOWN = "f3_challenges_e2e_down";
+export const DOWN = `${RUN}_e2e_down`;
 
 const HOST = "postgresql://postgres:postgres@localhost:5432";
 export const dbUrl = (name: string) => `${HOST}/${name}`;
