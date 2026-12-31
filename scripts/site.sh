@@ -24,7 +24,11 @@ The site:
   files pull|push <folder>  the region's files, live at the next deploy
   deploy [options]          options as in scripts/deploy.sh
 
+PAX:
+  rename                    asks for "Old Name -> New Name"; their link still works
+
 On prod, text publish, text rollback and rollback ask a person to type a name back.
+rename does on both. To approve one on a phone, see "Rename a PAX" in docs/runbook.md.
 USAGE
   exit 2
 }
@@ -50,7 +54,7 @@ case "$job" in
   flags) exec bash "$here/scripts/lambda/flags.sh" "$env" "$@" ;;
   restart) none $#; exec bash "$here/scripts/lambda/restart.sh" "$env" ;;
   deploy) exec bash "$here/scripts/deploy.sh" "$env" "$@" ;;
-  status|cache) none $# ;;
+  status|cache|rename) none $# ;;
   logs) [ $# -le 1 ] && [[ "${1:-60}" =~ ^[1-9][0-9]{0,4}$ ]] || usage ;;
   rollback) [ $# -eq 1 ] && [[ "$1" =~ ^[1-9][0-9]*$ ]] || usage ;;
   text)
@@ -109,6 +113,10 @@ case "$job" in
     echo "Cleared CloudFront for $REGION_DOMAIN, done in a minute or two. A browser that already has a picture may keep it for up to an hour." ;;
   rollback)
     bash scripts/region/lock.sh "$REGION_NAME" "$env" bash scripts/lambda/rollback.sh "$1" ;;
+  rename)
+    DATABASE_URL="$(aws ssm get-parameter --name "/$REGION_NAME/$env/DATABASE_URL" --with-decryption --query Parameter.Value --output text)"
+    export DATABASE_URL
+    npx --no-install tsx scripts/rename-pax.ts ;;
   text)
     git fetch -q origin main
     git worktree add --detach -q "$tmp/src" origin/main

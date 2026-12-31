@@ -307,7 +307,7 @@ After an emailed code, an organizer with no passkey is asked to set one up, and 
 
 ## Rename a PAX
 
-On the PAX's organizer page, or for several at once at a terminal with `DATABASE_URL` set for one command: `npx tsx scripts/rename-pax.ts`. It finds each PAX by the name they have now, and renames all of them or none. Links, points and sign-ins stay as they are. The Sheet follows at its next run.
+On the PAX's organizer page, or for several at once at a terminal: `npm run site -- prod rename`. It finds each PAX by the name they have now, and renames all of them or none. Links, points and sign-ins stay as they are. The Sheet follows at its next run.
 
 To approve it on a phone instead, follow "Add an organizer" with these two lines and this last command:
 

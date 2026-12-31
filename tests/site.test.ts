@@ -12,9 +12,11 @@ const FAKES: Record<string, string> = {
   npm: "exit 0",
   npx: `case "$*" in
     *"config.ts pull"*) mkdir -p "$6"; cp "$FAKE/stack.tfvars.json" "$6/"; echo '{}' > "$6/versions.json" ;;
+    *rename-pax.ts*) echo "url $DATABASE_URL" >> "$FAKE/calls" ;;
     *site-copy.ts*) exit "\${FAKE_COPY:-0}" ;;
   esac`,
   aws: `case "$1 $2" in
+    "ssm get-parameter") echo postgresql://u:p@db.example.com/x ;;
     "sts get-caller-identity") case "$*" in *Arn*) echo me ;; *) echo "\${FAKE_ACCOUNT:-${ACCOUNT}}" ;; esac ;;
     "cloudfront list-distributions") echo "\${FAKE_DIST:-DIST1}" ;;
     "cloudfront create-invalidation") echo INV1 ;;
@@ -70,6 +72,17 @@ function site(args: string[], extra: Record<string, string> = {}) {
 }
 
 describe("site.sh", () => {
+  it.each(["staging", "prod"])("renames on %s with that site's own database, and takes no names as words", (env) => {
+    files(env);
+    expect(site([env, "rename", "Fake Alpha"]).code).toBe(2);
+    expect(calls()).toBe("");
+    const r = site([env, "rename"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(calls()).toContain(`--name /trailhead/${env}/DATABASE_URL --with-decryption`);
+    expect(calls()).toContain("url postgresql://u:p@db.example.com/x");
+  });
+
   it.each([[[]], [["live", "status"]], [["prod"]], [["prod", "purge"]], [["prod", "text", "publish"]], [["prod", "rollback", "latest"]], [["prod", "cache", "x"]]])(
     "shows the commands for %j and runs nothing",
     (args) => {
