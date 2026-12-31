@@ -95,7 +95,7 @@ Every organizer page and every organizer action calls `requireOrganizer()` itsel
 
 ## PAX data
 
-This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data. Likewise `tests/no-region-values.test.ts` fails if a real region's name, domain, ids or art is tracked here: a region's own values live only in its bucket.
+This repo is public. Never commit or paste a PAX name, note, email, personal link, export or roster, and never put a secret in a file. Seeds and tests use invented names. `scripts/check-no-pax-data.sh` runs in `npm run check` and in CI, and fails on data files and on text that looks like a key, link or personal email. It scans tracked files only and knows a few email domains, so it is a backstop: each PR still needs a read for PAX data. `scripts/check-generic.sh` fails if the example region's files or the MIT license are replaced, or a picture is tracked outside the example's folder: a region's own values live only in its bucket.
 
 ## License
 

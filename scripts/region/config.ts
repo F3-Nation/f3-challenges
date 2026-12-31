@@ -126,7 +126,7 @@ const PATTERNS: [string, RegExp][] = [
   ["SendGrid key", /SG\.[A-Za-z0-9_-]{16,}\./],
   ["Personal link", /\/p\/[A-Za-z0-9_-]{22}([^A-Za-z0-9_-]|$)/m],
   ["Database password", /postgres(ql)?:\/\/[^:/ ]+:[^@ ]+@[^/ ]*neon\.tech/],
-  ["Email address", /[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail|icloud|me|shirepathsolutions)\.(com|net)/],
+  ["Email address", /[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail|icloud|me)\.(com|net)/],
 ];
 
 // -------------------------------------------------------------------- folder
